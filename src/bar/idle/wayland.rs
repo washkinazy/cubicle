@@ -1,0 +1,514 @@
+use std::{
+    collections::BTreeMap,
+    future::{pending, poll_fn},
+    io,
+    os::fd::AsFd,
+    task::Poll,
+};
+
+use futures::{SinkExt, channel::mpsc::Sender};
+use tokio::{sync::watch, task::JoinSet, time::sleep_until};
+use wayland_client::{
+    Connection, Dispatch, Proxy, QueueHandle,
+    backend::WaylandError,
+    delegate_noop,
+    protocol::{
+        wl_buffer, wl_callback, wl_compositor, wl_region, wl_registry, wl_seat, wl_shm,
+        wl_shm_pool, wl_surface,
+    },
+};
+use wayland_protocols::{
+    ext::idle_notify::v1::client::{
+        ext_idle_notification_v1 as notification, ext_idle_notifier_v1 as notifier,
+    },
+    wp::idle_inhibit::zv1::client::{
+        zwp_idle_inhibit_manager_v1 as inhibit_manager, zwp_idle_inhibitor_v1 as inhibitor,
+    },
+};
+use wayland_protocols_wlr::layer_shell::v1::client::{
+    zwlr_layer_shell_v1 as layer_shell, zwlr_layer_surface_v1 as layer,
+};
+
+use crate::config::Idle;
+
+use super::{Awake, Phase, Status, actions, logind};
+
+const INHIBITOR_NAMESPACE: &str = "cubicle-idle-inhibit";
+
+type Global<T> = (u32, T);
+type Result = std::result::Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+#[derive(Clone, Copy)]
+struct Timer {
+    generation: u64,
+    rule: Option<usize>,
+}
+
+struct InhibitSurface {
+    wl_surface: wl_surface::WlSurface,
+    layer: layer::ZwlrLayerSurfaceV1,
+    buffer: wl_buffer::WlBuffer,
+    inhibitor: Option<inhibitor::ZwpIdleInhibitorV1>,
+}
+
+impl InhibitSurface {
+    fn new(
+        compositor: &wl_compositor::WlCompositor,
+        shm: &wl_shm::WlShm,
+        shell: &layer_shell::ZwlrLayerShellV1,
+        q: &QueueHandle<State>,
+    ) -> io::Result<Self> {
+        let pixel = tempfile::tempfile()?;
+        pixel.set_len(4)?;
+        let pool = shm.create_pool(pixel.as_fd(), 4, q, ());
+        let buffer = pool.create_buffer(0, 1, 1, 4, wl_shm::Format::Argb8888, q, ());
+        pool.destroy();
+
+        let wl_surface = compositor.create_surface(q, ());
+        let region = compositor.create_region(q, ());
+        wl_surface.set_input_region(Some(&region));
+        region.destroy();
+
+        let layer = shell.get_layer_surface(
+            &wl_surface,
+            None,
+            layer_shell::Layer::Overlay,
+            INHIBITOR_NAMESPACE.into(),
+            q,
+            (),
+        );
+        layer.set_size(1, 1);
+        layer.set_anchor(layer::Anchor::Bottom | layer::Anchor::Right);
+        layer.set_exclusive_zone(-1);
+        layer.set_keyboard_interactivity(layer::KeyboardInteractivity::None);
+        wl_surface.commit();
+
+        Ok(Self {
+            wl_surface,
+            layer,
+            buffer,
+            inhibitor: None,
+        })
+    }
+
+    fn destroy(self) {
+        if let Some(inhibitor) = self.inhibitor {
+            inhibitor.destroy();
+        }
+        self.layer.destroy();
+        self.wl_surface.destroy();
+        self.buffer.destroy();
+    }
+}
+
+#[derive(Default)]
+struct State {
+    compositor: Option<Global<wl_compositor::WlCompositor>>,
+    shm: Option<Global<wl_shm::WlShm>>,
+    shell: Option<Global<layer_shell::ZwlrLayerShellV1>>,
+    manager: Option<Global<inhibit_manager::ZwpIdleInhibitManagerV1>>,
+    notifier: Option<Global<notifier::ExtIdleNotifierV1>>,
+    seats: BTreeMap<u32, u32>,
+    seat: Option<Global<wl_seat::WlSeat>>,
+    timers: Vec<notification::ExtIdleNotificationV1>,
+    actions: Vec<watch::Sender<actions::Desired>>,
+    generation: u64,
+    idle: bool,
+    dirty: bool,
+    surface: Option<InhibitSurface>,
+    inhibit_failed: bool,
+    awaiting_inhibit_release: Option<wl_callback::WlCallback>,
+}
+
+impl State {
+    fn can_inhibit(&self) -> bool {
+        self.compositor.is_some()
+            && self.shm.is_some()
+            && self.shell.is_some()
+            && self.manager.is_some()
+    }
+
+    fn can_track(&self) -> bool {
+        self.notifier.is_some() && self.seat.is_some()
+    }
+
+    fn status(&self, awake: Awake) -> Status {
+        let phase = if !self.can_track() && !self.can_inhibit() {
+            Phase::Unavailable
+        } else if awake != Awake::Off {
+            Phase::Awake(awake)
+        } else if self.idle {
+            Phase::Idle
+        } else {
+            Phase::Active
+        };
+        Status {
+            phase,
+            external: self
+                .surface
+                .as_ref()
+                .is_some_and(|surface| surface.inhibitor.is_some()),
+        }
+    }
+
+    fn bind_seat(&mut self, registry: &wl_registry::WlRegistry, q: &QueueHandle<Self>) {
+        if self.seat.is_none()
+            && let Some((&name, &version)) = self.seats.first_key_value()
+        {
+            self.seat = Some((name, registry.bind(name, version.min(5), q, ())));
+        }
+    }
+
+    fn reconcile(
+        &mut self,
+        awake: Awake,
+        config: &Idle,
+        connection: &Connection,
+        q: &QueueHandle<Self>,
+    ) {
+        if awake == Awake::Off {
+            if self.surface.is_some() {
+                self.release_surface();
+                // Let the compositor retire the mapped inhibitor surface before
+                // creating the fresh inactivity notifications.
+                self.awaiting_inhibit_release = Some(connection.display().sync(q, ()));
+            }
+            self.inhibit_failed = false;
+            if self.awaiting_inhibit_release.is_none() {
+                self.arm(config, q);
+            }
+        } else {
+            self.disarm();
+            if self.surface.is_none()
+                && !self.inhibit_failed
+                && let (Some((_, compositor)), Some((_, shm)), Some((_, shell)), Some(_)) =
+                    (&self.compositor, &self.shm, &self.shell, &self.manager)
+            {
+                match InhibitSurface::new(compositor, shm, shell, q) {
+                    Ok(surface) => self.surface = Some(surface),
+                    Err(error) => {
+                        self.inhibit_failed = true;
+                        eprintln!("cubicle: could not create the idle inhibitor surface: {error}");
+                    }
+                }
+            }
+        }
+    }
+
+    fn arm(&mut self, config: &Idle, q: &QueueHandle<Self>) {
+        if !self.timers.is_empty() {
+            return;
+        }
+        let (Some((_, notifier)), Some((_, seat))) = (&self.notifier, &self.seat) else {
+            return;
+        };
+        let entries = std::iter::once((None, config.status_seconds)).chain(
+            config
+                .rules
+                .iter()
+                .enumerate()
+                .map(|(index, rule)| (Some(index), rule.seconds)),
+        );
+        for (rule, seconds) in entries {
+            self.timers.push(notifier.get_idle_notification(
+                seconds * 1000,
+                seat,
+                q,
+                Timer {
+                    generation: self.generation,
+                    rule,
+                },
+            ));
+        }
+    }
+
+    fn disarm(&mut self) {
+        if !self.timers.is_empty() {
+            for timer in self.timers.drain(..) {
+                timer.destroy();
+            }
+            self.generation = self.generation.wrapping_add(1);
+        }
+        self.idle = false;
+        for action in &self.actions {
+            actions::set_idle(action, false);
+        }
+    }
+
+    fn release_surface(&mut self) {
+        if let Some(surface) = self.surface.take() {
+            surface.destroy();
+        }
+    }
+
+    fn remove_global(&mut self, name: u32) {
+        self.seats.remove(&name);
+        if self.seat.as_ref().is_some_and(|(id, _)| *id == name) {
+            self.disarm();
+            if let Some((_, seat)) = self.seat.take()
+                && seat.version() >= 5
+            {
+                seat.release();
+            }
+        }
+        if self.notifier.as_ref().is_some_and(|(id, _)| *id == name) {
+            self.disarm();
+            if let Some((_, notifier)) = self.notifier.take() {
+                notifier.destroy();
+            }
+        }
+        if self.manager.as_ref().is_some_and(|(id, _)| *id == name) {
+            self.release_surface();
+            if let Some((_, manager)) = self.manager.take() {
+                manager.destroy();
+            }
+        }
+        if self.shell.as_ref().is_some_and(|(id, _)| *id == name) {
+            self.release_surface();
+            self.shell = None;
+        }
+        if self.shm.as_ref().is_some_and(|(id, _)| *id == name) {
+            self.release_surface();
+            self.shm = None;
+        }
+        if self.compositor.as_ref().is_some_and(|(id, _)| *id == name) {
+            self.release_surface();
+            self.compositor = None;
+        }
+    }
+}
+
+impl Drop for State {
+    fn drop(&mut self) {
+        self.disarm();
+        self.release_surface();
+        if let Some((_, manager)) = self.manager.take() {
+            manager.destroy();
+        }
+        if let Some((_, notifier)) = self.notifier.take() {
+            notifier.destroy();
+        }
+        if let Some((_, seat)) = self.seat.take()
+            && seat.version() >= 5
+        {
+            seat.release();
+        }
+    }
+}
+
+impl Dispatch<wl_registry::WlRegistry, ()> for State {
+    fn event(
+        state: &mut Self,
+        registry: &wl_registry::WlRegistry,
+        event: wl_registry::Event,
+        _: &(),
+        _: &Connection,
+        q: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_registry::Event::Global {
+                name,
+                interface,
+                version,
+            } => match interface.as_str() {
+                "wl_seat" => {
+                    state.seats.insert(name, version);
+                }
+                "wl_compositor" if state.compositor.is_none() => {
+                    state.compositor = Some((name, registry.bind(name, 1, q, ())));
+                }
+                "wl_shm" if state.shm.is_none() => {
+                    state.shm = Some((name, registry.bind(name, 1, q, ())));
+                }
+                "zwlr_layer_shell_v1" if state.shell.is_none() => {
+                    state.shell = Some((name, registry.bind(name, 1, q, ())));
+                }
+                "ext_idle_notifier_v1" if state.notifier.is_none() => {
+                    state.notifier = Some((name, registry.bind(name, 1, q, ())));
+                }
+                "zwp_idle_inhibit_manager_v1" if state.manager.is_none() => {
+                    state.manager = Some((name, registry.bind(name, 1, q, ())));
+                }
+                _ => return,
+            },
+            wl_registry::Event::GlobalRemove { name } => state.remove_global(name),
+            _ => return,
+        }
+        state.bind_seat(registry, q);
+        state.dirty = true;
+    }
+}
+
+impl Dispatch<notification::ExtIdleNotificationV1, Timer> for State {
+    fn event(
+        state: &mut Self,
+        _: &notification::ExtIdleNotificationV1,
+        event: notification::Event,
+        timer: &Timer,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if timer.generation != state.generation {
+            return;
+        }
+        let idle = match event {
+            notification::Event::Idled => true,
+            notification::Event::Resumed => false,
+            _ => return,
+        };
+        if let Some(rule) = timer.rule {
+            actions::set_idle(&state.actions[rule], idle);
+        } else {
+            state.idle = idle;
+            state.dirty = true;
+        }
+    }
+}
+
+impl Dispatch<layer::ZwlrLayerSurfaceV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        proxy: &layer::ZwlrLayerSurfaceV1,
+        event: layer::Event,
+        _: &(),
+        _: &Connection,
+        q: &QueueHandle<Self>,
+    ) {
+        let Some(surface) = state
+            .surface
+            .as_mut()
+            .filter(|surface| surface.layer == *proxy)
+        else {
+            return;
+        };
+        match event {
+            layer::Event::Configure { serial, .. } => {
+                proxy.ack_configure(serial);
+                surface.wl_surface.attach(Some(&surface.buffer), 0, 0);
+                surface.wl_surface.damage(0, 0, 1, 1);
+                surface.wl_surface.commit();
+                if surface.inhibitor.is_none()
+                    && let Some((_, manager)) = &state.manager
+                {
+                    surface.inhibitor = Some(manager.create_inhibitor(&surface.wl_surface, q, ()));
+                }
+            }
+            layer::Event::Closed => {
+                state.release_surface();
+                state.inhibit_failed = true;
+            }
+            _ => return,
+        }
+        state.dirty = true;
+    }
+}
+
+impl Dispatch<wl_callback::WlCallback, ()> for State {
+    fn event(
+        state: &mut Self,
+        callback: &wl_callback::WlCallback,
+        _: wl_callback::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if state.awaiting_inhibit_release.as_ref() == Some(callback) {
+            state.awaiting_inhibit_release = None;
+            state.dirty = true;
+        }
+    }
+}
+
+delegate_noop!(State: ignore wl_buffer::WlBuffer);
+delegate_noop!(State: ignore wl_compositor::WlCompositor);
+delegate_noop!(State: ignore wl_region::WlRegion);
+delegate_noop!(State: ignore wl_seat::WlSeat);
+delegate_noop!(State: ignore wl_shm::WlShm);
+delegate_noop!(State: ignore wl_shm_pool::WlShmPool);
+delegate_noop!(State: ignore wl_surface::WlSurface);
+delegate_noop!(State: ignore layer_shell::ZwlrLayerShellV1);
+delegate_noop!(State: ignore notifier::ExtIdleNotifierV1);
+delegate_noop!(State: ignore inhibit_manager::ZwpIdleInhibitManagerV1);
+delegate_noop!(State: ignore inhibitor::ZwpIdleInhibitorV1);
+
+pub(super) async fn run(
+    connection: Connection,
+    config: Idle,
+    mut requests: watch::Receiver<Awake>,
+    mut statuses: Sender<Status>,
+) -> Result {
+    let mut queue = connection.new_event_queue::<State>();
+    let q = queue.handle();
+    connection.display().get_registry(&q, ());
+    let mut commands = JoinSet::new();
+    let mut state = State::default();
+    state.actions.extend(config.rules.iter().map(|rule| {
+        let (sender, signal) = watch::channel(actions::Desired::default());
+        commands.spawn(actions::run(rule.clone(), signal));
+        sender
+    }));
+    let mut logind_tasks = JoinSet::new();
+    let mut was_awake = false;
+    let mut previous_status = Status::default();
+
+    let outcome = loop {
+        let awake = requests.borrow_and_update().current();
+        let awake_requested = awake != Awake::Off;
+        if awake_requested != was_awake {
+            was_awake = awake_requested;
+            if awake_requested {
+                logind_tasks.spawn(logind::inhibit());
+            } else {
+                logind_tasks.abort_all();
+            }
+            while logind_tasks.try_join_next().is_some() {}
+        }
+
+        state.reconcile(awake, &config, &connection, &q);
+        if let Err(error) = connection.flush()
+            && !matches!(&error, WaylandError::Io(error) if error.kind() == io::ErrorKind::WouldBlock)
+        {
+            break Err(error.into());
+        }
+        let status = state.status(awake);
+        if status != previous_status {
+            previous_status = status;
+            if statuses.send(status).await.is_err() {
+                break Ok(());
+            }
+        }
+        state.dirty = false;
+
+        // Iced owns socket reads on the shared connection. Our queue is woken
+        // when those reads deliver events to the idle protocol objects.
+        tokio::select! {
+            biased;
+            changed = requests.changed() => {
+                if changed.is_err() {
+                    break Ok(());
+                }
+            }
+            result = poll_fn(|cx| {
+                if let Poll::Ready(Err(error)) = queue.poll_dispatch_pending(cx, &mut state) {
+                    return Poll::Ready(Err(error));
+                }
+                if state.dirty { Poll::Ready(Ok(())) } else { Poll::Pending }
+            }) => {
+                if let Err(error) = result {
+                    break Err(error.into());
+                }
+            }
+            _ = async {
+                if let Awake::Timed(deadline) = awake {
+                    sleep_until(deadline).await;
+                } else {
+                    pending::<()>().await;
+                }
+            } => {}
+        }
+    };
+
+    drop(state);
+    let _ = connection.flush();
+    outcome
+}

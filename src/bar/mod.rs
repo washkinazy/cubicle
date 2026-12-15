@@ -1,4 +1,5 @@
 mod clock;
+mod idle;
 mod osd;
 mod style;
 mod tray_view;
@@ -34,6 +35,10 @@ use self::{
 pub fn run(config: Config) -> config::Result<()> {
     let compositor = Discovery::from_env(config.compositor.backend);
     let wayland = wayland::connect()?;
+    let idle = config
+        .idle
+        .enabled
+        .then(|| idle::Service::new(wayland.clone(), config.idle.clone()));
     let (shell_broadcast, shell_events) = shell::channel();
     let bar = &config.bar;
     let edge = match bar.position {
@@ -63,7 +68,14 @@ pub fn run(config: Config) -> config::Result<()> {
         ..Default::default()
     };
     iced_exwlshell::daemon(
-        move || Bar::new(config.clone(), compositor.clone(), shell_events.clone()),
+        move || {
+            Bar::new(
+                config.clone(),
+                compositor.clone(),
+                shell_events.clone(),
+                idle.clone(),
+            )
+        },
         "cubicle",
         Bar::update,
         Bar::view,
@@ -100,6 +112,8 @@ enum Message {
     CalendarToday,
     OsdEvent(osd::Event),
     OsdElapsed(Id),
+    IdleStatus(idle::Status),
+    ToggleAwake(bool),
 }
 
 struct Bar {
@@ -114,6 +128,8 @@ struct Bar {
     now: Option<LocalTime>,
     calendar: Option<(Id, Month)>,
     osd: Option<osd::Overlay>,
+    idle: Option<idle::Service>,
+    idle_status: idle::Status,
     tray: Option<Tray>,
     tray_items: Vec<TrayItem>,
     tray_pending: bool,
@@ -125,6 +141,7 @@ impl Bar {
         config: Config,
         compositor: Discovery,
         shell_events: ShellReceiver,
+        idle: Option<idle::Service>,
     ) -> (Self, Task<Message>) {
         let mut state = Self {
             panel_output: config.bar.output.clone(),
@@ -138,6 +155,8 @@ impl Bar {
             now: LocalTime::now(),
             calendar: None,
             osd: None,
+            idle,
+            idle_status: idle::Status::default(),
             tray: None,
             tray_items: Vec::new(),
             tray_pending: false,
@@ -179,6 +198,9 @@ impl Bar {
             }),
             osd::subscribe(self.config.osd),
         ];
+        if let Some(idle) = &self.idle {
+            subscriptions.push(idle.subscribe());
+        }
         if self.config.modules.clock || self.config.modules.tray {
             subscriptions.push(iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick));
         }
@@ -202,6 +224,12 @@ impl Bar {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::IdleStatus(status) => self.idle_status = status,
+            Message::ToggleAwake(timed) => {
+                if let Some(idle) = &self.idle {
+                    idle.toggle(timed);
+                }
+            }
             Message::Tick => {
                 if self.config.modules.clock {
                     self.now = LocalTime::now();
@@ -430,9 +458,14 @@ impl Bar {
 
     fn tray_view(&self) -> Row<'_, Message> {
         Row::with_children(
-            self.tray_items
+            self.idle
                 .iter()
-                .map(|item| item.view(&self.config.theme)),
+                .map(|idle| idle.view(self.idle_status, &self.config.theme))
+                .chain(
+                    self.tray_items
+                        .iter()
+                        .map(|item| item.view(&self.config.theme)),
+                ),
         )
         .align_y(Alignment::Center)
         .spacing(self.config.bar.spacing)

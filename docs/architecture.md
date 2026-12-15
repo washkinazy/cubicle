@@ -1,6 +1,6 @@
 # Architecture
 
-Cubicle is one Rust executable with modules for the bar, the on-screen display, compositor adapters, the StatusNotifier tray service, and config.
+Cubicle is one Rust executable with modules for the bar, the on-screen display, idle tracking, compositor adapters, the StatusNotifier tray service, and config.
 
 ## UI and theme
 
@@ -19,3 +19,7 @@ The tray is a StatusNotifier host over session D-Bus. It joins an existing KDE-c
 ## On-screen display
 
 Observers translate sound-server and kernel state changes into display events. The UI presents the newest event in a themed overlay and refreshes the dismiss timer with each update. The overlay has an empty pointer input region, never takes keyboard focus, and leaves the compositor's usable area unchanged. Add a new feedback type at the event boundary and give it a source and a presentation.
+
+## Idle tracking
+
+The idle service owns a dedicated event queue on Cubicle's Wayland connection. It consumes compositor idle notifications and runs configured commands outside the bar update path. Keep awake holds an idle inhibitor on a transparent, click-through layer surface. The bar sends switch requests and displays the status reported by the service.

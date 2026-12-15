@@ -15,7 +15,8 @@ Cubicle is a Linux Wayland shell. Keep the panel, compositor IPC, tray D-Bus ser
 
 ## Conventions
 
-- Use Rust 2024 and commit `Cargo.lock`. Keep compositor protocol types inside their adapters and D-Bus types inside the tray service.
+- Use Rust 2024 and commit `Cargo.lock`. Keep protocol types inside the adapters and services that use them.
 - Keep IPC and D-Bus work off the UI update path. Test protocol parsing with fixtures or isolated sockets.
 - If you add or change a config option, update its defaults, `config.example.toml`, and [the config reference](docs/configuration.md) together. The CLI embeds the example as its init template.
 - Use temporary config and runtime directories for tests. Start a nested or disposable compositor for checks that change workspace focus.
+- Run the private D-Bus test in GitHub Actions when testing from an SELinux-enforcing sandbox with `NoNewPrivs`. Starting `dbus-run-session` from that sandbox can trigger host SELinux alerts. A nested Wayland test that does not exercise D-Bus can run with both bus addresses pointed at unused temporary paths.
