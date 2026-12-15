@@ -1,0 +1,34 @@
+# Copy this file with `cubicle init`. Restart Cubicle after editing it.
+
+[compositor]
+# auto, umbriel, niri, or none. "none" enables the bar without workspace IPC.
+backend = "auto"
+
+[bar]
+# Logical pixels. The default output is chosen by the Wayland compositor.
+position = "top" # top or bottom
+height = 36
+reserve_space = true
+padding = 8
+spacing = 6
+# output = "DP-1"
+
+[modules]
+workspaces = true
+clock = true
+tray = true
+
+[clock]
+show_seconds = false
+use_24_hour = true
+
+[theme]
+# All colors are sRGB in #RRGGBB format. Opacity applies to the bar backdrop.
+background = "#14171F"
+surface = "#252A36"
+foreground = "#F3F5FA"
+muted = "#ADB7C9"
+accent = "#B6DBF8"
+accent_foreground = "#112536"
+radius = 8
+opacity = 0.94

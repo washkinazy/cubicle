@@ -1,0 +1,69 @@
+mod bar;
+mod compositor;
+mod config;
+mod tray;
+
+use std::{env, ffi::OsString, path::PathBuf, process::ExitCode};
+
+const HELP: &str = "\
+Usage: cubicle [--config PATH] [COMMAND]
+
+Commands:
+  run           Launch the Wayland bar (default)
+  init          Create a complete example config without overwriting an existing file
+  check-config  Validate a config file
+
+Options:
+  --config PATH  Use this file instead of the default XDG config path
+  -h, --help     Show help
+  -V, --version  Show version";
+
+fn main() -> ExitCode {
+    match run(env::args_os().skip(1)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("cubicle: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
+    let mut command = None;
+    let mut path = None;
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("-h" | "--help") => {
+                println!("{HELP}");
+                return Ok(());
+            }
+            Some("-V" | "--version") => {
+                println!("cubicle {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
+            Some("--config") if path.is_none() => {
+                path = Some(PathBuf::from(
+                    args.next().ok_or("--config requires a path")?,
+                ));
+            }
+            Some("run" | "init" | "check-config") if command.is_none() => {
+                command = arg.into_string().ok();
+            }
+            _ => return Err(format!("unexpected argument {:?}; see --help", arg).into()),
+        }
+    }
+    let using_default_path = path.is_none();
+    let path = path.map_or_else(config::default_path, Ok)?;
+    match command.as_deref().unwrap_or("run") {
+        "init" => {
+            config::initialize(&path)?;
+            println!("Created {}", path.display());
+        }
+        "check-config" => {
+            config::load(&path, false)?;
+            println!("Valid config at {}", path.display());
+        }
+        _ => bar::run(config::load(&path, using_default_path)?)?,
+    }
+    Ok(())
+}

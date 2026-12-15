@@ -1,0 +1,32 @@
+# Configuration
+
+Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOME` is set to an absolute path, Cubicle uses `$XDG_CONFIG_HOME/cubicle/config.toml`. The command installs the exact contents of [config.example.toml](../config.example.toml), including comments. It refuses to replace an existing file.
+
+`cubicle --config ./local.toml run` selects another file. `init` and `check-config` also accept `--config PATH`. Omitted settings use built-in defaults. Unknown settings and invalid values produce an error. Restart Cubicle to apply edits.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `compositor.backend` | `"auto"` | Detect Umbriel or niri from the session sockets. Select `"umbriel"`, `"niri"`, or `"none"` explicitly as needed. With `"none"`, workspace IPC is disabled. |
+| `bar.position` | `"top"` | Screen edge. Also accepts `"bottom"`. |
+| `bar.height` | `36` | Height in logical pixels, from 28 to 128. |
+| `bar.reserve_space` | `true` | Reserve the bar's height in the compositor's usable area. |
+| `bar.padding` | `8` | Horizontal inset in logical pixels, from 0 to 48. |
+| `bar.spacing` | `6` | Space between controls in logical pixels, from 0 to 24. |
+| `bar.output` | Compositor selects output | Connector name, such as `"DP-1"`. Omit this key to use the session's default output. |
+| `modules.workspaces` | `true` | Show workspace buttons. |
+| `modules.clock` | `true` | Show the clock and allow opening the calendar. |
+| `modules.tray` | `true` | Connect to the session D-Bus and show tray items. |
+| `clock.show_seconds` | `false` | Include seconds in the time. |
+| `clock.use_24_hour` | `true` | Use a 24-hour clock. Set `false` for a 12-hour clock with AM or PM. |
+| `theme.background` | `"#14171F"` | Bar background. |
+| `theme.surface` | `"#252A36"` | Control and popup surface color. |
+| `theme.foreground` | `"#F3F5FA"` | Primary text color. |
+| `theme.muted` | `"#ADB7C9"` | Secondary text color. |
+| `theme.accent` | `"#B6DBF8"` | Selected and highlighted controls. |
+| `theme.accent_foreground` | `"#112536"` | Text color on highlighted controls. |
+| `theme.radius` | `8` | Control corner radius in logical pixels, from 0 to 32. |
+| `theme.opacity` | `0.94` | Opacity of the bar background, from 0 to 1. |
+
+Colors use six-digit sRGB hex strings.
+
+With `backend = "auto"`, Cubicle looks for the standard IPC socket beside the Wayland display socket. For niri, the `NIRI_SOCKET` filename must match the current display. For Umbriel, Cubicle looks for `umbriel-<display>.sock` in the display directory. To use a custom IPC socket or a Wayland display supplied through an inherited file descriptor, select the compositor explicitly and set `NIRI_SOCKET` or `UMBRIEL_SOCKET` to its IPC socket.
