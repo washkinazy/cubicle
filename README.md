@@ -26,6 +26,10 @@ cargo test --locked
 
 Use [the panel smoke test](docs/testing.md) for compositor, calendar, and tray behavior that needs a session.
 
+## Contribute
+
+Open a GitHub pull request into `main` from a feature branch. GitHub requires the **Rust validation** check before merge. It runs formatting, Clippy, a locked build, and the tests, including the isolated D-Bus test.
+
 ## Install
 
 ```sh
