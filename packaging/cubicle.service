@@ -1,0 +1,19 @@
+[Unit]
+Description=Cubicle Wayland shell
+PartOf=graphical-session.target
+After=graphical-session-pre.target niri.service umbriel.service
+ConditionEnvironment=WAYLAND_DISPLAY
+StartLimitIntervalSec=30s
+StartLimitBurst=3
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/cubicle run
+# A foreground locker launched by an idle rule must survive shell restarts.
+KillMode=process
+Restart=on-failure
+RestartSec=3s
+Slice=session.slice
+
+[Install]
+WantedBy=graphical-session.target
