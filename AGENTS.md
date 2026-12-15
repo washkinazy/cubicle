@@ -9,7 +9,9 @@ Cubicle is a Linux Wayland shell. Keep the panel, compositor IPC, tray D-Bus ser
 3. Assign an implementation agent to make the change and hand off the implementation, design decisions, and known limitations.
 4. Assign a separate testing agent to verify the acceptance checks, run the available checks, and add regression coverage where needed. Record commands, outcomes, and checks that could not run.
 5. Assign a separate audit agent to review the tested diff for correctness, security, maintainability, and repository conventions. Resolve findings on the feature branch. Rerun affected tests and have the auditor review the fixes.
-6. Merge into `main` only after testing and audit. Verify that `main` contains the reviewed change and report any verification limits.
+6. After testing and audit, push the feature branch and open a draft GitHub pull request targeting `main`. Summarize the change and validation in its description. Keep agent handoffs, audit findings, and status updates in chat. Do not post PR comments or GitHub reviews.
+7. Mark the PR ready and merge it through GitHub only after the required `Rust validation` check and any other required checks pass for the audited PR head. If the head changes, test and audit the changes and wait for fresh checks. Use a head commit guard when merging with the CLI. Do not push directly to `main` or bypass GitHub's merge requirements.
+8. Verify GitHub reports the PR merged into `main` and report the PR link and any verification limits in chat.
 
 ## Conventions
 

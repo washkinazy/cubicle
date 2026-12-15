@@ -1,0 +1,46 @@
+name: Validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Rust validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus libxkbcommon-dev pkg-config
+
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+
+      - name: Check formatting
+        run: cargo +stable fmt --all -- --check
+
+      - name: Check Clippy lints
+        run: cargo +stable clippy --locked --all-targets -- -D warnings
+
+      - name: Build
+        run: cargo +stable build --locked
+
+      - name: Run tests
+        run: cargo +stable test --locked
+
+      - name: Test the tray on a private D-Bus session
+        run: dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo +stable test --locked status_notifier_round_trip -- --ignored
