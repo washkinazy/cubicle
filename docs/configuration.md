@@ -31,15 +31,15 @@ Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOM
 | `idle.rules[].seconds` | Required | Inactivity threshold in seconds, from 1 to 86400 per rule. |
 | `idle.rules[].command` | Required | Executable followed by its arguments. Run when the rule reaches its threshold. |
 | `idle.rules[].resume` | `[]` | Optional executable and arguments to run when activity resumes after that rule fired. |
-| `theme.background` | `"#14171F"` | Bar background. |
-| `theme.surface` | `"#252A36"` | Control and popup surface color. |
-| `theme.foreground` | `"#F3F5FA"` | Primary text color. |
-| `theme.muted` | `"#ADB7C9"` | Secondary text color. |
-| `theme.accent` | `"#B6DBF8"` | Selected and highlighted controls. |
-| `theme.accent_foreground` | `"#112536"` | Text color on highlighted controls. |
+| `theme.background` | `"#2E3440"` | Bar background. |
+| `theme.surface` | `"#3B4252"` | Control and popup surface color. |
+| `theme.foreground` | `"#ECEFF4"` | Primary text color. |
+| `theme.muted` | `"#D8DEE9"` | Secondary text color. |
+| `theme.accent` | `"#88C0D0"` | Selected and highlighted controls. |
+| `theme.accent_foreground` | `"#2E3440"` | Text color on highlighted controls. |
 | `theme.radius` | `8` | Control corner radius in logical pixels, from 0 to 32. |
 | `theme.opacity` | `0.94` | Opacity of the bar background, from 0 to 1. |
 
-Colors use six-digit sRGB hex strings.
+The default palette is Nord. Colors use six-digit sRGB hex strings. To use Nord with an existing config, remove the color settings you want to inherit from `[theme]` and restart Cubicle. [Nord colors and palettes](https://www.nordtheme.com/docs/colors-and-palettes/)
 
 With `backend = "auto"`, Cubicle looks for the standard IPC socket beside the Wayland display socket. For niri, the `NIRI_SOCKET` filename must match the current display. For Umbriel, Cubicle looks for `umbriel-<display>.sock` in the display directory. To use a custom IPC socket or a Wayland display supplied through an inherited file descriptor, select the compositor explicitly and set `NIRI_SOCKET` or `UMBRIEL_SOCKET` to its IPC socket.
