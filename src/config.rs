@@ -18,6 +18,7 @@ pub struct Config {
     pub modules: Modules,
     pub clock: Clock,
     pub osd: Osd,
+    pub idle: Idle,
     pub theme: Theme,
 }
 
@@ -128,6 +129,35 @@ impl Default for Osd {
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
+pub struct Idle {
+    pub enabled: bool,
+    pub status_seconds: u32,
+    pub keep_awake_minutes: u32,
+    pub rules: Vec<IdleRule>,
+}
+
+impl Default for Idle {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            status_seconds: 300,
+            keep_awake_minutes: 30,
+            rules: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct IdleRule {
+    pub seconds: u32,
+    pub command: Vec<String>,
+    #[serde(default)]
+    pub resume: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
 pub struct Theme {
     pub background: Rgb,
     pub surface: Rgb,
@@ -232,6 +262,16 @@ pub fn parse(source: &str) -> Result<Config> {
             config.osd.bottom_margin <= 240,
             "0–240",
         ),
+        (
+            "idle.status_seconds",
+            (1..=86400).contains(&config.idle.status_seconds),
+            "1–86400",
+        ),
+        (
+            "idle.keep_awake_minutes",
+            (1..=1440).contains(&config.idle.keep_awake_minutes),
+            "1–1440",
+        ),
         ("theme.radius", config.theme.radius <= 32, "0–32"),
         (
             "theme.opacity",
@@ -251,7 +291,32 @@ pub fn parse(source: &str) -> Result<Config> {
     {
         return Err("bar.output must be a nonempty Wayland output name".into());
     }
+    if config.idle.rules.len() > 32 {
+        return Err("idle.rules accepts at most 32 rules".into());
+    }
+    for (index, rule) in config.idle.rules.iter().enumerate() {
+        if !(1..=86400).contains(&rule.seconds) {
+            return Err(format!("idle.rules[{index}].seconds must be in 1–86400").into());
+        }
+        if rule.command.is_empty() || !valid_argv(&rule.command) {
+            return Err(format!(
+                "idle.rules[{index}].command must contain a valid executable and arguments"
+            )
+            .into());
+        }
+        if !valid_argv(&rule.resume) {
+            return Err(format!(
+                "idle.rules[{index}].resume must contain a valid executable and arguments"
+            )
+            .into());
+        }
+    }
     Ok(config)
+}
+
+fn valid_argv(argv: &[String]) -> bool {
+    argv.first().is_none_or(|exe| !exe.trim().is_empty())
+        && !argv.iter().any(|arg| arg.contains('\0'))
 }
 
 fn path_error(path: &Path, error: impl fmt::Display) -> Box<dyn std::error::Error> {
@@ -266,6 +331,54 @@ mod tests {
     fn example_and_empty_config_resolve_to_built_in_defaults() {
         assert_eq!(parse(EXAMPLE).unwrap(), Config::default());
         assert_eq!(parse("").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn idle_configuration_defaults_to_tracking_without_running_commands() {
+        let idle = parse("[bar]\nheight = 40").unwrap().idle;
+        assert!(idle.enabled);
+        assert_eq!(idle.status_seconds, 300);
+        assert_eq!(idle.keep_awake_minutes, 30);
+        assert!(idle.rules.is_empty());
+
+        let idle = parse(
+            "[idle]\nstatus_seconds = 1\nkeep_awake_minutes = 1440\n\
+             [[idle.rules]]\nseconds = 86400\ncommand = ['true', 'two words']",
+        )
+        .unwrap()
+        .idle;
+        assert_eq!(idle.rules[0].command, ["true", "two words"]);
+        assert!(idle.rules[0].resume.is_empty());
+    }
+
+    #[test]
+    fn idle_configuration_rejects_out_of_bounds_values_and_invalid_commands() {
+        for settings in [
+            "status_seconds = 0",
+            "status_seconds = 86401",
+            "keep_awake_minutes = 0",
+            "keep_awake_minutes = 1441",
+        ] {
+            assert!(parse(&format!("[idle]\n{settings}")).is_err(), "{settings}");
+        }
+
+        for settings in [
+            "seconds = 0\ncommand = ['true']",
+            "seconds = 86401\ncommand = ['true']",
+            "seconds = 1\ncommand = []",
+            "seconds = 1\ncommand = ['  ']",
+            "seconds = 1\ncommand = ['true']\nresume = ['']",
+            "seconds = 1\ncommand = ['true', \"\\u0000\"]",
+        ] {
+            assert!(
+                parse(&format!("[[idle.rules]]\n{settings}")).is_err(),
+                "{settings}"
+            );
+        }
+
+        let rule = "[[idle.rules]]\nseconds = 600\ncommand = ['true']\n";
+        assert!(parse(&rule.repeat(32)).is_ok());
+        assert!(parse(&rule.repeat(33)).is_err());
     }
 
     #[test]

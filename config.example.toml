@@ -31,6 +31,17 @@ lock_keys = true # Caps Lock, Num Lock, and Scroll Lock
 timeout_ms = 1500
 bottom_margin = 80 # logical pixels
 
+[idle]
+# Track desktop inactivity and show a Keep awake control in the bar.
+enabled = true
+status_seconds = 300
+keep_awake_minutes = 30
+# No idle commands are enabled by default. Arguments are passed literally.
+# [[idle.rules]]
+# seconds = 900
+# command = ["niri", "msg", "action", "power-off-monitors"]
+# resume = ["niri", "msg", "action", "power-on-monitors"]
+
 [theme]
 # All colors are sRGB in #RRGGBB format. Opacity applies to the bar backdrop.
 background = "#14171F"

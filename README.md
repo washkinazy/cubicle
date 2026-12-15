@@ -4,6 +4,8 @@ Cubicle is a modular Wayland shell written in Rust. The first surface is a panel
 
 The on-screen display (OSD) shows volume, mute, display brightness, and lock-key changes. It follows the state changes made by your existing media keys and desktop tools. Volume feedback requires `pactl` and a PulseAudio-compatible server, including PipeWire with `pipewire-pulse`. See [OSD setup and hardware support](docs/osd.md).
 
+Cubicle's idle manager adds a **Keep awake** switch to the bar. Optional idle rules can run commands after inactivity and again when activity resumes. See [idle tracking and Keep awake](docs/idle.md).
+
 ## Develop
 
 Use Linux with a current stable Rust toolchain, a C linker, `pkg-config`, and the libxkbcommon development files. For an interactive run, use a Wayland session with `zwlr_layer_shell_v1` version 3 or newer. The tray uses the session D-Bus.

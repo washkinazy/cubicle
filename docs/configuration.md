@@ -24,6 +24,13 @@ Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOM
 | `osd.lock_keys` | `true` | Show Caps Lock, Num Lock, and Scroll Lock transitions reported by Linux input LEDs. |
 | `osd.timeout_ms` | `1500` | Time in milliseconds to keep the display visible after the latest change, from 250 to 10000. |
 | `osd.bottom_margin` | `80` | Bottom inset in logical pixels, from 0 to 240. |
+| `idle.enabled` | `true` | Enable idle tracking, the Keep awake button, and configured idle rules. |
+| `idle.status_seconds` | `300` | Show Idle after this many inactive seconds, from 1 to 86400. |
+| `idle.keep_awake_minutes` | `30` | Duration of the timed Keep awake preset, from 1 to 1440 minutes. |
+| `idle.rules` | `[]` | Up to 32 opt-in inactivity rules. See [idle rule examples](idle.md). |
+| `idle.rules[].seconds` | Required | Inactivity threshold in seconds, from 1 to 86400 per rule. |
+| `idle.rules[].command` | Required | Executable followed by its arguments. Run when the rule reaches its threshold. |
+| `idle.rules[].resume` | `[]` | Optional executable and arguments to run when activity resumes after that rule fired. |
 | `theme.background` | `"#14171F"` | Bar background. |
 | `theme.surface` | `"#252A36"` | Control and popup surface color. |
 | `theme.foreground` | `"#F3F5FA"` | Primary text color. |

@@ -23,6 +23,12 @@ target/debug/cubicle --config "$config_dir/config.toml" run
 4. Click where the overlay overlaps a window. The underlying window should receive the click. Check that the panel still responds and the overlay never reserves screen space.
 5. Set `osd.enabled = false` and restart. Check that volume and brightness changes no longer open the overlay.
 
+## Idle smoke test
+
+Run in a disposable nested session. Give Cubicle a short idle rule whose `command` and `resume` each write a distinct marker to a temporary file. Check that the idle marker appears once, then move the pointer and check for the resume marker.
+
+Turn on Keep awake before the next timeout. Verify that the rule stays paused. Turn Keep awake off and check that a fresh timeout elapses before the next idle marker. Right-click the control to try the timed preset.
+
 ## Isolated tray test
 
 Run the StatusNotifier registration, activation, and removal test against a private session bus.
