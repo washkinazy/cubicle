@@ -10,20 +10,19 @@ Cubicle's idle manager adds a **Keep awake** switch to the bar. Optional idle ru
 
 Use Linux with a current stable Rust toolchain, a C linker, `pkg-config`, and the libxkbcommon development files. For an interactive run, use a Wayland session with `zwlr_layer_shell_v1` version 3 or newer. The tray uses the session D-Bus.
 
-On Fedora, install native build dependencies with `sudo dnf install gcc pkgconf-pkg-config libxkbcommon-devel`. On Debian-based systems, use `sudo apt install build-essential pkg-config libxkbcommon-dev`.
+On Fedora, install the native build dependencies and recipe runner with `sudo dnf install gcc pkgconf-pkg-config libxkbcommon-devel just`. On Debian-based systems, use `sudo apt install build-essential pkg-config libxkbcommon-dev` and install Just for the recipes. [Just](https://just.systems/)
 
 ```sh
-cargo build --locked
-cargo run --locked -- --help
-cargo run --locked -- run
+just build
+just run
+just --list
 ```
 
 ## Test
 
 ```sh
-cargo fmt --all -- --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
+just test
+just check
 ```
 
 Use [the panel smoke test](docs/testing.md) for compositor, calendar, and tray behavior that needs a session.
@@ -35,14 +34,11 @@ Open a GitHub pull request into `main` from a feature branch. GitHub requires th
 ## Install
 
 ```sh
-cargo install --locked --path .
-cubicle init
-cubicle check-config
-cubicle run
+just install
 ```
 
-Cargo usually installs the binary in `~/.cargo/bin`. Run `cubicle` from your compositor's startup configuration to launch it on login. On niri, add `spawn-at-startup "cubicle"` to your KDL configuration.
+The installer builds a release binary into `~/.local/bin`, creates an initial config if one is missing, and installs `cubicle.service` for your systemd user manager. It runs as your own user. See [installation and startup](docs/installation.md) to enable the service in Umbriel or niri.
 
-The initializer writes `~/.config/cubicle/config.toml` by default, or uses an absolute `$XDG_CONFIG_HOME` when set. If the file already exists, Cubicle preserves it and reports an error. The bar can also start with built-in defaults before you initialize a config.
+The installer also runs directly as `./scripts/install.sh`. Use `cubicle check-config` to validate the installed configuration.
 
 See [configuration](docs/configuration.md) for all settings and [architecture](docs/architecture.md) for the UI and compositor boundaries.
