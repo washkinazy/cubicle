@@ -1,4 +1,5 @@
 mod clock;
+mod osd;
 mod style;
 mod tray_view;
 mod wayland;
@@ -97,6 +98,8 @@ enum Message {
     CloseCalendar,
     ShiftMonth(i32),
     CalendarToday,
+    OsdEvent(osd::Event),
+    OsdElapsed(Id),
 }
 
 struct Bar {
@@ -110,6 +113,7 @@ struct Bar {
     connection: Option<Connection>,
     now: Option<LocalTime>,
     calendar: Option<(Id, Month)>,
+    osd: Option<osd::Overlay>,
     tray: Option<Tray>,
     tray_items: Vec<TrayItem>,
     tray_pending: bool,
@@ -133,6 +137,7 @@ impl Bar {
             connection: None,
             now: LocalTime::now(),
             calendar: None,
+            osd: None,
             tray: None,
             tray_items: Vec::new(),
             tray_pending: false,
@@ -172,6 +177,7 @@ impl Bar {
                 )),
                 _ => None,
             }),
+            osd::subscribe(self.config.osd),
         ];
         if self.config.modules.clock || self.config.modules.tray {
             subscriptions.push(iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick));
@@ -202,7 +208,9 @@ impl Bar {
                 }
                 return self.refresh_tray();
             }
-            Message::PanelOpened(id) => {
+            Message::PanelOpened(id)
+                if self.panel.is_none() && self.osd.as_ref().is_none_or(|osd| osd.id != id) =>
+            {
                 self.panel = Some(id);
                 return window::size(id).map(move |size| Message::Resized(id, size));
             }
@@ -218,6 +226,9 @@ impl Bar {
             }
             Message::WindowClosed(id) if self.calendar.is_some_and(|(popup, _)| popup == id) => {
                 self.calendar = None;
+            }
+            Message::WindowClosed(id) if self.osd.as_ref().is_some_and(|osd| osd.id == id) => {
+                self.osd = None;
             }
             Message::Workspace(compositor::Update::Snapshot(connection, workspaces)) => {
                 self.connection = Some(connection);
@@ -268,6 +279,26 @@ impl Bar {
             Message::CalendarToday => {
                 if let (Some((_, month)), Some(now)) = (&mut self.calendar, self.now) {
                     *month = now.month;
+                }
+            }
+            Message::OsdEvent(event) => {
+                if let Some(osd) = &mut self.osd {
+                    osd.refresh(event, self.config.osd);
+                } else {
+                    let (osd, task) = osd::Overlay::open(event, self.config.osd);
+                    self.osd = Some(osd);
+                    return task;
+                }
+            }
+            Message::OsdElapsed(id) => {
+                if let Some(osd) = &self.osd
+                    && osd.id == id
+                {
+                    if !osd.expired() {
+                        return osd.timer();
+                    }
+                    self.osd = None;
+                    return window::close(id);
                 }
             }
             _ => {}
@@ -323,6 +354,11 @@ impl Bar {
     }
 
     fn view(&self, id: Id) -> Element<'_, Message> {
+        if let Some(osd) = &self.osd
+            && osd.id == id
+        {
+            return osd.view(&self.config.theme);
+        }
         if let (Some((popup, month)), Some(now)) = (self.calendar, self.now)
             && id == popup
         {

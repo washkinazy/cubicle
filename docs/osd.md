@@ -1,0 +1,25 @@
+# On-screen display
+
+Cubicle shows an overlay near the bottom center of the output selected by the compositor. A new change updates the visible overlay and restarts its dismiss timer. The overlay allows clicks to pass through to the window underneath.
+
+## What Cubicle observes
+
+- **Volume and mute.** The current default playback device on a PulseAudio-compatible server. Install `pactl` (the `pulseaudio-utils` package on Fedora and Debian-based systems) for this feature. PipeWire works through `pipewire-pulse`. [pactl reference](https://manpages.ubuntu.com/manpages/focal/man1/pactl.1.html)
+- **Display brightness.** Brightness changes reported under `/sys/class/backlight`. External monitors controlled exclusively through DDC/CI usually do not expose a device there. [Linux backlight interface](https://kernel.org/doc/html/latest/admin-guide/abi-stable.html)
+- **Caps Lock, Num Lock, and Scroll Lock.** Changes to the keyboard indicators Linux exposes under `/sys/class/leds`. Detection depends on the keyboard and whether the compositor updates its indicators. [Linux LED class](https://kernel.org/doc/html/latest/leds/leds-class.html)
+
+The first reading establishes a baseline silently. If a feature has no readable device or service, the other observers continue working. The OSD needs no elevated privileges.
+
+## Configuration and shortcuts
+
+The OSD is enabled by default, including for existing configs without an `[osd]` table. Configure its sources, timeout, and bottom inset under [`[osd]` in the config reference](configuration.md).
+
+Keep your existing Umbriel or niri media key bindings. A change from the compositor, another app, or a command-line tool can appear in the OSD. For example, in a PipeWire session with WirePlumber:
+
+```sh
+wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+
+wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-
+wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
+```
+
+For manual checks, run one command at a time while Cubicle is running. [WirePlumber wpctl reference](https://pipewire.pages.freedesktop.org/wireplumber/man/wpctl.html)

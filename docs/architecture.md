@@ -1,6 +1,6 @@
 # Architecture
 
-Cubicle is one Rust executable with modules for the bar, compositor adapters, the StatusNotifier tray service, and config. The first release focuses on the bar. Add new shell surfaces once the panel behavior and theme have had time to develop.
+Cubicle is one Rust executable with modules for the bar, the on-screen display, compositor adapters, the StatusNotifier tray service, and config.
 
 ## UI and theme
 
@@ -15,3 +15,7 @@ The workspace view consumes normalized workspace state and sends an activation r
 ## Tray
 
 The tray is a StatusNotifier host over session D-Bus. It joins an existing KDE-compatible watcher if present and can provide its own watcher. It displays named PNG/SVG icons from common installed icon themes or ARGB pixmaps supplied by the item. It forwards clicks to StatusNotifier activation and context-menu methods. Apps that require a host-rendered D-Bus menu may have only partial interaction in this release.
+
+## On-screen display
+
+Observers translate sound-server and kernel state changes into display events. The UI presents the newest event in a themed overlay and refreshes the dismiss timer with each update. The overlay has an empty pointer input region, never takes keyboard focus, and leaves the compositor's usable area unchanged. Add a new feedback type at the event boundary and give it a source and a presentation.

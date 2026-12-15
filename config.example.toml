@@ -22,6 +22,15 @@ tray = true
 show_seconds = false
 use_24_hour = true
 
+[osd]
+# Show temporary overlays when system settings change.
+enabled = true
+volume = true
+brightness = true
+lock_keys = true # Caps Lock, Num Lock, and Scroll Lock
+timeout_ms = 1500
+bottom_margin = 80 # logical pixels
+
 [theme]
 # All colors are sRGB in #RRGGBB format. Opacity applies to the bar backdrop.
 background = "#14171F"

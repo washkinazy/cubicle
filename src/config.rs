@@ -17,6 +17,7 @@ pub struct Config {
     pub bar: Bar,
     pub modules: Modules,
     pub clock: Clock,
+    pub osd: Osd,
     pub theme: Theme,
 }
 
@@ -97,6 +98,30 @@ impl Default for Clock {
         Self {
             show_seconds: false,
             use_24_hour: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Hash)]
+#[serde(default, deny_unknown_fields)]
+pub struct Osd {
+    pub enabled: bool,
+    pub volume: bool,
+    pub brightness: bool,
+    pub lock_keys: bool,
+    pub timeout_ms: u64,
+    pub bottom_margin: u16,
+}
+
+impl Default for Osd {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            volume: true,
+            brightness: true,
+            lock_keys: true,
+            timeout_ms: 1500,
+            bottom_margin: 80,
         }
     }
 }
@@ -197,6 +222,16 @@ pub fn parse(source: &str) -> Result<Config> {
         ),
         ("bar.padding", config.bar.padding <= 48, "0–48"),
         ("bar.spacing", config.bar.spacing <= 24, "0–24"),
+        (
+            "osd.timeout_ms",
+            (250..=10000).contains(&config.osd.timeout_ms),
+            "250–10000",
+        ),
+        (
+            "osd.bottom_margin",
+            config.osd.bottom_margin <= 240,
+            "0–240",
+        ),
         ("theme.radius", config.theme.radius <= 32, "0–32"),
         (
             "theme.opacity",
@@ -231,5 +266,39 @@ mod tests {
     fn example_and_empty_config_resolve_to_built_in_defaults() {
         assert_eq!(parse(EXAMPLE).unwrap(), Config::default());
         assert_eq!(parse("").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn osd_configuration_is_optional_and_defaults_independently() {
+        let old_config = parse("[bar]\nheight = 44").unwrap();
+        assert_eq!(old_config.bar.height, 44);
+        assert_eq!(old_config.osd, Osd::default());
+
+        let config = parse("[osd]\nenabled = false\nlock_keys = false").unwrap();
+        assert!(!config.osd.enabled);
+        assert!(!config.osd.lock_keys);
+        assert!(config.osd.volume);
+        assert!(config.osd.brightness);
+        assert_eq!(config.osd.timeout_ms, 1500);
+        assert_eq!(config.osd.bottom_margin, 80);
+    }
+
+    #[test]
+    fn osd_configuration_enforces_timeout_and_margin_limits() {
+        for (timeout, margin) in [(250, 0), (10_000, 240)] {
+            assert!(
+                parse(&format!(
+                    "[osd]\ntimeout_ms = {timeout}\nbottom_margin = {margin}"
+                ))
+                .is_ok()
+            );
+        }
+        for settings in [
+            "timeout_ms = 249",
+            "timeout_ms = 10001",
+            "bottom_margin = 241",
+        ] {
+            assert!(parse(&format!("[osd]\n{settings}")).is_err(), "{settings}");
+        }
     }
 }

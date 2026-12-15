@@ -18,6 +18,12 @@ Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOM
 | `modules.tray` | `true` | Connect to the session D-Bus and show tray items. |
 | `clock.show_seconds` | `false` | Include seconds in the time. |
 | `clock.use_24_hour` | `true` | Use a 24-hour clock. Set `false` for a 12-hour clock with AM or PM. |
+| `osd.enabled` | `true` | Enable the on-screen display and its observers. |
+| `osd.volume` | `true` | Show default output volume and mute changes. |
+| `osd.brightness` | `true` | Show brightness changes on displays exposed through the kernel backlight interface. |
+| `osd.lock_keys` | `true` | Show Caps Lock, Num Lock, and Scroll Lock transitions reported by Linux input LEDs. |
+| `osd.timeout_ms` | `1500` | Time in milliseconds to keep the display visible after the latest change, from 250 to 10000. |
+| `osd.bottom_margin` | `80` | Bottom inset in logical pixels, from 0 to 240. |
 | `theme.background` | `"#14171F"` | Bar background. |
 | `theme.surface` | `"#252A36"` | Control and popup surface color. |
 | `theme.foreground` | `"#F3F5FA"` | Primary text color. |
