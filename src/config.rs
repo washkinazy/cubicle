@@ -172,12 +172,12 @@ pub struct Theme {
 impl Default for Theme {
     fn default() -> Self {
         Self {
-            background: Rgb(0x14, 0x17, 0x1f),
-            surface: Rgb(0x25, 0x2a, 0x36),
-            foreground: Rgb(0xf3, 0xf5, 0xfa),
-            muted: Rgb(0xad, 0xb7, 0xc9),
-            accent: Rgb(0xb6, 0xdb, 0xf8),
-            accent_foreground: Rgb(0x11, 0x25, 0x36),
+            background: Rgb(0x2e, 0x34, 0x40),
+            surface: Rgb(0x3b, 0x42, 0x52),
+            foreground: Rgb(0xec, 0xef, 0xf4),
+            muted: Rgb(0xd8, 0xde, 0xe9),
+            accent: Rgb(0x88, 0xc0, 0xd0),
+            accent_foreground: Rgb(0x2e, 0x34, 0x40),
             radius: 8,
             opacity: 0.94,
         }

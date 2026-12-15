@@ -43,12 +43,13 @@ keep_awake_minutes = 30
 # resume = ["niri", "msg", "action", "power-on-monitors"]
 
 [theme]
+# The default palette is Nord.
 # All colors are sRGB in #RRGGBB format. Opacity applies to the bar backdrop.
-background = "#14171F"
-surface = "#252A36"
-foreground = "#F3F5FA"
-muted = "#ADB7C9"
-accent = "#B6DBF8"
-accent_foreground = "#112536"
+background = "#2E3440"
+surface = "#3B4252"
+foreground = "#ECEFF4"
+muted = "#D8DEE9"
+accent = "#88C0D0"
+accent_foreground = "#2E3440"
 radius = 8
 opacity = 0.94
