@@ -47,7 +47,9 @@ Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOM
 | `wallpaper.enabled` | `false` | Create a non-interactive background layer on every connected output. |
 | `wallpaper.image` | Unset | Default PNG image path, either absolute or relative to the configuration file. |
 | `wallpaper.fit` | `"cover"` | Scale and crop to fit. Use `"contain"` to show the whole image or `"fill"` to stretch it. |
-| `wallpaper.background` | `theme.background` | Color behind the image or when an image is unavailable. |
+| `wallpaper.background` | `launcher.enabled` | `true` | Add the launcher to the bar and enable its session shortcut endpoint. |
+| `launcher.file_roots` | `[]` | Search under home by default. Set up to eight absolute directory paths to scope file name search. |
+| `theme.background` | Color behind the image or when an image is unavailable. |
 | `wallpaper.outputs` | `{}` | Override image paths by Wayland output name. Supports up to eight overrides. |
 | `clipboard.enabled` | `false` | Track the regular Wayland clipboard and show its history button. |
 | `clipboard.history_limit` | `30` | Keep 1–100 recent text entries, subject to the total memory limit. |
@@ -68,3 +70,5 @@ With `backend = "auto"`, Cubicle looks for the standard IPC socket beside the Wa
 See [Night Light and wallpaper](display.md) for examples and compositor behavior.
 
 See [settings and clipboard history](settings-clipboard.md) for the settings editor, live reload, and clipboard controls.
+
+See [launcher](launcher.md) for keyboard navigation and file search behavior.

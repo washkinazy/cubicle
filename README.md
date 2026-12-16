@@ -14,6 +14,8 @@ Cubicle can manage a static wallpaper per output and apply warmer display colors
 
 The **Settings** panel previews Appearance and Bar changes, shows a TOML diff, and edits the same configuration file as the CLI. Optional clipboard history keeps regular clipboard text in memory and lets you search, copy, and remove entries. See [settings and clipboard history](docs/settings-clipboard.md).
 
+Open **Launcher** in the bar to find Cubicle actions, installed apps, and files. [Launcher](docs/launcher.md)
+
 ## Develop
 
 Use Linux with a current stable Rust toolchain, a C linker, `pkg-config`, and the libxkbcommon development files. For an interactive run, use a Wayland session with `zwlr_layer_shell_v1` version 3 or newer. The tray uses the session D-Bus.

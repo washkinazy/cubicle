@@ -19,6 +19,7 @@ Commands:
   check-config  Validate a config file
   doctor        Check session capabilities and dependencies
   notifications Open the running shell's notification history
+  launcher      Open the running shell's command palette
   lock          Start the configured locker and wait for confirmation
   suspend       Lock, then suspend the system
 
@@ -65,7 +66,8 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
                 measurement.pid = Some(doctor::parse_pid(args.next().as_deref())?);
             }
             Some(
-                "run" | "init" | "check-config" | "doctor" | "notifications" | "lock" | "suspend",
+                "run" | "init" | "check-config" | "doctor" | "notifications" | "launcher" | "lock"
+                | "suspend",
             ) if command.is_none() => {
                 command = arg.into_string().ok();
             }
@@ -77,8 +79,10 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
     {
         return Err("--measure and --pid are only supported by doctor".into());
     }
-    if command.as_deref() == Some("notifications") {
-        return components::notifications::open_history();
+    match command.as_deref() {
+        Some("notifications") => return components::notifications::open_history(),
+        Some("launcher") => return components::launcher::open(),
+        _ => {}
     }
     let using_default_path = path.is_none();
     let path = path.map_or_else(config::default_path, Ok)?;

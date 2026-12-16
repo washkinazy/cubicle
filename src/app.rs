@@ -19,8 +19,8 @@ use iced_wayland_subscriber::shell::{self, ShellEvent, ShellReceiver, ShellType}
 
 use crate::{
     components::{
-        audio, bar, clipboard, control_center, idle, night_light, notifications, osd, settings,
-        wallpaper,
+        audio, bar, clipboard, control_center, idle, launcher, night_light, notifications, osd,
+        settings, wallpaper,
     },
     compositor::Discovery,
     config::{self, Config},
@@ -86,6 +86,8 @@ enum Message {
     Notifications(notifications::Message),
     Settings(settings::Message),
     Clipboard(clipboard::Message),
+    Launcher(launcher::Message),
+    LauncherKey(Id, launcher::Message),
     CloseTool(Id),
     IdleStatus(idle::Status),
     NightLightStatus(night_light::Status),
@@ -101,6 +103,7 @@ enum Message {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tool {
     Settings,
+    Launcher,
     Clipboard,
     ControlCenter,
 }
@@ -121,6 +124,7 @@ struct App {
     tool_bar: config::Bar,
     settings: settings::Settings,
     clipboard: Option<clipboard::Clipboard>,
+    launcher: Option<launcher::Launcher>,
 }
 
 impl App {
@@ -152,6 +156,10 @@ impl App {
             .clipboard
             .enabled
             .then(|| clipboard::Clipboard::new(clipboard_connection, config.clipboard));
+        let launcher = config
+            .launcher
+            .enabled
+            .then(|| launcher::Launcher::new(&config));
         let (bar, task) = bar::Bar::new(config, compositor);
         let app = Self {
             bar,
@@ -169,6 +177,7 @@ impl App {
             tool_bar,
             settings,
             clipboard,
+            launcher,
         };
         (app, task.map(Message::Bar))
     }
@@ -220,6 +229,33 @@ impl App {
                 .map_or_else(Subscription::none, |clipboard| {
                     clipboard.subscription().map(Message::Clipboard)
                 }),
+            self.launcher.as_ref().map_or_else(Subscription::none, |_| {
+                launcher::Launcher::subscription().map(Message::Launcher)
+            }),
+            if self.tool.is_some_and(|(_, tool)| tool == Tool::Launcher) {
+                event::listen_with(|event, _, id| {
+                    let iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                        key, modifiers, ..
+                    }) = event
+                    else {
+                        return None;
+                    };
+                    let message = match key {
+                        Key::Named(Named::ArrowUp) => launcher::Message::Move(-1),
+                        Key::Named(Named::ArrowDown) => launcher::Message::Move(1),
+                        Key::Character(key) if modifiers.control() => match key.as_str() {
+                            "1" => launcher::Message::Tab(launcher::Tab::Actions),
+                            "2" => launcher::Message::Tab(launcher::Tab::Apps),
+                            "3" => launcher::Message::Tab(launcher::Tab::Files),
+                            _ => return None,
+                        },
+                        _ => return None,
+                    };
+                    Some(Message::LauncherKey(id, message))
+                })
+            } else {
+                Subscription::none()
+            },
             if self.tool.is_some() {
                 event::listen_with(|event, _, id| match event {
                     iced::Event::Keyboard(keyboard::Event::KeyPressed {
@@ -244,6 +280,10 @@ impl App {
                 }
                 bar::Action::NightLight { reset } => self.set_night_light(reset),
                 bar::Action::OpenSettings => return self.open_tool(Tool::Settings),
+                bar::Action::OpenLauncher if self.launcher.is_some() => {
+                    return self.open_tool(Tool::Launcher);
+                }
+                bar::Action::OpenLauncher => {}
                 bar::Action::OpenClipboard if self.clipboard.is_some() => {
                     return self.open_tool(Tool::Clipboard);
                 }
@@ -305,6 +345,20 @@ impl App {
                     clipboard.update(message);
                 }
             }
+            Message::Launcher(launcher::Message::Open) if self.launcher.is_some() => {
+                if !self.tool.is_some_and(|(_, tool)| tool == Tool::Launcher) {
+                    return self.open_tool(Tool::Launcher);
+                }
+            }
+            Message::Launcher(launcher::Message::Close)
+                if self.tool.is_some_and(|(_, tool)| tool == Tool::Launcher) =>
+            {
+                return self.close_tool();
+            }
+            Message::Launcher(message) => return self.launcher_message(message),
+            Message::LauncherKey(id, message) if self.tool == Some((id, Tool::Launcher)) => {
+                return self.launcher_message(message);
+            }
             Message::CloseTool(id) if self.tool.is_some_and(|(window, _)| window == id) => {
                 return self.close_tool();
             }
@@ -345,6 +399,9 @@ impl App {
                 }
             }
             Message::LayerOpened(id) => {
+                if self.tool == Some((id, Tool::Launcher)) {
+                    return launcher::Launcher::focus().map(Message::Launcher);
+                }
                 if let Some(wallpaper) = &mut self.wallpaper {
                     match wallpaper.layer_opened(id) {
                         wallpaper::LayerOpened::Other => {}
@@ -445,6 +502,37 @@ impl App {
         }
     }
 
+    fn launcher_message(&mut self, message: launcher::Message) -> Task<Message> {
+        let Some(launcher) = &mut self.launcher else {
+            return Task::none();
+        };
+        match launcher.update(message) {
+            launcher::Update::None => Task::none(),
+            launcher::Update::Close => self.close_tool(),
+            launcher::Update::Task(task) => task.map(Message::Launcher),
+            launcher::Update::Action(action) => match action {
+                launcher::Action::Settings => self.open_tool(Tool::Settings),
+                launcher::Action::ControlCenter => self.open_tool(Tool::ControlCenter),
+                launcher::Action::Clipboard => self.open_tool(Tool::Clipboard),
+                launcher::Action::Notifications => {
+                    let close = self.close_tool();
+                    let history = notification_actions(self.notifications.show_history());
+                    Task::batch([close, history])
+                }
+                launcher::Action::KeepAwake => {
+                    if let Some(idle) = &self.idle {
+                        idle.toggle(false);
+                    }
+                    self.close_tool()
+                }
+                launcher::Action::NightLight => {
+                    self.set_night_light(false);
+                    self.close_tool()
+                }
+            },
+        }
+    }
+
     fn open_tool(&mut self, tool: Tool) -> Task<Message> {
         if self.tool.is_some_and(|(_, current)| current == tool) {
             return self.close_tool();
@@ -454,6 +542,7 @@ impl App {
         self.tool = Some((id, tool));
         let (namespace, width, height) = match tool {
             Tool::Settings => ("cubicle-settings", 700, 530),
+            Tool::Launcher => ("cubicle-launcher", 590, 440),
             Tool::Clipboard => ("cubicle-clipboard", 610, 460),
             Tool::ControlCenter => ("cubicle-control-center", 430, 420),
         };
@@ -468,10 +557,15 @@ impl App {
         } else {
             self.tool_bar.output.as_deref()
         };
+        let (anchor, margin) = if tool == Tool::Launcher {
+            (Anchor::Top, (64, 0, 0, 0))
+        } else {
+            (anchor | Anchor::Right, margin)
+        };
         let settings = NewLayerShellSettings {
             size: LayerSize::px(width, height),
             layer: Layer::Overlay,
-            anchor: anchor | Anchor::Right,
+            anchor,
             exclusive_zone: Some(-1),
             margin: Some(margin),
             keyboard_interactivity: KeyboardInteractivity::Exclusive,
@@ -487,6 +581,11 @@ impl App {
         } else {
             Task::none()
         };
+        if tool == Tool::Launcher
+            && let Some(launcher) = &mut self.launcher
+        {
+            launcher.opened();
+        }
         Task::batch([
             close,
             load,
@@ -500,6 +599,11 @@ impl App {
             && let Some(clipboard) = &mut self.clipboard
         {
             clipboard.closed();
+        }
+        if tool == Tool::Launcher
+            && let Some(launcher) = &mut self.launcher
+        {
+            launcher.closed();
         }
         Some(id)
     }
@@ -537,6 +641,11 @@ impl App {
                         .settings
                         .view(&self.theme, sample)
                         .map(Message::Settings);
+                }
+                Tool::Launcher => {
+                    if let Some(launcher) = &self.launcher {
+                        return launcher.view(&self.theme).map(Message::Launcher);
+                    }
                 }
                 Tool::Clipboard => {
                     if let Some(clipboard) = &self.clipboard {
