@@ -1,12 +1,25 @@
 # Architecture
 
-Cubicle is one Rust executable with modules for the bar, the on-screen display, idle tracking, compositor adapters, the StatusNotifier tray service, and config.
+Cubicle runs as one Rust executable. `main.rs` loads the configuration and dispatches commands. `app.rs` starts the Wayland and Iced runtime, combines subscriptions, and routes messages and window events. The application translates requests to open a layer or popup into backend actions. Each component owns its state and the logic for its surfaces.
+
+## Components
+
+| Module | Responsibilities |
+| --- | --- |
+| `components/bar` | Owns the panel layout and calendar popup. Presents workspaces, the clock, tray items, and Keep awake. |
+| `components/idle` | Owns inactivity timers, media safeguards, logind integration, and the Keep awake inhibitor. Exposes status and accepts commands. |
+| `components/osd` | Observes audio and hardware feedback and owns the overlay and its dismissal timer. |
+| `components/tray` | Hosts StatusNotifier items on D-Bus and exposes item data and actions to panel consumers. |
+
+The application passes idle status to the bar and forwards Keep awake requests to the idle service. The bar uses the tray service and compositor adapters through their typed interfaces. Shared presentation helpers live in `ui/style.rs`. Configuration parsing and validation are independent of the UI.
+
+Add shell features under `components/` as needed. A notification daemon and its history panel can share a `notifications` component and state. Night light, wallpaper, the configuration panel, and clipboard history can have their own components. Wire a new component’s subscriptions and surfaces through the application.
 
 ## UI and theme
 
 [Iced](https://iced.rs/) provides the widgets and rendering. [iced_exwlshell](https://github.com/waycrate/exwlshelleventloop) gives the bar a Wayland layer surface and the calendar an anchored popup. The panel is edge-anchored and can reserve an exclusive zone for maximized and tiled windows.
 
-[COSMIC's design system](https://system76.com/cosmic/ux) is the reference for a shared palette and independently configurable panel modules. Cubicle defines its own semantic color, spacing, and corner-radius settings in TOML. The panel and its controls consume the same settings. Theme rendering belongs in the UI while config validation remains independent of Iced.
+[COSMIC's design system](https://system76.com/cosmic/ux) is the reference for a shared palette and independently configurable panel modules. Cubicle defines semantic color, spacing, and corner-radius settings in TOML. The panel and other surfaces use the same theme helpers.
 
 ## Compositors
 
@@ -14,12 +27,12 @@ The workspace view consumes normalized workspace state and sends an activation r
 
 ## Tray
 
-The tray is a StatusNotifier host over session D-Bus. It joins an existing KDE-compatible watcher if present and can provide its own watcher. It displays named PNG/SVG icons from common installed icon themes or ARGB pixmaps supplied by the item. It forwards clicks to StatusNotifier activation and context-menu methods. Apps that require a host-rendered D-Bus menu may have only partial interaction in this release.
+The tray is a StatusNotifier host over session D-Bus. It joins an existing KDE-compatible watcher if present and can provide its own watcher. The bar displays named PNG/SVG icons from common installed icon themes or ARGB pixmaps supplied by the item. The tray service forwards activation and context-menu requests. Apps that require a host-rendered D-Bus menu may have only partial interaction in this release.
 
 ## On-screen display
 
-Observers translate sound-server and kernel state changes into display events. The UI presents the newest event in a themed overlay and refreshes the dismiss timer with each update. The overlay has an empty pointer input region, never takes keyboard focus, and leaves the compositor's usable area unchanged. Add a new feedback type at the event boundary and give it a source and a presentation.
+Observers translate sound-server and kernel state changes into display events. The UI presents the newest event in a themed overlay and refreshes the dismiss timer with each update. The overlay has an empty pointer input region, takes no keyboard focus, and leaves the compositor's usable area unchanged. Add a new feedback type at the event boundary and give it a source and a presentation.
 
 ## Idle tracking
 
-The idle service owns a dedicated event queue on Cubicle's Wayland connection. It consumes compositor idle notifications and runs configured commands outside the bar update path. Keep awake holds an idle inhibitor on a transparent, click-through layer surface. The bar sends switch requests and displays the status reported by the service.
+The idle service owns a dedicated event queue on Cubicle's Wayland connection. It consumes compositor idle notifications and runs configured commands outside the UI update path. Keep awake holds an idle inhibitor on a transparent, click-through layer surface.

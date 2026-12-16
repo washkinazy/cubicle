@@ -5,9 +5,12 @@ use iced::{
     widget::{Column, Row, button, container, row, text},
 };
 
-use crate::config::{Clock, Theme};
+use crate::{
+    config::{Clock, Theme},
+    ui::style,
+};
 
-use super::{Message, style};
+use super::Message;
 
 pub const CALENDAR_WIDTH: u32 = 280;
 pub const CALENDAR_HEIGHT: u32 = 284;

@@ -1,14 +1,11 @@
 mod clock;
-pub(crate) mod idle;
-mod osd;
-mod style;
+mod keep_awake;
 mod tray_view;
-mod wayland;
 
 use std::time::Duration;
 
 use iced::{
-    Alignment, Color, Element, Length, Size, Subscription, Task, Theme, event,
+    Alignment, Element, Length, Size, Subscription, Task, event,
     keyboard::{self, Key, key::Named},
     widget::{Row, button, container, row, scrollable, space, text},
     window::{self, Id},
@@ -16,110 +13,80 @@ use iced::{
 use iced_exwlshell::{
     actions::IcedNewPopupSettings,
     reexport::{Anchor, KeyboardInteractivity, Layer, PixelSize, PopupAnchor, PopupGravity},
-    settings::{LayerShellSettings, LayerSize, Settings, StartMode},
-    to_exwlshell_message,
+    settings::{LayerShellSettings, LayerSize, StartMode},
 };
-use iced_wayland_subscriber::shell::{self, ShellEvent, ShellReceiver, ShellType};
 
 use crate::{
     compositor::{self, Connection, Discovery, Target, Workspace},
     config::{self, Backend, Config, Position},
-    tray::{Action as TrayAction, Item, Tray},
+    ui::style,
 };
 
 use self::{
     clock::{CALENDAR_HEIGHT, CALENDAR_WIDTH, LocalTime, Month},
     tray_view::TrayItem,
 };
+use super::{
+    idle,
+    tray::{Action as TrayAction, Item, Tray},
+};
 
-pub fn run(config: Config) -> config::Result<()> {
-    let compositor = Discovery::from_env(config.compositor.backend);
-    let wayland = wayland::connect()?;
-    let idle = config
-        .idle
-        .enabled
-        .then(|| idle::Service::new(wayland.clone(), config.idle.clone()));
-    let (shell_broadcast, shell_events) = shell::channel();
-    let bar = &config.bar;
+pub fn layer_settings(bar: &config::Bar) -> LayerShellSettings {
     let edge = match bar.position {
         Position::Top => Anchor::Top,
         Position::Bottom => Anchor::Bottom,
     };
-    let settings = Settings {
-        layer_settings: LayerShellSettings {
-            anchor: edge | Anchor::Left | Anchor::Right,
-            layer: Layer::Top,
-            exclusive_zone: if bar.reserve_space {
-                bar.height as i32
-            } else {
-                0
-            },
-            size: LayerSize::fill_width(bar.height),
-            keyboard_interactivity: KeyboardInteractivity::None,
-            start_mode: bar
-                .output
-                .clone()
-                .map(StartMode::TargetScreen)
-                .unwrap_or_default(),
-            ..Default::default()
+    LayerShellSettings {
+        anchor: edge | Anchor::Left | Anchor::Right,
+        layer: Layer::Top,
+        exclusive_zone: if bar.reserve_space {
+            bar.height as i32
+        } else {
+            0
         },
-        shell_broadcast,
-        with_connection: Some(wayland.into()),
+        size: LayerSize::fill_width(bar.height),
+        keyboard_interactivity: KeyboardInteractivity::None,
+        start_mode: bar
+            .output
+            .clone()
+            .map(StartMode::TargetScreen)
+            .unwrap_or_default(),
         ..Default::default()
-    };
-    iced_exwlshell::daemon(
-        move || {
-            Bar::new(
-                config.clone(),
-                compositor.clone(),
-                shell_events.clone(),
-                idle.clone(),
-            )
-        },
-        "cubicle",
-        Bar::update,
-        Bar::view,
-    )
-    .settings(settings)
-    .style(|state, _: &Theme| iced::theme::Style {
-        background_color: Color::TRANSPARENT,
-        text_color: style::color(state.config.theme.foreground),
-    })
-    .on_new_shell(|info| {
-        (info.shell == ShellType::LayerShell).then_some(Message::PanelOpened(info.window))
-    })
-    .subscription(Bar::subscription)
-    .run()?;
-    Ok(())
+    }
 }
 
-#[to_exwlshell_message]
 #[derive(Clone, Debug)]
-enum Message {
+pub(crate) enum Message {
     Tick,
     Workspace(compositor::Update),
     Switch(Target),
     TrayLoaded(Result<(Tray, Vec<Item>), String>),
     TrayAction(String, TrayAction),
     OperationDone(Result<(), String>),
-    PanelOpened(Id),
-    Resized(Id, Size),
-    WindowClosed(Id),
-    OutputChanged(Id, Option<String>),
     ShowCalendar,
     CloseCalendar,
     ShiftMonth(i32),
     CalendarToday,
-    OsdEvent(osd::Event),
-    OsdElapsed(Id),
-    IdleStatus(idle::Status),
     ToggleAwake(bool),
 }
 
-struct Bar {
-    config: Config,
+pub(crate) enum Action {
+    None,
+    Task(Task<Message>),
+    OpenCalendar {
+        id: Id,
+        settings: IcedNewPopupSettings,
+    },
+    ToggleAwake(bool),
+}
+
+pub(crate) struct Bar {
+    settings: config::Bar,
+    modules: config::Modules,
+    clock: config::Clock,
+    theme: config::Theme,
+    backend: Backend,
     compositor: Discovery,
-    shell_events: ShellReceiver,
     panel: Option<Id>,
     panel_width: f32,
     panel_output: Option<String>,
@@ -127,8 +94,7 @@ struct Bar {
     connection: Option<Connection>,
     now: Option<LocalTime>,
     calendar: Option<(Id, Month)>,
-    osd: Option<osd::Overlay>,
-    idle: Option<idle::Service>,
+    keep_awake_minutes: Option<u32>,
     idle_status: idle::Status,
     tray: Option<Tray>,
     tray_items: Vec<TrayItem>,
@@ -137,25 +103,25 @@ struct Bar {
 }
 
 impl Bar {
-    fn new(
-        config: Config,
-        compositor: Discovery,
-        shell_events: ShellReceiver,
-        idle: Option<idle::Service>,
-    ) -> (Self, Task<Message>) {
+    pub fn new(config: Config, compositor: Discovery) -> (Self, Task<Message>) {
         let mut state = Self {
             panel_output: config.bar.output.clone(),
-            config,
+            settings: config.bar,
+            modules: config.modules,
+            clock: config.clock,
+            theme: config.theme,
+            backend: config.compositor.backend,
             compositor,
-            shell_events,
             panel: None,
             panel_width: 0.0,
             workspaces: Vec::new(),
             connection: None,
             now: LocalTime::now(),
             calendar: None,
-            osd: None,
-            idle,
+            keep_awake_minutes: config
+                .idle
+                .enabled
+                .then_some(config.idle.keep_awake_minutes),
             idle_status: idle::Status::default(),
             tray: None,
             tray_items: Vec::new(),
@@ -166,8 +132,45 @@ impl Bar {
         (state, task)
     }
 
+    /// Returns true when this layer becomes the panel.
+    pub fn panel_opened(&mut self, id: Id) -> bool {
+        if self.panel.is_some() {
+            return false;
+        }
+        self.panel = Some(id);
+        true
+    }
+
+    pub fn resized(&mut self, id: Id, size: Size) {
+        if self.panel == Some(id) {
+            self.panel_width = size.width;
+        }
+    }
+
+    pub fn output_changed(&mut self, id: Id, output: Option<String>) {
+        if self.panel == Some(id) {
+            self.panel_output = output.or_else(|| self.settings.output.clone());
+        }
+    }
+
+    /// Returns true when the main panel closed and the application should exit.
+    pub fn window_closed(&mut self, id: Id) -> bool {
+        if self.panel == Some(id) {
+            self.panel = None;
+            return true;
+        }
+        if self.calendar.is_some_and(|(popup, _)| popup == id) {
+            self.calendar = None;
+        }
+        false
+    }
+
+    pub fn set_idle_status(&mut self, status: idle::Status) {
+        self.idle_status = status;
+    }
+
     fn refresh_tray(&mut self) -> Task<Message> {
-        if !self.config.modules.tray || self.tray_pending {
+        if !self.modules.tray || self.tray_pending {
             return Task::none();
         }
         self.tray_pending = true;
@@ -185,26 +188,12 @@ impl Bar {
         )
     }
 
-    fn subscription(&self) -> Subscription<Message> {
-        let mut subscriptions = vec![
-            window::close_events().map(Message::WindowClosed),
-            window::resize_events().map(|(id, size)| Message::Resized(id, size)),
-            self.shell_events.listen().filter_map(|event| match event {
-                ShellEvent::WindowOutputChanged { window, output } => Some(Message::OutputChanged(
-                    window,
-                    output.and_then(|output| output.name),
-                )),
-                _ => None,
-            }),
-            osd::subscribe(self.config.osd),
-        ];
-        if let Some(idle) = &self.idle {
-            subscriptions.push(idle.subscribe());
-        }
-        if self.config.modules.clock || self.config.modules.tray {
+    pub fn subscription(&self) -> Subscription<Message> {
+        let mut subscriptions = Vec::new();
+        if self.modules.clock || self.modules.tray {
             subscriptions.push(iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick));
         }
-        if self.config.modules.workspaces && self.config.compositor.backend != Backend::None {
+        if self.modules.workspaces && self.backend != Backend::None {
             subscriptions.push(
                 Subscription::run_with(self.compositor.clone(), compositor::subscribe)
                     .map(Message::Workspace),
@@ -222,41 +211,14 @@ impl Bar {
         Subscription::batch(subscriptions)
     }
 
-    fn update(&mut self, message: Message) -> Task<Message> {
+    pub fn update(&mut self, message: Message) -> Action {
         match message {
-            Message::IdleStatus(status) => self.idle_status = status,
-            Message::ToggleAwake(timed) => {
-                if let Some(idle) = &self.idle {
-                    idle.toggle(timed);
-                }
-            }
+            Message::ToggleAwake(timed) => return Action::ToggleAwake(timed),
             Message::Tick => {
-                if self.config.modules.clock {
+                if self.modules.clock {
                     self.now = LocalTime::now();
                 }
-                return self.refresh_tray();
-            }
-            Message::PanelOpened(id)
-                if self.panel.is_none() && self.osd.as_ref().is_none_or(|osd| osd.id != id) =>
-            {
-                self.panel = Some(id);
-                return window::size(id).map(move |size| Message::Resized(id, size));
-            }
-            Message::Resized(id, size) if Some(id) == self.panel => {
-                self.panel_width = size.width;
-            }
-            Message::OutputChanged(id, output) if Some(id) == self.panel => {
-                self.panel_output = output.or_else(|| self.config.bar.output.clone());
-            }
-            Message::WindowClosed(id) if Some(id) == self.panel => {
-                self.panel = None;
-                return iced::exit();
-            }
-            Message::WindowClosed(id) if self.calendar.is_some_and(|(popup, _)| popup == id) => {
-                self.calendar = None;
-            }
-            Message::WindowClosed(id) if self.osd.as_ref().is_some_and(|osd| osd.id == id) => {
-                self.osd = None;
+                return Action::Task(self.refresh_tray());
             }
             Message::Workspace(compositor::Update::Snapshot(connection, workspaces)) => {
                 self.connection = Some(connection);
@@ -268,7 +230,7 @@ impl Bar {
             }
             Message::Switch(target) => {
                 if let Some(connection) = self.connection.clone() {
-                    return Task::perform(
+                    return Action::Task(Task::perform(
                         async move {
                             connection
                                 .activate(target)
@@ -276,27 +238,27 @@ impl Bar {
                                 .map_err(|err| err.to_string())
                         },
                         Message::OperationDone,
-                    );
+                    ));
                 }
             }
             Message::TrayLoaded(result) => self.update_tray(result),
             Message::TrayAction(address, action) => {
                 if let Some(tray) = self.tray.clone() {
-                    return Task::perform(
+                    return Action::Task(Task::perform(
                         async move {
                             tray.activate(&address, action)
                                 .await
                                 .map_err(|err| err.to_string())
                         },
                         Message::OperationDone,
-                    );
+                    ));
                 }
             }
             Message::OperationDone(Err(message)) => eprintln!("cubicle: {message}"),
             Message::ShowCalendar if self.calendar.is_none() => return self.open_calendar(),
             Message::ShowCalendar | Message::CloseCalendar => {
                 if let Some((id, _)) = self.calendar.take() {
-                    return window::close(id);
+                    return Action::Task(window::close(id));
                 }
             }
             Message::ShiftMonth(delta) => {
@@ -309,29 +271,9 @@ impl Bar {
                     *month = now.month;
                 }
             }
-            Message::OsdEvent(event) => {
-                if let Some(osd) = &mut self.osd {
-                    osd.refresh(event, self.config.osd);
-                } else {
-                    let (osd, task) = osd::Overlay::open(event, self.config.osd);
-                    self.osd = Some(osd);
-                    return task;
-                }
-            }
-            Message::OsdElapsed(id) => {
-                if let Some(osd) = &self.osd
-                    && osd.id == id
-                {
-                    if !osd.expired() {
-                        return osd.timer();
-                    }
-                    self.osd = None;
-                    return window::close(id);
-                }
-            }
-            _ => {}
+            Message::OperationDone(Ok(())) => {}
         }
-        Task::none()
+        Action::None
     }
 
     fn update_tray(&mut self, result: Result<(Tray, Vec<Item>), String>) {
@@ -356,15 +298,15 @@ impl Bar {
         }
     }
 
-    fn open_calendar(&mut self) -> Task<Message> {
+    fn open_calendar(&mut self) -> Action {
         let (Some(parent), Some(now)) = (self.panel, self.now) else {
-            return Task::none();
+            return Action::None;
         };
-        let (anchor, gravity, y) = match self.config.bar.position {
+        let (anchor, gravity, y) = match self.settings.position {
             Position::Top => (
                 PopupAnchor::Bottom,
                 PopupGravity::Bottom,
-                self.config.bar.height as i32 - 1,
+                self.settings.height as i32 - 1,
             ),
             Position::Bottom => (PopupAnchor::Top, PopupGravity::Top, 0),
         };
@@ -376,35 +318,30 @@ impl Bar {
         )
         .anchor(anchor)
         .gravity(gravity);
-        let (id, task) = Message::popup_open(settings);
+        let id = Id::unique();
         self.calendar = Some((id, now.month));
-        task
+        Action::OpenCalendar { id, settings }
     }
 
-    fn view(&self, id: Id) -> Element<'_, Message> {
-        if let Some(osd) = &self.osd
-            && osd.id == id
-        {
-            return osd.view(&self.config.theme);
-        }
+    pub fn view(&self, id: Id) -> Option<Element<'_, Message>> {
         if let (Some((popup, month)), Some(now)) = (self.calendar, self.now)
             && id == popup
         {
-            return clock::view(month, now, &self.config.theme);
+            return Some(clock::view(month, now, &self.theme));
         }
         if self.panel != Some(id) {
-            return space::Space::new().into();
+            return None;
         }
 
-        let theme = &self.config.theme;
-        let bar = &self.config.bar;
+        let theme = &self.theme;
+        let bar = &self.settings;
         let workspaces = scrollable(self.workspaces_view())
             .direction(scrollable::Direction::Horizontal(
                 scrollable::Scrollbar::hidden(),
             ))
             .width(Length::Fill);
-        let clock: Element<'_, _> = match (self.config.modules.clock, self.now) {
-            (true, Some(now)) => button(text(now.label(&self.config.clock)).size(14))
+        let clock: Element<'_, _> = match (self.modules.clock, self.now) {
+            (true, Some(now)) => button(text(now.label(&self.clock)).size(14))
                 .style(style::control(theme, self.calendar.is_some()))
                 .padding([4, 10])
                 .on_press(Message::ShowCalendar)
@@ -421,21 +358,23 @@ impl Bar {
         )
         .align_right(Length::Fill);
 
-        container(
-            row![workspaces, clock, tray]
-                .align_y(Alignment::Center)
-                .spacing(bar.spacing),
+        Some(
+            container(
+                row![workspaces, clock, tray]
+                    .align_y(Alignment::Center)
+                    .spacing(bar.spacing),
+            )
+            .padding([0, bar.padding])
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(Alignment::Center)
+            .style(move |_| style::backdrop(theme))
+            .into(),
         )
-        .padding([0, bar.padding])
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .align_y(Alignment::Center)
-        .style(move |_| style::backdrop(theme))
-        .into()
     }
 
     fn workspaces_view(&self) -> Row<'_, Message> {
-        let theme = &self.config.theme;
+        let theme = &self.theme;
         let buttons = self
             .workspaces
             .iter()
@@ -453,21 +392,17 @@ impl Bar {
             });
         Row::with_children(buttons)
             .align_y(Alignment::Center)
-            .spacing(self.config.bar.spacing)
+            .spacing(self.settings.spacing)
     }
 
     fn tray_view(&self) -> Row<'_, Message> {
         Row::with_children(
-            self.idle
-                .iter()
-                .map(|idle| idle.view(self.idle_status, &self.config.theme))
-                .chain(
-                    self.tray_items
-                        .iter()
-                        .map(|item| item.view(&self.config.theme)),
-                ),
+            self.keep_awake_minutes
+                .into_iter()
+                .map(|minutes| keep_awake::view(self.idle_status, minutes, &self.theme))
+                .chain(self.tray_items.iter().map(|item| item.view(&self.theme))),
         )
         .align_y(Alignment::Center)
-        .spacing(self.config.bar.spacing)
+        .spacing(self.settings.spacing)
     }
 }

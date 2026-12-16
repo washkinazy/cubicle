@@ -129,7 +129,9 @@ impl State {
         let phase = if !self.can_track() && !self.can_inhibit() {
             Phase::Unavailable
         } else if awake != Awake::Off {
-            Phase::Awake(awake)
+            Phase::Awake {
+                timed: matches!(awake, Awake::Timed(_)),
+            }
         } else if self.idle {
             Phase::Idle
         } else {

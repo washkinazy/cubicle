@@ -9,16 +9,11 @@ use std::{
     time::Duration,
 };
 
-use iced::{
-    Element, Subscription, stream,
-    widget::{button, mouse_area, text, tooltip},
-};
+use futures::{SinkExt, Stream, StreamExt, channel::mpsc, stream};
 use tokio::{sync::watch, time::Instant};
 use wayland_client::Connection;
 
-use crate::config::{self, Idle, IdleAction, Theme};
-
-use super::{Message, style};
+use crate::config::{self, Idle, IdleAction};
 
 pub(crate) fn run_power_action(config: &Idle, action: IdleAction) -> config::Result<()> {
     let locker = config
@@ -58,23 +53,25 @@ impl Awake {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Phase {
+pub(crate) enum Phase {
     #[default]
     Connecting,
     Unavailable,
     Active,
     Idle,
-    Awake(Awake),
+    Awake {
+        timed: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Status {
-    phase: Phase,
-    external: bool,
+pub(crate) struct Status {
+    pub phase: Phase,
+    pub external: bool,
 }
 
 #[derive(Clone)]
-pub(super) struct Service(Arc<Setup>);
+pub(crate) struct Service(Arc<Setup>);
 
 struct Setup {
     connection: Connection,
@@ -97,13 +94,10 @@ impl Service {
         }))
     }
 
-    pub fn subscribe(&self) -> Subscription<Message> {
-        Subscription::run_with(self.clone(), Self::stream).map(Message::IdleStatus)
-    }
-
-    fn stream(service: &Self) -> impl futures::Stream<Item = Status> + use<> {
-        let service = service.clone();
-        stream::channel(4, async move |mut sender| {
+    pub fn stream(&self) -> impl Stream<Item = Status> + use<> {
+        let service = self.clone();
+        let (mut sender, receiver) = mpsc::channel(4);
+        let runner = stream::once(async move {
             if let Err(error) = wayland::run(
                 service.0.connection.clone(),
                 service.0.config.clone(),
@@ -113,7 +107,6 @@ impl Service {
             .await
             {
                 eprintln!("cubicle: Wayland idle tracking stopped: {error}");
-                use futures::SinkExt;
                 let _ = sender
                     .send(Status {
                         phase: Phase::Unavailable,
@@ -121,7 +114,8 @@ impl Service {
                     })
                     .await;
             }
-        })
+        });
+        stream::select(receiver, runner.filter_map(|()| async { None }))
     }
 
     pub fn toggle(&self, timed: bool) {
@@ -136,62 +130,6 @@ impl Service {
                 Awake::Indefinite
             };
         });
-    }
-
-    pub fn view<'a>(&self, status: Status, theme: &'a Theme) -> Element<'a, Message> {
-        let (label, description) = match status.phase {
-            Phase::Connecting => (
-                "Keep awake",
-                "Connecting to Wayland idle controls".to_owned(),
-            ),
-            Phase::Unavailable => (
-                "Keep awake",
-                "Wayland idle controls are unavailable".to_owned(),
-            ),
-            Phase::Active | Phase::Idle => (
-                if status.phase == Phase::Idle {
-                    "Idle"
-                } else {
-                    "Keep awake"
-                },
-                format!(
-                    "Click to keep awake until turned off. Right-click to keep awake for {} min.",
-                    self.0.config.keep_awake_minutes,
-                ),
-            ),
-            Phase::Awake(awake) => (
-                if matches!(awake, Awake::Timed(_)) {
-                    "Awake · timed"
-                } else {
-                    "Awake"
-                },
-                if status.external {
-                    "Click to resume automatic inactivity timers.".to_owned()
-                } else {
-                    "Cubicle timers paused. Click to resume them.".to_owned()
-                },
-            ),
-        };
-        let enabled = !matches!(status.phase, Phase::Connecting | Phase::Unavailable);
-        let control = button(text(label).size(13))
-            .padding([4, 8])
-            .style(style::control(
-                theme,
-                matches!(status.phase, Phase::Awake(_)),
-            ))
-            .on_press_maybe(enabled.then_some(Message::ToggleAwake(false)));
-        let control = if enabled {
-            mouse_area(control).on_right_release(Message::ToggleAwake(true))
-        } else {
-            mouse_area(control)
-        };
-        tooltip(
-            control,
-            text(description).size(13),
-            tooltip::Position::FollowCursor,
-        )
-        .style(move |_| style::card(theme))
-        .into()
     }
 }
 
