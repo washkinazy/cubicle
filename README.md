@@ -47,6 +47,6 @@ just install
 
 The installer builds a release binary into `~/.local/bin`, creates an initial config if one is missing, and installs `cubicle.service` for your systemd user manager. It runs as your own user. See [installation and startup](docs/installation.md) to enable the service in Umbriel or niri.
 
-The installer also runs directly as `./scripts/install.sh`. Use `cubicle check-config` to validate the installed configuration.
+The installer also runs directly as `./scripts/install.sh`. Use `cubicle check-config` to validate the installed configuration or `cubicle doctor` to check session capabilities and dependencies. [Diagnostics and idle measurement](docs/diagnostics.md)
 
 See [configuration](docs/configuration.md) for all settings and [architecture](docs/architecture.md) for the UI and compositor boundaries.

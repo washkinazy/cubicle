@@ -1,19 +1,28 @@
 use std::{
     collections::BTreeMap,
     fs,
-    io::Read,
+    io::{self, Read},
+    os::fd::OwnedFd,
     path::{Path, PathBuf},
     time::Duration,
 };
 
-use futures::SinkExt;
+use futures::{SinkExt, channel::mpsc};
 use iced::{futures::Stream, stream};
-use tokio::time::{MissedTickBehavior, interval};
+use rustix::net::{self, AddressFamily, RecvFlags, SocketFlags, SocketType, netlink};
+use tokio::{
+    io::{Interest, unix::AsyncFd},
+    time::{Instant, sleep, sleep_until},
+};
 
 use super::{Event, LockKey};
 
-const POLL_INTERVAL: Duration = Duration::from_millis(200);
-const RESCAN_TICKS: usize = 10;
+const CLASS_DIR: &str = "/sys/class";
+const LOCK_INTERVAL: Duration = Duration::from_millis(200);
+const DISCOVERY_INTERVAL: Duration = Duration::from_secs(10);
+const BACKLIGHT_FALLBACK: Duration = Duration::from_secs(1);
+const MAX_DEVICES: usize = 512;
+const MAX_UEVENT_BYTES: usize = 8192;
 
 #[derive(Clone, Copy, Debug, Hash)]
 pub(super) struct Sources {
@@ -31,44 +40,147 @@ enum Device {
 struct Monitor {
     devices: BTreeMap<PathBuf, Device>,
     readings: BTreeMap<PathBuf, u16>,
-    ticks: usize,
 }
 
 pub(super) fn subscribe(sources: &Sources) -> impl Stream<Item = Event> + use<> {
     let sources = *sources;
-    stream::channel(8, async move |mut sender| {
-        let mut timer = interval(POLL_INTERVAL);
-        timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
-        let mut monitor = Monitor::default();
-        loop {
-            timer.tick().await;
-            let task = tokio::task::spawn_blocking(move || {
-                let events = monitor.poll(sources, Path::new("/sys/class"));
-                (monitor, events)
-            });
-            let Ok((next_monitor, events)) = task.await else {
-                return;
-            };
-            monitor = next_monitor;
-            for event in events {
-                if sender.send(event).await.is_err() {
-                    return;
-                }
+    stream::channel(8, async move |sender| {
+        let backlight = async {
+            if sources.brightness {
+                observe_backlight(sender.clone()).await;
             }
-            if sender.is_closed() {
-                return;
+        };
+        let locks = async {
+            if sources.lock_keys {
+                observe_locks(sender.clone()).await;
             }
-        }
+        };
+        tokio::join!(backlight, locks);
     })
 }
 
+async fn observe_backlight(mut sender: mpsc::Sender<Event>) {
+    let sources = Sources {
+        brightness: true,
+        lock_keys: false,
+    };
+    let mut monitor = Monitor::default();
+    // Subscribe before reading the baseline so a coincident change is queued.
+    let mut events = backlight_events().ok();
+    loop {
+        let Some(next) = refresh(&mut sender, monitor, sources, true).await else {
+            return;
+        };
+        monitor = next;
+        if let Some(watcher) = &events {
+            if wait_for_backlight(watcher).await.is_err() {
+                events = None;
+            }
+        } else {
+            // A blocked or unavailable netlink subscriber falls back to sysfs.
+            let delay = if monitor.readings.is_empty() {
+                DISCOVERY_INTERVAL
+            } else {
+                BACKLIGHT_FALLBACK
+            };
+            sleep(delay).await;
+            events = backlight_events().ok();
+        }
+    }
+}
+
+async fn observe_locks(mut sender: mpsc::Sender<Event>) {
+    let sources = Sources {
+        brightness: false,
+        lock_keys: true,
+    };
+    let mut monitor = Monitor::default();
+    let mut rescan_at = Instant::now();
+    loop {
+        let now = Instant::now();
+        let rescan = now >= rescan_at;
+        if rescan {
+            rescan_at = now + DISCOVERY_INTERVAL;
+        }
+        let Some(next) = refresh(&mut sender, monitor, sources, rescan).await else {
+            return;
+        };
+        monitor = next;
+        if monitor.readings.is_empty() {
+            sleep_until(rescan_at).await;
+        } else {
+            sleep_until((now + LOCK_INTERVAL).min(rescan_at)).await;
+        }
+    }
+}
+
+async fn refresh(
+    sender: &mut mpsc::Sender<Event>,
+    mut monitor: Monitor,
+    sources: Sources,
+    rescan: bool,
+) -> Option<Monitor> {
+    let (monitor, events) = tokio::task::spawn_blocking(move || {
+        let events = monitor.poll(sources, Path::new(CLASS_DIR), rescan);
+        (monitor, events)
+    })
+    .await
+    .ok()?;
+    for event in events {
+        sender.send(event).await.ok()?;
+    }
+    (!sender.is_closed()).then_some(monitor)
+}
+
+fn backlight_events() -> io::Result<AsyncFd<OwnedFd>> {
+    let fd = net::socket_with(
+        AddressFamily::NETLINK,
+        SocketType::DGRAM,
+        SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+        Some(netlink::KOBJECT_UEVENT),
+    )?;
+    // Group 1 carries kernel-generated notifications. Let the kernel allocate
+    // a port ID so this socket can coexist with other netlink consumers.
+    net::bind(&fd, &netlink::SocketAddrNetlink::new(0, 1))?;
+    crate::local_fd::register(fd, Interest::READABLE)
+}
+
+async fn wait_for_backlight(events: &AsyncFd<OwnedFd>) -> io::Result<()> {
+    let mut bytes = [0; MAX_UEVENT_BYTES];
+    loop {
+        let mut ready = events.readable().await?;
+        let received = ready.try_io(|fd| {
+            net::recvfrom(fd.get_ref(), &mut bytes[..], RecvFlags::TRUNC).map_err(io::Error::from)
+        });
+        let Ok(result) = received else {
+            continue;
+        };
+        let (used, length, source) = result?;
+        let kernel = source
+            .and_then(|address| netlink::SocketAddrNetlink::try_from(address).ok())
+            .is_some_and(|address| address.pid() == 0);
+        if kernel && (length > bytes.len() || is_backlight_event(&bytes[..used])) {
+            return Ok(());
+        }
+    }
+}
+
+fn is_backlight_event(payload: &[u8]) -> bool {
+    let fields = || payload.split(|byte| *byte == 0).skip(1);
+    fields().any(|field| field == b"SUBSYSTEM=backlight")
+        && fields().any(|field| {
+            matches!(
+                field,
+                b"ACTION=add" | b"ACTION=remove" | b"ACTION=change" | b"ACTION=move"
+            )
+        })
+}
+
 impl Monitor {
-    fn poll(&mut self, sources: Sources, class_dir: &Path) -> Vec<Event> {
-        if self.ticks == 0 {
+    fn poll(&mut self, sources: Sources, class_dir: &Path, rescan: bool) -> Vec<Event> {
+        if rescan {
             self.devices = discover(sources, class_dir);
         }
-        self.ticks = (self.ticks + 1) % RESCAN_TICKS;
-
         let mut readings = BTreeMap::new();
         let mut events = Vec::new();
         for (path, device) in &self.devices {
@@ -96,6 +208,18 @@ impl Monitor {
     }
 }
 
+pub(crate) fn backlight_available() -> bool {
+    discover(
+        Sources {
+            brightness: true,
+            lock_keys: false,
+        },
+        Path::new(CLASS_DIR),
+    )
+    .into_iter()
+    .any(|(path, device)| read_device(&path, device).is_some())
+}
+
 fn discover(sources: Sources, class_dir: &Path) -> BTreeMap<PathBuf, Device> {
     let mut devices = BTreeMap::new();
 
@@ -105,13 +229,14 @@ fn discover(sources: Sources, class_dir: &Path) -> BTreeMap<PathBuf, Device> {
         devices.extend(
             entries
                 .flatten()
+                .take(MAX_DEVICES)
                 .map(|entry| (entry.path(), Device::Backlight)),
         );
     }
     if sources.lock_keys
         && let Ok(entries) = fs::read_dir(class_dir.join("leds"))
     {
-        devices.extend(entries.flatten().filter_map(|entry| {
+        devices.extend(entries.flatten().take(MAX_DEVICES).filter_map(|entry| {
             let key = lock_key(entry.file_name().to_str()?)?;
             Some((entry.path(), Device::Lock(key)))
         }));
@@ -189,7 +314,7 @@ mod tests {
         let scroll = write_device(root, "leds/input4::scrolllock", "0");
         let unrelated = write_device(root, "leds/input5::kbd_backlight", "0");
         let mut monitor = Monitor::default();
-        assert!(monitor.poll(SOURCES, root).is_empty());
+        assert!(monitor.poll(SOURCES, root, true).is_empty());
 
         for (device, value) in [
             (&display, "5\n"),
@@ -202,7 +327,7 @@ mod tests {
             fs::write(device.join("brightness"), value).unwrap();
         }
         assert_eq!(
-            monitor.poll(SOURCES, root),
+            monitor.poll(SOURCES, root, false),
             vec![
                 Event::Brightness(63),
                 Event::Lock {
@@ -219,7 +344,23 @@ mod tests {
                 },
             ]
         );
-        assert!(monitor.poll(SOURCES, root).is_empty());
+        assert!(monitor.poll(SOURCES, root, false).is_empty());
+    }
+
+    #[test]
+    fn accepts_only_backlight_changes_or_hotplug_fields() {
+        assert!(is_backlight_event(
+            b"change@/devices/panel\0ACTION=change\0SUBSYSTEM=backlight\0"
+        ));
+        assert!(is_backlight_event(
+            b"remove@/devices/panel\0ACTION=remove\0SUBSYSTEM=backlight\0"
+        ));
+        assert!(!is_backlight_event(
+            b"change@/devices/leds\0ACTION=change\0SUBSYSTEM=leds\0"
+        ));
+        assert!(!is_backlight_event(
+            b"change@/devices/panel\0SUBSYSTEM=backlight\0"
+        ));
     }
 
     #[test]
@@ -227,20 +368,21 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path();
         let mut monitor = Monitor::default();
-        assert!(monitor.poll(SOURCES, root).is_empty());
+        assert!(monitor.poll(SOURCES, root, true).is_empty());
 
         let device = write_device(root, "backlight/panel", "2");
         fs::write(device.join("max_brightness"), "0").unwrap();
-        for _ in 0..RESCAN_TICKS {
-            assert!(monitor.poll(SOURCES, root).is_empty());
-        }
+        assert!(monitor.poll(SOURCES, root, true).is_empty());
 
         fs::write(device.join("max_brightness"), "4").unwrap();
-        assert!(monitor.poll(SOURCES, root).is_empty());
+        assert!(monitor.poll(SOURCES, root, false).is_empty());
         fs::write(device.join("brightness"), "4").unwrap();
-        assert_eq!(monitor.poll(SOURCES, root), vec![Event::Brightness(100)]);
+        assert_eq!(
+            monitor.poll(SOURCES, root, false),
+            vec![Event::Brightness(100)]
+        );
 
         fs::remove_file(device.join("brightness")).unwrap();
-        assert!(monitor.poll(SOURCES, root).is_empty());
+        assert!(monitor.poll(SOURCES, root, false).is_empty());
     }
 }

@@ -2,7 +2,9 @@ mod app;
 mod components;
 mod compositor;
 mod config;
+mod doctor;
 mod local_fd;
+mod local_process;
 mod local_time;
 mod ui;
 
@@ -15,12 +17,15 @@ Commands:
   run           Launch the Wayland bar (default)
   init          Create a complete example config without overwriting an existing file
   check-config  Validate a config file
+  doctor        Check session capabilities and dependencies
   notifications Open the running shell's notification history
   lock          Start the configured locker and wait for confirmation
   suspend       Lock, then suspend the system
 
 Options:
   --config PATH  Use this file instead of the default XDG config path
+  --measure SECONDS  With doctor, sample Cubicle's CPU and context switches
+  --pid PID      Select a Cubicle process for doctor --measure
   -h, --help     Show help
   -V, --version  Show version";
 
@@ -37,6 +42,7 @@ fn main() -> ExitCode {
 fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
     let mut command = None;
     let mut path = None;
+    let mut measurement = doctor::Measurement::default();
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("-h" | "--help") => {
@@ -52,13 +58,24 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
                     args.next().ok_or("--config requires a path")?,
                 ));
             }
-            Some("run" | "init" | "check-config" | "notifications" | "lock" | "suspend")
-                if command.is_none() =>
-            {
+            Some("--measure") if measurement.seconds.is_none() => {
+                measurement.seconds = Some(doctor::parse_seconds(args.next().as_deref())?);
+            }
+            Some("--pid") if measurement.pid.is_none() => {
+                measurement.pid = Some(doctor::parse_pid(args.next().as_deref())?);
+            }
+            Some(
+                "run" | "init" | "check-config" | "doctor" | "notifications" | "lock" | "suspend",
+            ) if command.is_none() => {
                 command = arg.into_string().ok();
             }
             _ => return Err(format!("unexpected argument {:?}; see --help", arg).into()),
         }
+    }
+    if (measurement.seconds.is_some() || measurement.pid.is_some())
+        && command.as_deref() != Some("doctor")
+    {
+        return Err("--measure and --pid are only supported by doctor".into());
     }
     if command.as_deref() == Some("notifications") {
         return components::notifications::open_history();
@@ -74,6 +91,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
             config::load(&path, false)?;
             println!("Valid config at {}", path.display());
         }
+        "doctor" => doctor::run(&path, using_default_path, measurement)?,
         action @ ("lock" | "suspend") => {
             let config = config::load(&path, false)?;
             let action = if action == "lock" {

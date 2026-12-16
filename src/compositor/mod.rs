@@ -76,6 +76,10 @@ impl Discovery {
         }
     }
 
+    pub fn detected_backend(&self) -> Option<Backend> {
+        self.connection().map(|connection| connection.backend)
+    }
+
     fn connection(&self) -> Option<Connection> {
         select_socket(
             self.backend,
