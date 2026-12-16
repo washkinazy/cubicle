@@ -26,6 +26,7 @@ use_24_hour = true
 # Show temporary overlays when system settings change.
 enabled = true
 volume = true
+microphone = true
 brightness = true
 lock_keys = true # Caps Lock, Num Lock, and Scroll Lock
 timeout_ms = 1500
@@ -41,6 +42,22 @@ keep_awake_minutes = 30
 # seconds = 900
 # command = ["niri", "msg", "action", "power-off-monitors"]
 # resume = ["niri", "msg", "action", "power-on-monitors"]
+# inhibit_when = ["media"]
+
+# Enable logind sleep and lock handling with an installed Type=notify user unit.
+# [idle.logind]
+# lock_unit = "wm-lock.service"
+
+# Use `action` in place of `command` for a built-in lock or suspend.
+# [[idle.rules]]
+# seconds = 1200
+# action = "lock"
+# inhibit_when = ["media"]
+
+# [[idle.rules]]
+# seconds = 1800
+# action = "suspend"
+# inhibit_when = ["playback", "recording", "media"]
 
 [theme]
 # The default palette is Nord.

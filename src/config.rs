@@ -108,6 +108,7 @@ impl Default for Clock {
 pub struct Osd {
     pub enabled: bool,
     pub volume: bool,
+    pub microphone: bool,
     pub brightness: bool,
     pub lock_keys: bool,
     pub timeout_ms: u64,
@@ -119,6 +120,7 @@ impl Default for Osd {
         Self {
             enabled: true,
             volume: true,
+            microphone: true,
             brightness: true,
             lock_keys: true,
             timeout_ms: 1500,
@@ -133,6 +135,7 @@ pub struct Idle {
     pub enabled: bool,
     pub status_seconds: u32,
     pub keep_awake_minutes: u32,
+    pub logind: Option<IdleLogind>,
     pub rules: Vec<IdleRule>,
 }
 
@@ -142,18 +145,44 @@ impl Default for Idle {
             enabled: true,
             status_seconds: 300,
             keep_awake_minutes: 30,
+            logind: None,
             rules: Vec::new(),
         }
     }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct IdleLogind {
+    pub lock_unit: String,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum IdleAction {
+    Lock,
+    Suspend,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum IdleInhibitor {
+    Playback,
+    Recording,
+    Media,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct IdleRule {
     pub seconds: u32,
+    #[serde(default)]
     pub command: Vec<String>,
+    pub action: Option<IdleAction>,
     #[serde(default)]
     pub resume: Vec<String>,
+    #[serde(default)]
+    pub inhibit_when: Vec<IdleInhibitor>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -294,15 +323,34 @@ pub fn parse(source: &str) -> Result<Config> {
     if config.idle.rules.len() > 32 {
         return Err("idle.rules accepts at most 32 rules".into());
     }
+    if let Some(logind) = &config.idle.logind {
+        let unit = &logind.lock_unit;
+        if unit.len() > 255
+            || unit.starts_with('-')
+            || !unit
+                .strip_suffix(".service")
+                .is_some_and(|name| !name.is_empty())
+            || !unit
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_.:@-\\".contains(&byte))
+        {
+            return Err("idle.logind.lock_unit must be a valid systemd user service name".into());
+        }
+    }
     for (index, rule) in config.idle.rules.iter().enumerate() {
         if !(1..=86400).contains(&rule.seconds) {
             return Err(format!("idle.rules[{index}].seconds must be in 1–86400").into());
         }
-        if rule.command.is_empty() || !valid_argv(&rule.command) {
+        if rule.action.is_some() != rule.command.is_empty() || !valid_argv(&rule.command) {
             return Err(format!(
-                "idle.rules[{index}].command must contain a valid executable and arguments"
+                "idle.rules[{index}] must specify an action or a command with a valid executable and arguments"
             )
             .into());
+        }
+        if rule.action.is_some() && config.idle.logind.is_none() {
+            return Err(
+                format!("idle.rules[{index}].action requires idle.logind.lock_unit").into(),
+            );
         }
         if !valid_argv(&rule.resume) {
             return Err(format!(
@@ -379,6 +427,35 @@ mod tests {
         let rule = "[[idle.rules]]\nseconds = 600\ncommand = ['true']\n";
         assert!(parse(&rule.repeat(32)).is_ok());
         assert!(parse(&rule.repeat(33)).is_err());
+    }
+
+    #[test]
+    fn idle_configuration_validates_actions_and_safeguards() {
+        let lock = "[idle.logind]\nlock_unit = 'wm-lock.service'\n";
+        let rule = "[[idle.rules]]\nseconds = 60\n";
+        let config = parse(&format!(
+            "{lock}{rule}action = 'suspend'\ninhibit_when = ['playback', 'recording', 'media']"
+        ))
+        .unwrap();
+        assert_eq!(config.idle.rules[0].action, Some(IdleAction::Suspend));
+        assert_eq!(
+            config.idle.rules[0].inhibit_when,
+            [
+                IdleInhibitor::Playback,
+                IdleInhibitor::Recording,
+                IdleInhibitor::Media
+            ]
+        );
+
+        for invalid in [
+            format!("{rule}action = 'lock'"),
+            format!("{lock}{rule}action = 'lock'\ncommand = ['true']"),
+            format!("{lock}{rule}action = 'suspend'\ninhibit_when = ['video']"),
+            "[idle.logind]\nlock_unit = '-invalid.service'".into(),
+            "[idle.logind]\nlock_unit = 'wm-lock.target'".into(),
+        ] {
+            assert!(parse(&invalid).is_err(), "{invalid}");
+        }
     }
 
     #[test]

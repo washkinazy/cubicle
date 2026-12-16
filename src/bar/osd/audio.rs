@@ -15,6 +15,20 @@ const QUERY_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_LINE: u64 = 1024;
 const MAX_OUTPUT: u64 = 16 * 1024;
 const DEFAULT_SINK: &str = "@DEFAULT_SINK@";
+const DEFAULT_SOURCE: &str = "@DEFAULT_SOURCE@";
+
+#[derive(Clone, Copy, Debug, Hash)]
+pub(super) struct Sources {
+    pub output: bool,
+    pub microphone: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Trigger {
+    Sink,
+    Source,
+    Server,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Volume {
@@ -22,32 +36,68 @@ struct Volume {
     muted: bool,
 }
 
-pub(super) fn subscribe() -> impl Stream<Item = Event> {
-    stream::channel(8, async |mut sender| {
+#[derive(Default)]
+struct AudioState {
+    volume: Option<Volume>,
+    microphone: Option<bool>,
+}
+
+impl AudioState {
+    async fn refresh(&mut self, sources: Sources, trigger: Trigger) -> [Option<Event>; 2] {
+        let (volume, microphone) = tokio::join!(
+            async {
+                if sources.output && trigger != Trigger::Source {
+                    read_volume().await.ok()
+                } else {
+                    None
+                }
+            },
+            async {
+                if sources.microphone && trigger != Trigger::Sink {
+                    let mute = query("get-source-mute", DEFAULT_SOURCE).await.ok()?;
+                    parse_mute(&mute)
+                } else {
+                    None
+                }
+            }
+        );
+        [
+            volume
+                .filter(|value| self.volume.replace(*value).is_some_and(|old| old != *value))
+                .map(|volume| Event::Volume {
+                    percent: volume.percent,
+                    muted: volume.muted,
+                }),
+            microphone
+                .filter(|value| {
+                    self.microphone
+                        .replace(*value)
+                        .is_some_and(|old| old != *value)
+                })
+                .map(|muted| Event::Microphone { muted }),
+        ]
+    }
+}
+
+pub(super) fn subscribe(sources: &Sources) -> impl Stream<Item = Event> + use<> {
+    let sources = *sources;
+    stream::channel(8, async move |mut sender| {
         loop {
             if let Ok(mut child) = pactl().arg("subscribe").spawn()
                 && let Some(stdout) = child.stdout.take()
             {
                 let mut events = BufReader::new(stdout);
-                let mut previous = read_volume().await.ok();
+                let mut audio = AudioState::default();
+                let _ = audio.refresh(sources, Trigger::Server).await;
 
                 while let Ok(Some(line)) = read_event(&mut events).await {
-                    if !is_sink_event(&line) {
-                        continue;
-                    }
-                    let Ok(current) = read_volume().await else {
+                    let Some(trigger) = event_trigger(&line) else {
                         continue;
                     };
-                    if previous.replace(current).is_some_and(|old| old != current)
-                        && sender
-                            .send(Event::Volume {
-                                percent: current.percent,
-                                muted: current.muted,
-                            })
-                            .await
-                            .is_err()
-                    {
-                        return;
+                    for event in audio.refresh(sources, trigger).await.into_iter().flatten() {
+                        if sender.send(event).await.is_err() {
+                            return;
+                        }
                     }
                 }
             }
@@ -93,9 +143,9 @@ fn pactl() -> Command {
     command
 }
 
-async fn query(operation: &str) -> io::Result<String> {
+async fn query(operation: &str, device: &str) -> io::Result<String> {
     timeout(QUERY_TIMEOUT, async {
-        let mut child = pactl().args([operation, DEFAULT_SINK]).spawn()?;
+        let mut child = pactl().args([operation, device]).spawn()?;
         let Some(stdout) = child.stdout.take() else {
             return Err(io::Error::other("pactl stdout unavailable"));
         };
@@ -110,7 +160,10 @@ async fn query(operation: &str) -> io::Result<String> {
 }
 
 async fn read_volume() -> io::Result<Volume> {
-    let (volume, mute) = tokio::try_join!(query("get-sink-volume"), query("get-sink-mute"))?;
+    let (volume, mute) = tokio::try_join!(
+        query("get-sink-volume", DEFAULT_SINK),
+        query("get-sink-mute", DEFAULT_SINK),
+    )?;
     parse_volume(&volume, &mute).ok_or_else(|| io::Error::other("invalid pactl volume"))
 }
 
@@ -126,12 +179,16 @@ fn parse_volume(volume: &str, mute: &str) -> Option<Volume> {
         (sum + u32::from(value), count + 1)
     });
     let percent = ((sum + count / 2).checked_div(count)?) as u16;
-    let muted = match mute.trim() {
-        "Mute: yes" => true,
-        "Mute: no" => false,
-        _ => return None,
-    };
+    let muted = parse_mute(mute)?;
     Some(Volume { percent, muted })
+}
+
+fn parse_mute(mute: &str) -> Option<bool> {
+    match mute.trim() {
+        "Mute: yes" => Some(true),
+        "Mute: no" => Some(false),
+        _ => None,
+    }
 }
 
 async fn read_event<R: AsyncBufReadExt + Unpin>(reader: &mut R) -> io::Result<Option<String>> {
@@ -143,17 +200,19 @@ async fn read_event<R: AsyncBufReadExt + Unpin>(reader: &mut R) -> io::Result<Op
     Ok((size != 0).then_some(line))
 }
 
-fn is_sink_event(line: &str) -> bool {
+fn event_trigger(line: &str) -> Option<Trigger> {
     let mut words = line.split_ascii_whitespace();
-    matches!(
-        (words.next(), words.next(), words.next(), words.next()),
-        (
-            Some("Event"),
-            Some("'change'" | "'new'" | "'remove'"),
-            Some("on"),
-            Some("sink" | "server")
-        )
-    )
+    match (words.next(), words.next(), words.next(), words.next()) {
+        (Some("Event"), Some("'change'" | "'new'" | "'remove'"), Some("on"), Some(target)) => {
+            match target {
+                "sink" => Some(Trigger::Sink),
+                "source" => Some(Trigger::Source),
+                "server" => Some(Trigger::Server),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -196,16 +255,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn accepts_sink_and_server_events_and_bounds_frames() {
+    async fn routes_audio_events_and_bounds_frames() {
         let text = b"Event 'change' on sink #1\nEvent 'new' on server #2\nEvent 'remove' on sink #1\nEvent 'change' on sink-input #4\nEvent 'change' on source #4\n";
         let mut events = BufReader::new(text.as_slice());
-        for expected in [true, true, true, false, false] {
+        for expected in [
+            Some(Trigger::Sink),
+            Some(Trigger::Server),
+            Some(Trigger::Sink),
+            None,
+            Some(Trigger::Source),
+        ] {
             let line = read_event(&mut events).await.unwrap().unwrap();
-            assert_eq!(is_sink_event(&line), expected, "{line}");
+            assert_eq!(event_trigger(&line), expected, "{line}");
         }
         assert_eq!(read_event(&mut events).await.unwrap(), None);
-        assert!(!is_sink_event("Event 'unknown' on sink #1"));
-        assert!(!is_sink_event("pactl connection refused"));
+        assert_eq!(event_trigger("Event 'unknown' on sink #1"), None);
+        assert_eq!(event_trigger("Event 'change' on source-output #4"), None);
+        assert_eq!(event_trigger("pactl connection refused"), None);
 
         let oversized = vec![b'x'; MAX_LINE as usize + 1];
         let mut events = BufReader::new(oversized.as_slice());

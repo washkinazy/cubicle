@@ -2,7 +2,9 @@ use std::process::Stdio;
 
 use tokio::{process::Command, sync::watch};
 
-use crate::config::IdleRule;
+use crate::config::{IdleAction, IdleLogind, IdleRule};
+
+use super::logind;
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Desired {
@@ -21,7 +23,11 @@ pub(super) fn set_idle(sender: &watch::Sender<Desired>, idle: bool) {
     });
 }
 
-pub(super) async fn run(rule: IdleRule, mut signal: watch::Receiver<Desired>) {
+pub(super) async fn run(
+    rule: IdleRule,
+    locker: Option<IdleLogind>,
+    mut signal: watch::Receiver<Desired>,
+) {
     loop {
         let state = *signal.borrow_and_update();
         if !state.idle {
@@ -31,7 +37,11 @@ pub(super) async fn run(rule: IdleRule, mut signal: watch::Receiver<Desired>) {
             continue;
         }
 
-        let started = run_command(&rule.command, "timeout").await;
+        let started = match (rule.action, locker.as_ref()) {
+            (Some(action), Some(locker)) => run_power_action(action, locker, state, &signal).await,
+            (None, _) => run_command(&rule.command, "timeout").await,
+            (Some(_), None) => false,
+        };
         // A newer revision includes a return to activity even if there has already
         // been another idle event while the command was running.
         while signal.borrow().revision == state.revision {
@@ -43,6 +53,28 @@ pub(super) async fn run(rule: IdleRule, mut signal: watch::Receiver<Desired>) {
             run_command(&rule.resume, "resume").await;
         }
     }
+}
+
+async fn run_power_action(
+    action: IdleAction,
+    locker: &IdleLogind,
+    idle: Desired,
+    signal: &watch::Receiver<Desired>,
+) -> bool {
+    if let Err(error) = logind::lock(locker).await {
+        eprintln!("cubicle: idle {action:?} cancelled: {error}");
+        return false;
+    }
+    if signal.has_changed().is_err() || signal.borrow().revision != idle.revision {
+        return false;
+    }
+    if action == IdleAction::Suspend
+        && let Err(error) = logind::request_suspend().await
+    {
+        eprintln!("cubicle: idle suspend failed: {error}");
+        return false;
+    }
+    true
 }
 
 async fn run_command(argv: &[String], phase: &str) -> bool {
@@ -102,6 +134,8 @@ mod tests {
         let filename = |path: &Path| path.to_str().unwrap().to_owned();
         let rule = IdleRule {
             seconds: 1,
+            action: None,
+            inhibit_when: Vec::new(),
             command: vec![
                 "/bin/sh".into(),
                 "-c".into(),
@@ -128,7 +162,7 @@ mod tests {
             ],
         };
         let (tx, rx) = watch::channel(Desired::default());
-        let worker = tokio::spawn(run(rule, rx));
+        let worker = tokio::spawn(run(rule, None, rx));
 
         set_idle(&tx, true);
         set_idle(&tx, true);

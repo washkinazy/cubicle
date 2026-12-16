@@ -12,6 +12,8 @@ Commands:
   run           Launch the Wayland bar (default)
   init          Create a complete example config without overwriting an existing file
   check-config  Validate a config file
+  lock          Start the configured locker and wait for confirmation
+  suspend       Lock, then suspend the system
 
 Options:
   --config PATH  Use this file instead of the default XDG config path
@@ -46,7 +48,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
                     args.next().ok_or("--config requires a path")?,
                 ));
             }
-            Some("run" | "init" | "check-config") if command.is_none() => {
+            Some("run" | "init" | "check-config" | "lock" | "suspend") if command.is_none() => {
                 command = arg.into_string().ok();
             }
             _ => return Err(format!("unexpected argument {:?}; see --help", arg).into()),
@@ -62,6 +64,15 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
         "check-config" => {
             config::load(&path, false)?;
             println!("Valid config at {}", path.display());
+        }
+        action @ ("lock" | "suspend") => {
+            let config = config::load(&path, false)?;
+            let action = if action == "lock" {
+                config::IdleAction::Lock
+            } else {
+                config::IdleAction::Suspend
+            };
+            bar::idle::run_power_action(&config.idle, action)?;
         }
         _ => bar::run(config::load(&path, using_default_path)?)?,
     }

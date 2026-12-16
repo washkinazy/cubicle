@@ -29,20 +29,14 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_shell_v1 as layer_shell, zwlr_layer_surface_v1 as layer,
 };
 
-use crate::config::Idle;
+use crate::config::{Idle, IdleAction};
 
-use super::{Awake, Phase, Status, actions, logind};
+use super::{Awake, Phase, Status, actions, logind, media};
 
 const INHIBITOR_NAMESPACE: &str = "cubicle-idle-inhibit";
 
 type Global<T> = (u32, T);
 type Result = std::result::Result<(), Box<dyn std::error::Error + Send + Sync>>;
-
-#[derive(Clone, Copy)]
-struct Timer {
-    generation: u64,
-    rule: Option<usize>,
-}
 
 struct InhibitSurface {
     wl_surface: wl_surface::WlSurface,
@@ -110,9 +104,8 @@ struct State {
     notifier: Option<Global<notifier::ExtIdleNotifierV1>>,
     seats: BTreeMap<u32, u32>,
     seat: Option<Global<wl_seat::WlSeat>>,
-    timers: Vec<notification::ExtIdleNotificationV1>,
+    timers: Vec<Option<notification::ExtIdleNotificationV1>>,
     actions: Vec<watch::Sender<actions::Desired>>,
-    generation: u64,
     idle: bool,
     dirty: bool,
     surface: Option<InhibitSurface>,
@@ -163,6 +156,7 @@ impl State {
         &mut self,
         awake: Awake,
         config: &Idle,
+        activity: media::Activity,
         connection: &Connection,
         q: &QueueHandle<Self>,
     ) {
@@ -175,7 +169,7 @@ impl State {
             }
             self.inhibit_failed = false;
             if self.awaiting_inhibit_release.is_none() {
-                self.arm(config, q);
+                self.sync_timers(config, activity, q);
             }
         } else {
             self.disarm();
@@ -195,41 +189,39 @@ impl State {
         }
     }
 
-    fn arm(&mut self, config: &Idle, q: &QueueHandle<Self>) {
-        if !self.timers.is_empty() {
-            return;
-        }
+    fn sync_timers(&mut self, config: &Idle, activity: media::Activity, q: &QueueHandle<Self>) {
         let (Some((_, notifier)), Some((_, seat))) = (&self.notifier, &self.seat) else {
             return;
         };
-        let entries = std::iter::once((None, config.status_seconds)).chain(
-            config
-                .rules
-                .iter()
-                .enumerate()
-                .map(|(index, rule)| (Some(index), rule.seconds)),
-        );
-        for (rule, seconds) in entries {
-            self.timers.push(notifier.get_idle_notification(
-                seconds * 1000,
-                seat,
-                q,
-                Timer {
-                    generation: self.generation,
-                    rule,
-                },
-            ));
+        if self.timers[0].is_none() {
+            self.timers[0] =
+                Some(notifier.get_idle_notification(config.status_seconds * 1000, seat, q, 0));
+        }
+        for (index, rule) in config.rules.iter().enumerate() {
+            let slot = index + 1;
+            if activity.blocks(rule) {
+                if let Some(timer) = self.timers[slot].take() {
+                    timer.destroy();
+                }
+                actions::set_idle(&self.actions[index], false);
+            } else if self.timers[slot].is_none() {
+                self.timers[slot] =
+                    Some(notifier.get_idle_notification(rule.seconds * 1000, seat, q, slot));
+            }
         }
     }
 
-    fn disarm(&mut self) {
-        if !self.timers.is_empty() {
-            for timer in self.timers.drain(..) {
+    fn discard_timers(&mut self) {
+        for slot in &mut self.timers {
+            if let Some(timer) = slot.take() {
                 timer.destroy();
             }
-            self.generation = self.generation.wrapping_add(1);
         }
         self.idle = false;
+    }
+
+    fn disarm(&mut self) {
+        self.discard_timers();
         for action in &self.actions {
             actions::set_idle(action, false);
         }
@@ -339,16 +331,16 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
     }
 }
 
-impl Dispatch<notification::ExtIdleNotificationV1, Timer> for State {
+impl Dispatch<notification::ExtIdleNotificationV1, usize> for State {
     fn event(
         state: &mut Self,
-        _: &notification::ExtIdleNotificationV1,
+        notification: &notification::ExtIdleNotificationV1,
         event: notification::Event,
-        timer: &Timer,
+        slot: &usize,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if timer.generation != state.generation {
+        if state.timers.get(*slot).and_then(Option::as_ref) != Some(notification) {
             return;
         }
         let idle = match event {
@@ -356,11 +348,11 @@ impl Dispatch<notification::ExtIdleNotificationV1, Timer> for State {
             notification::Event::Resumed => false,
             _ => return,
         };
-        if let Some(rule) = timer.rule {
-            actions::set_idle(&state.actions[rule], idle);
-        } else {
+        if *slot == 0 {
             state.idle = idle;
             state.dirty = true;
+        } else {
+            actions::set_idle(&state.actions[*slot - 1], idle);
         }
     }
 }
@@ -442,12 +434,30 @@ pub(super) async fn run(
     connection.display().get_registry(&q, ());
     let mut commands = JoinSet::new();
     let mut state = State::default();
+    state.timers.resize(config.rules.len() + 1, None);
     state.actions.extend(config.rules.iter().map(|rule| {
         let (sender, signal) = watch::channel(actions::Desired::default());
-        commands.spawn(actions::run(rule.clone(), signal));
+        commands.spawn(actions::run(rule.clone(), config.logind.clone(), signal));
         sender
     }));
-    let mut logind_tasks = JoinSet::new();
+    let mut keep_awake_tasks = JoinSet::new();
+    let mut observers = JoinSet::new();
+    let (activity_updates, mut activity) = watch::channel(media::Activity::default());
+    if config
+        .rules
+        .iter()
+        .any(|rule| !rule.inhibit_when.is_empty())
+    {
+        observers.spawn(media::observe(
+            config.rules.clone(),
+            activity_updates.clone(),
+        ));
+    }
+    let (sleep_updates, mut sleep_state) = watch::channel(logind::SleepState::default());
+    if let Some(logind) = config.logind.clone() {
+        observers.spawn(logind::watch_sleep(logind, sleep_updates.clone()));
+    }
+    let mut sleep_revision = 0;
     let mut was_awake = false;
     let mut previous_status = Status::default();
 
@@ -457,14 +467,33 @@ pub(super) async fn run(
         if awake_requested != was_awake {
             was_awake = awake_requested;
             if awake_requested {
-                logind_tasks.spawn(logind::inhibit());
+                keep_awake_tasks.spawn(logind::inhibit());
             } else {
-                logind_tasks.abort_all();
+                keep_awake_tasks.abort_all();
             }
-            while logind_tasks.try_join_next().is_some() {}
+            while keep_awake_tasks.try_join_next().is_some() {}
         }
 
-        state.reconcile(awake, &config, &connection, &q);
+        let sleep = *sleep_state.borrow_and_update();
+        if sleep.revision != sleep_revision {
+            sleep_revision = sleep.revision;
+            if sleep.asleep {
+                // Keep the display resume hooks pending until the machine wakes.
+                state.discard_timers();
+                for (rule, action) in config.rules.iter().zip(&state.actions) {
+                    if rule.action == Some(IdleAction::Suspend) {
+                        actions::set_idle(action, false);
+                    }
+                }
+            } else {
+                state.disarm();
+            }
+        }
+
+        let activity_snapshot = *activity.borrow_and_update();
+        if !sleep.asleep {
+            state.reconcile(awake, &config, activity_snapshot, &connection, &q);
+        }
         if let Err(error) = connection.flush()
             && !matches!(&error, WaylandError::Io(error) if error.kind() == io::ErrorKind::WouldBlock)
         {
@@ -488,6 +517,8 @@ pub(super) async fn run(
                     break Ok(());
                 }
             }
+            _ = sleep_state.changed() => {}
+            _ = activity.changed() => {}
             result = poll_fn(|cx| {
                 if let Poll::Ready(Err(error)) = queue.poll_dispatch_pending(cx, &mut state) {
                     return Poll::Ready(Err(error));

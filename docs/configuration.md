@@ -20,6 +20,7 @@ Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOM
 | `clock.use_24_hour` | `true` | Use a 24-hour clock. Set `false` for a 12-hour clock with AM or PM. |
 | `osd.enabled` | `true` | Enable the on-screen display and its observers. |
 | `osd.volume` | `true` | Show default output volume and mute changes. |
+| `osd.microphone` | `true` | Show mute changes for the default audio input. |
 | `osd.brightness` | `true` | Show brightness changes on displays exposed through the kernel backlight interface. |
 | `osd.lock_keys` | `true` | Show Caps Lock, Num Lock, and Scroll Lock transitions reported by Linux input LEDs. |
 | `osd.timeout_ms` | `1500` | Time in milliseconds to keep the display visible after the latest change, from 250 to 10000. |
@@ -27,9 +28,12 @@ Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOM
 | `idle.enabled` | `true` | Enable idle tracking, the Keep awake button, and configured idle rules. |
 | `idle.status_seconds` | `300` | Show Idle after this many inactive seconds, from 1 to 86400. |
 | `idle.keep_awake_minutes` | `30` | Duration of the timed Keep awake preset, from 1 to 1440 minutes. |
+| `idle.logind.lock_unit` | Unset | A systemd user locker with `Type=notify`. Enables handling of logind lock and sleep events and supplies the locker for built-in actions. |
 | `idle.rules` | `[]` | Up to 32 opt-in inactivity rules. See [idle rule examples](idle.md). |
 | `idle.rules[].seconds` | Required | Inactivity threshold in seconds, from 1 to 86400 per rule. |
-| `idle.rules[].command` | Required | Executable followed by its arguments. Run when the rule reaches its threshold. |
+| `idle.rules[].command` | Optional | Executable followed by its arguments. Supply either `command` or `action`. |
+| `idle.rules[].action` | Optional | Built-in `"lock"` or `"suspend"`. Requires `idle.logind.lock_unit`. |
+| `idle.rules[].inhibit_when` | `[]` | Activity that pauses this rule. Choose any of `"playback"`, `"recording"`, and `"media"`. |
 | `idle.rules[].resume` | `[]` | Optional executable and arguments to run when activity resumes after that rule fired. |
 | `theme.background` | `"#2E3440"` | Bar background. |
 | `theme.surface` | `"#3B4252"` | Control and popup surface color. |
