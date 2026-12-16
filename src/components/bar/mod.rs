@@ -87,7 +87,7 @@ pub(crate) enum Message {
     ToggleAwake(bool),
     ToggleNotifications,
     NightLight { reset: bool },
-    ToggleNightLightPause,
+    ResumeNightLight,
     OpenLauncher,
     OpenClipboard,
     OpenControlCenter,
@@ -110,7 +110,7 @@ pub(crate) enum Action {
     NightLight {
         reset: bool,
     },
-    ToggleNightLightPause,
+    ResumeNightLight,
     OpenLauncher,
     OpenClipboard,
     OpenControlCenter,
@@ -338,7 +338,7 @@ impl Bar {
         match message {
             Message::OpenPanel => return self.open_panel(),
             Message::NightLight { reset } => return Action::NightLight { reset },
-            Message::ToggleNightLightPause => return Action::ToggleNightLightPause,
+            Message::ResumeNightLight => return Action::ResumeNightLight,
             Message::OpenLauncher => return Action::OpenLauncher,
             Message::OpenClipboard => return Action::OpenClipboard,
             Message::OpenControlCenter => return Action::OpenControlCenter,

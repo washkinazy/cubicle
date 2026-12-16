@@ -20,7 +20,7 @@ pub(super) fn paused(status: Status, theme: &Theme) -> Option<Element<'_, Messag
         ))
         .style(style::control(theme, false))
         .padding([4, 8])
-        .on_press(Message::ToggleNightLightPause)
+        .on_press(Message::ResumeNightLight)
         .into()
     })
 }
