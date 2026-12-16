@@ -12,7 +12,7 @@ Volume and brightness use an icon beside a level bar. Amplified volume above 100
 
 Display brightness follows kernel backlight notifications, with a one-second polling fallback for readable backlights when the notification socket is unavailable. Readable lock indicators are checked every 200 ms because sysfs keyboard LEDs do not reliably send change notifications. When no matching lock LED is readable, the shell only checks for devices every ten seconds. If backlight notifications are unavailable and no backlight is readable, backlight discovery also runs every ten seconds.
 
-The first reading establishes a baseline silently. If a feature has no readable device or service, the other observers continue working. The OSD needs no elevated privileges.
+The first reading establishes a baseline silently. Cubicle combines mirrored keyboard LEDs by lock key, so an LED catching up to the reported state stays silent. If a feature has no readable device or service, the other observers continue working. The OSD needs no elevated privileges.
 
 ## Configuration and shortcuts
 
