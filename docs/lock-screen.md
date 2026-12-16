@@ -1,6 +1,6 @@
 # Lock screen
 
-Cubicle shows a clock and a masked password field on each locked display. The clock uses `show_seconds` and `use_24_hour` from `[bar.clock]`. The lock screen uses the enabled default `image` in `wallpaper.toml`, with a solid theme background if the image is unavailable. Press Enter to submit your current Linux account password.
+Cubicle shows a clock, a smaller local date underneath, and a masked password field on each locked display. The clock uses `show_seconds` and `use_24_hour` from `[bar.clock]`. The lock screen uses the enabled default `image` in `wallpaper.toml`, with a solid theme background if the image is unavailable. Press Enter to submit your current Linux account password.
 
 Umbriel and niri use the same `ext-session-lock-v1` interface. The compositor takes over display and input routing for the session and confirms when it is locked. Cubicle's lock process runs separately from the shell service and uses Linux PAM to authenticate. [Wayland session lock](https://wayland.app/protocols/ext-session-lock-v1) · [Linux PAM](https://man7.org/linux/man-pages/man3/pam_start.3.html)
 
