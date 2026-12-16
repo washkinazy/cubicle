@@ -47,7 +47,9 @@ Open a GitHub pull request into `main` from a feature branch. GitHub requires th
 just install
 ```
 
-The installer builds a release binary into `~/.local/bin`, adds the initial config and any missing bundled themes, and installs `cubicle.service` for your systemd user manager. It runs as your own user. See [installation and startup](docs/installation.md) to enable the service in Umbriel or niri.
+The installer builds a release binary into `~/.local/bin`, adds the initial config and any missing bundled themes, and installs `cubicle.service` and the Cubicle desktop entry. It runs as your own user. See [installation and startup](docs/installation.md) to enable the service in Umbriel or niri.
+
+**Optional runtime dependency.** GeoClue is required for automatic Night Light location. Its package is `geoclue2` on Fedora and `geoclue-2.0` on Debian and Ubuntu. `just install` warns if it cannot find GeoClue and continues the installation. [Night Light setup](docs/display.md#follow-sunset-and-sunrise)
 
 The installer also runs directly as `./scripts/install.sh`. Use `cubicle check-config` to validate the installed configuration or `cubicle doctor` to check session capabilities and dependencies. [Diagnostics and idle measurement](docs/diagnostics.md)
 

@@ -1,3 +1,4 @@
+mod geoclue;
 mod solar;
 mod wayland;
 
@@ -8,11 +9,11 @@ use std::{
 };
 
 use futures::{SinkExt, Stream, StreamExt, channel::mpsc, stream};
-use tokio::sync::watch;
+use tokio::{sync::watch, time::sleep};
 use wayland_client::Connection;
 
 use crate::{
-    config::{NightLight, NightLightSchedule},
+    config::{NightLight, NightLightSchedule, NightLightSolar, SolarCoordinates},
     local_time,
 };
 
@@ -25,7 +26,7 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
-    fn evaluate(self, config: &NightLight) -> (bool, Option<Duration>) {
+    fn evaluate(self, config: &NightLight, location: Location) -> (bool, Option<Duration>) {
         if config.temperature == 6500 {
             return (false, None);
         }
@@ -33,10 +34,49 @@ impl Mode {
             Self::On => (true, None),
             Self::Off => (false, None),
             Self::Automatic if config.schedule.is_none() && config.solar.is_none() => (false, None),
+            Self::Automatic
+                if config.solar == Some(NightLightSolar::GeoClue)
+                    && location.coordinates().is_none() =>
+            {
+                (false, None)
+            }
             Self::Automatic => {
-                let (warm, seconds) = sample_schedule(config).unwrap_or((false, 60));
+                let (warm, seconds) = sample_schedule(config, location).unwrap_or((false, 60));
                 (warm, Some(Duration::from_secs(seconds)))
             }
+        }
+    }
+}
+
+const LOCATION_REFRESH: Duration = Duration::from_secs(60 * 60);
+const LOCATION_RETRY: Duration = Duration::from_secs(5 * 60);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LocationStatus {
+    Waiting,
+    Unavailable,
+}
+
+#[derive(Clone, Copy)]
+enum Location {
+    Waiting,
+    Unavailable,
+    Fix(SolarCoordinates),
+}
+
+impl Location {
+    fn coordinates(self) -> Option<SolarCoordinates> {
+        match self {
+            Self::Fix(coordinates) => Some(coordinates),
+            _ => None,
+        }
+    }
+
+    fn status(self) -> Option<LocationStatus> {
+        match self {
+            Self::Waiting => Some(LocationStatus::Waiting),
+            Self::Unavailable => Some(LocationStatus::Unavailable),
+            Self::Fix(_) => None,
         }
     }
 }
@@ -59,6 +99,7 @@ pub(crate) struct Status {
     pub warm: bool,
     pub outputs: usize,
     pub applied: usize,
+    pub location: Option<LocationStatus>,
 }
 
 #[derive(Clone)]
@@ -68,6 +109,7 @@ struct Setup {
     connection: Connection,
     config: NightLight,
     requests: watch::Sender<Mode>,
+    location: watch::Sender<Location>,
 }
 
 impl Hash for Service {
@@ -82,6 +124,7 @@ impl Service {
             connection,
             config,
             requests: watch::channel(Mode::Automatic).0,
+            location: watch::channel(Location::Waiting).0,
         }))
     }
 
@@ -89,14 +132,21 @@ impl Service {
         let service = self.clone();
         let (mut sender, receiver) = mpsc::channel(4);
         let runner = stream::once(async move {
-            if let Err(error) = wayland::run(
+            let (track_location, tracking) = watch::channel(false);
+            let wayland = wayland::run(
                 service.0.connection.clone(),
                 &service.0.config,
                 service.0.requests.subscribe(),
                 sender.clone(),
-            )
-            .await
-            {
+                service.0.location.subscribe(),
+                track_location,
+            );
+            let outcome = tokio::select! {
+                biased;
+                outcome = wayland => outcome,
+                () = follow_location(tracking, &service.0.location) => return,
+            };
+            if let Err(error) = outcome {
                 eprintln!("cubicle: Night Light stopped: {error}");
                 let _ = sender
                     .send(Status {
@@ -113,7 +163,9 @@ impl Service {
         self.0.requests.send_modify(|mode| {
             *mode = match *mode {
                 Mode::On => Mode::Off,
-                Mode::Automatic if mode.evaluate(&self.0.config).0 => Mode::Off,
+                Mode::Automatic if mode.evaluate(&self.0.config, *self.0.location.borrow()).0 => {
+                    Mode::Off
+                }
                 _ => Mode::On,
             };
         });
@@ -124,11 +176,35 @@ impl Service {
     }
 }
 
+async fn follow_location(mut tracking: watch::Receiver<bool>, location: &watch::Sender<Location>) {
+    while tracking.wait_for(|active| *active).await.is_ok() {
+        tokio::select! {
+            biased;
+            _ = tracking.wait_for(|active| !*active) => {}
+            _ = async {
+                loop {
+                    let (result, delay) = match geoclue::locate().await {
+                        Some(coordinates) => (Location::Fix(coordinates), LOCATION_REFRESH),
+                        None => (Location::Unavailable, LOCATION_RETRY),
+                    };
+                    location.send_replace(result);
+                    sleep(delay).await;
+                }
+            } => {}
+        }
+        location.send_replace(Location::Waiting);
+    }
+}
+
 /// Schedule state and seconds to the next minute boundary, from one clock sample.
-fn sample_schedule(config: &NightLight) -> Option<(bool, u64)> {
-    let (warm, clock) = if let Some(location) = config.solar {
+fn sample_schedule(config: &NightLight, location: Location) -> Option<(bool, u64)> {
+    let (warm, clock) = if let Some(solar) = config.solar {
+        let coordinates = match solar {
+            NightLightSolar::Coordinates(coordinates) => coordinates,
+            NightLightSolar::GeoClue => location.coordinates()?,
+        };
         let utc = local_time::utc_now()?;
-        (solar::is_night(location, &utc), utc)
+        (solar::is_night(coordinates, &utc), utc)
     } else {
         let schedule = config.schedule.as_ref()?;
         let local = local_time::now()?;
@@ -173,7 +249,10 @@ mod tests {
     #[test]
     fn only_automatic_schedules_arm_a_deadline() {
         let manual = NightLight::default();
-        assert_eq!(Mode::Automatic.evaluate(&manual), (false, None));
+        assert_eq!(
+            Mode::Automatic.evaluate(&manual, Location::Waiting),
+            (false, None)
+        );
 
         let fixed = NightLight {
             schedule: Some(schedule("20:00", "06:00")),
@@ -184,17 +263,54 @@ mod tests {
             .night_light;
 
         for config in [fixed, solar] {
-            assert_eq!(Mode::Off.evaluate(&config), (false, None));
-            assert_eq!(Mode::On.evaluate(&config), (true, None));
-            let delay = Mode::Automatic.evaluate(&config).1.unwrap();
+            assert_eq!(
+                Mode::Off.evaluate(&config, Location::Waiting),
+                (false, None)
+            );
+            assert_eq!(Mode::On.evaluate(&config, Location::Waiting), (true, None));
+            let delay = Mode::Automatic
+                .evaluate(&config, Location::Waiting)
+                .1
+                .unwrap();
             assert!((1..=60).contains(&delay.as_secs()));
 
             let neutral = NightLight {
                 temperature: 6500,
                 ..config
             };
-            assert_eq!(Mode::Automatic.evaluate(&neutral), (false, None));
-            assert_eq!(Mode::On.evaluate(&neutral), (false, None));
+            assert_eq!(
+                Mode::Automatic.evaluate(&neutral, Location::Waiting),
+                (false, None)
+            );
+            assert_eq!(
+                Mode::On.evaluate(&neutral, Location::Waiting),
+                (false, None)
+            );
         }
+    }
+
+    #[test]
+    fn geo_sunrise_waits_for_coordinates_without_blocking_manual_warmth() {
+        let automatic = NightLight {
+            enabled: true,
+            solar: Some(NightLightSolar::GeoClue),
+            ..NightLight::default()
+        };
+        for location in [Location::Waiting, Location::Unavailable] {
+            assert_eq!(
+                Mode::Automatic.evaluate(&automatic, location),
+                (false, None)
+            );
+            assert_eq!(Mode::On.evaluate(&automatic, location), (true, None));
+        }
+
+        let coords = SolarCoordinates {
+            latitude: 0.0,
+            longitude: 0.0,
+        };
+        let location = Location::Fix(coords);
+        let (_, next) = Mode::Automatic.evaluate(&automatic, location);
+        assert!((1..=60).contains(&next.unwrap().as_secs()));
+        assert_eq!(Mode::Off.evaluate(&automatic, location), (false, None));
     }
 }

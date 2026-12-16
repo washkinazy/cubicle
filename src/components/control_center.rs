@@ -342,6 +342,12 @@ impl ControlCenter {
                     night_light.applied, night_light.outputs
                 )
             }
+            _ if night_light.location == Some(night_light::LocationStatus::Waiting) => {
+                "Waiting for location".to_owned()
+            }
+            _ if night_light.location == Some(night_light::LocationStatus::Unavailable) => {
+                "GeoClue location unavailable".to_owned()
+            }
             _ if night_light.mode == night_light::Mode::Automatic => {
                 "Automatic · warmth off".to_owned()
             }

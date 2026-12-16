@@ -46,7 +46,8 @@ The running shell reloads the selected theme, clock formatting, bar padding, and
 | `night_light.temperature` | `4500` | Warm gamma target in Kelvin, from 2000 to 6500. 6500 leaves the gamma unchanged. |
 | `night_light.schedule.start` | Unset | Local start time in `HH:MM` format, inclusive. Provide both times to use a fixed schedule. |
 | `night_light.schedule.end` | Unset | Local end time in `HH:MM` format, exclusive. An end before the start extends the interval past midnight. |
-| `night_light.solar.latitude` | Unset | Latitude in decimal degrees from -90 to 90, positive north. Provide both coordinates to follow sunset and sunrise. Replaces the fixed schedule. |
+| `night_light.solar.source` | Unset | Set to `"geoclue"` for automatic location. Use this key or a manual coordinate pair in the solar table. Solar mode replaces the fixed schedule. |
+| `night_light.solar.latitude` | Unset | Manual latitude in decimal degrees from -90 to 90, positive north. Provide both coordinates for a manual solar schedule. |
 | `night_light.solar.longitude` | Unset | Longitude in decimal degrees from -180 to 180, positive east. |
 | `clipboard.enabled` | `false` | Track the regular Wayland clipboard and show its history button. |
 | `clipboard.history_limit` | `30` | Keep 1–100 recent text entries, subject to the total memory limit. |

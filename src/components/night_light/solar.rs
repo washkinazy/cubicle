@@ -1,10 +1,10 @@
 use std::f64::consts::TAU;
 
-use crate::config::NightLightSolar;
+use crate::config::SolarCoordinates;
 
 const APPARENT_HORIZON_DEGREES: f64 = -0.833;
 
-pub(super) fn is_night(location: NightLightSolar, utc: &libc::tm) -> bool {
+pub(super) fn is_night(location: SolarCoordinates, utc: &libc::tm) -> bool {
     let year = i64::from(utc.tm_year) + 1900;
     let minute =
         f64::from(utc.tm_hour * 60 + utc.tm_min) + f64::from(utc.tm_sec.clamp(0, 59)) / 60.0;
@@ -12,7 +12,7 @@ pub(super) fn is_night(location: NightLightSolar, utc: &libc::tm) -> bool {
 }
 
 fn is_below_horizon(
-    location: NightLightSolar,
+    location: SolarCoordinates,
     year: i64,
     day_index: i32,
     utc_minutes: f64,
@@ -48,7 +48,7 @@ mod tests {
 
     #[test]
     fn equatorial_warmth_switches_around_sunrise_and_sunset() {
-        let equator = NightLightSolar {
+        let equator = SolarCoordinates {
             latitude: 0.0,
             longitude: 0.0,
         };
@@ -64,7 +64,7 @@ mod tests {
     #[test]
     fn polar_day_and_night_reverse_between_hemispheres() {
         for latitude in [80.0, 90.0, -80.0, -90.0] {
-            let pole = NightLightSolar {
+            let pole = SolarCoordinates {
                 latitude,
                 longitude: 0.0,
             };
@@ -78,7 +78,7 @@ mod tests {
     #[test]
     fn longitude_wraps_solar_time_across_utc_midnight() {
         for longitude in [-180.0, -179.9, 179.9, 180.0] {
-            let dateline = NightLightSolar {
+            let dateline = SolarCoordinates {
                 latitude: 0.0,
                 longitude,
             };
@@ -86,11 +86,11 @@ mod tests {
             assert!(!is_below_horizon(dateline, 2025, 0, 1.0));
             assert!(is_below_horizon(dateline, 2025, 0, 720.0));
         }
-        let east = NightLightSolar {
+        let east = SolarCoordinates {
             latitude: 0.0,
             longitude: 90.0,
         };
-        let west = NightLightSolar {
+        let west = SolarCoordinates {
             longitude: -90.0,
             ..east
         };

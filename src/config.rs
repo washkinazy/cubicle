@@ -351,11 +351,47 @@ pub struct NightLightSchedule {
     pub end: TimeOfDay,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct NightLightSolar {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SolarCoordinates {
     pub latitude: f64,
     pub longitude: f64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(try_from = "NightLightSolarFile")]
+pub enum NightLightSolar {
+    Coordinates(SolarCoordinates),
+    GeoClue,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NightLightSolarFile {
+    source: Option<SolarLocationSource>,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+}
+
+#[derive(Deserialize)]
+enum SolarLocationSource {
+    #[serde(rename = "geoclue")]
+    GeoClue,
+}
+
+impl TryFrom<NightLightSolarFile> for NightLightSolar {
+    type Error = &'static str;
+
+    fn try_from(file: NightLightSolarFile) -> std::result::Result<Self, Self::Error> {
+        match (file.source, file.latitude, file.longitude) {
+            (Some(SolarLocationSource::GeoClue), None, None) => Ok(Self::GeoClue),
+            (Some(_), _, _) => Err("night_light.solar source and coordinates cannot be combined"),
+            (None, Some(latitude), Some(longitude)) => Ok(Self::Coordinates(SolarCoordinates {
+                latitude,
+                longitude,
+            })),
+            _ => Err("night_light.solar requires latitude and longitude or source = 'geoclue'"),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -613,10 +649,10 @@ pub fn parse(source: &str) -> Result<Config> {
     {
         return Err("night_light.schedule start and end must differ".into());
     }
-    if let Some(solar) = config.night_light.solar {
-        if config.night_light.schedule.is_some() {
-            return Err("choose one of night_light.schedule and night_light.solar".into());
-        }
+    if config.night_light.solar.is_some() && config.night_light.schedule.is_some() {
+        return Err("choose one of night_light.schedule and night_light.solar".into());
+    }
+    if let Some(NightLightSolar::Coordinates(solar)) = config.night_light.solar {
         if !(-90.0..=90.0).contains(&solar.latitude) {
             return Err("night_light.solar.latitude must be between -90 and 90".into());
         }
@@ -785,23 +821,30 @@ mod tests {
     }
 
     #[test]
-    fn solar_night_light_requires_coordinates_and_excludes_fixed_schedule() {
+    fn solar_night_light_validates_its_location_and_excludes_fixed_schedules() {
         let solar = "[night_light.solar]\nlatitude = -90\nlongitude = 180";
         let config = parse(solar).unwrap();
         assert_eq!(
             config.night_light.solar,
-            Some(NightLightSolar {
+            Some(NightLightSolar::Coordinates(SolarCoordinates {
                 latitude: -90.0,
                 longitude: 180.0,
-            })
+            }))
         );
         assert!(config.night_light.schedule.is_none());
+
+        let geoclue = "[night_light.solar]\nsource = 'geoclue'";
+        assert_eq!(
+            parse(geoclue).unwrap().night_light.solar,
+            Some(NightLightSolar::GeoClue)
+        );
 
         let fixed = "[night_light.schedule]\nstart = '21:00'\nend = '07:00'";
         assert!(parse(fixed).unwrap().night_light.solar.is_none());
         assert!(parse(&format!("{fixed}\n{solar}")).is_err());
+        assert!(parse(&format!("{fixed}\n{geoclue}")).is_err());
 
-        for coordinates in [
+        for location in [
             "",
             "latitude = 0",
             "longitude = 0",
@@ -811,10 +854,13 @@ mod tests {
             "latitude = 0\nlongitude = 180.1",
             "latitude = nan\nlongitude = 0",
             "latitude = 0\nlongitude = inf",
+            "source = 'other'",
+            "source = 'geoclue'\nlatitude = 0",
+            "source = 'geoclue'\nlatitude = 0\nlongitude = 0",
         ] {
             assert!(
-                parse(&format!("[night_light.solar]\n{coordinates}")).is_err(),
-                "{coordinates}"
+                parse(&format!("[night_light.solar]\n{location}")).is_err(),
+                "{location}"
             );
         }
     }
