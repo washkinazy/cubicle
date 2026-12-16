@@ -1,7 +1,7 @@
+pub(crate) mod wallpaper;
 pub(crate) mod watch;
 
 use std::{
-    collections::BTreeMap,
     env, fmt, fs,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -24,7 +24,6 @@ pub struct Config {
     pub notifications: Notifications,
     pub idle: Idle,
     pub night_light: NightLight,
-    pub wallpaper: Wallpaper,
     pub theme: Theme,
     pub clipboard: Clipboard,
     pub launcher: Launcher,
@@ -315,25 +314,6 @@ impl<'de> Deserialize<'de> for TimeOfDay {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(default, deny_unknown_fields)]
-pub struct Wallpaper {
-    pub enabled: bool,
-    pub image: Option<PathBuf>,
-    pub fit: WallpaperFit,
-    pub background: Option<Rgb>,
-    pub outputs: BTreeMap<String, PathBuf>,
-}
-
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum WallpaperFit {
-    #[default]
-    Cover,
-    Contain,
-    Fill,
-}
-
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Theme {
@@ -462,23 +442,6 @@ pub fn parse(source: &str) -> Result<Config> {
         if !(-180.0..=180.0).contains(&solar.longitude) {
             return Err("night_light.solar.longitude must be between -180 and 180".into());
         }
-    }
-    if config.wallpaper.outputs.len() > 8 {
-        return Err("wallpaper.outputs supports up to eight overrides".into());
-    }
-    if config
-        .wallpaper
-        .outputs
-        .keys()
-        .any(|name| name.trim().is_empty())
-        || config
-            .wallpaper
-            .image
-            .iter()
-            .chain(config.wallpaper.outputs.values())
-            .any(|path| path.as_os_str().is_empty())
-    {
-        return Err("wallpaper output names and image paths must be non-empty".into());
     }
     for (field, valid, expected) in [
         (

@@ -1,6 +1,6 @@
 pub(crate) mod wayland;
 
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 use iced::{
     Color, Element, Size, Subscription, Task, Theme, event,
@@ -29,7 +29,7 @@ use crate::{
     ui::{accent, style},
 };
 
-pub fn run(config: Config, config_path: PathBuf) -> config::Result<()> {
+pub fn run(config: Config, config_path: PathBuf, wallpaper_path: PathBuf) -> config::Result<()> {
     let compositor = Discovery::from_env(config.compositor.backend);
     let wayland = wayland::connect()?;
     let idle = config
@@ -59,7 +59,7 @@ pub fn run(config: Config, config_path: PathBuf) -> config::Result<()> {
                 shell_events.clone(),
                 idle.clone(),
                 night_light.clone(),
-                config_path.clone(),
+                (config_path.clone(), wallpaper_path.clone()),
                 clipboard_connection.clone(),
             )
         },
@@ -97,6 +97,8 @@ enum Message {
     IdleStatus(idle::Status),
     NightLightStatus(night_light::Status),
     Wallpaper(wallpaper::Message),
+    WallpaperConfig(Result<config::wallpaper::Config, String>),
+    WallpaperPicker(wallpaper::picker::Message),
     MonitorChanged { id: u32, name: Option<String> },
     MonitorRemoved(u32),
     LayerOpened(Id),
@@ -110,6 +112,7 @@ enum Tool {
     Launcher,
     Clipboard,
     ControlCenter,
+    Wallpaper,
 }
 
 struct App {
@@ -120,7 +123,10 @@ struct App {
     notifications: notifications::Notifications,
     idle: Option<idle::Service>,
     night_light: Option<night_light::Service>,
-    wallpaper: Option<wallpaper::Wallpaper>,
+    wallpaper: wallpaper::Wallpaper,
+    wallpaper_path: PathBuf,
+    wallpaper_picker: wallpaper::picker::Picker,
+    monitors: BTreeMap<u32, Option<String>>,
     configured_theme: config::Theme,
     theme: config::Theme,
     shell_events: ShellReceiver,
@@ -138,7 +144,7 @@ impl App {
         shell_events: ShellReceiver,
         idle: Option<idle::Service>,
         night_light: Option<night_light::Service>,
-        config_path: PathBuf,
+        (config_path, wallpaper_path): (PathBuf, PathBuf),
         clipboard_connection: wayland_client::Connection,
     ) -> (Self, Task<Message>) {
         let theme = config.theme.clone();
@@ -150,10 +156,9 @@ impl App {
         let control_center = control_center::ControlCenter::new(&config);
         let osd = osd::Osd::new(config.osd);
         let notifications = notifications::Notifications::new(config.notifications, &config.bar);
-        let wallpaper = config
-            .wallpaper
-            .enabled
-            .then(|| wallpaper::Wallpaper::new(config.wallpaper.clone(), &config_path));
+        let wallpaper =
+            wallpaper::Wallpaper::new(config::wallpaper::Config::default(), &wallpaper_path);
+        let wallpaper_picker = wallpaper::picker::Picker::new(wallpaper_path.clone());
         let tool_bar = config.bar.clone();
         let clipboard = config
             .clipboard
@@ -173,6 +178,9 @@ impl App {
             idle,
             night_light,
             wallpaper,
+            wallpaper_path,
+            wallpaper_picker,
+            monitors: BTreeMap::new(),
             configured_theme: theme.clone(),
             theme,
             shell_events,
@@ -228,6 +236,10 @@ impl App {
             self.bar.subscription().map(Message::Bar),
             Subscription::run_with(self.config_path.clone(), |path| config::watch::stream(path))
                 .map(Message::ConfigChanged),
+            Subscription::run_with(self.wallpaper_path.clone(), |path| {
+                config::wallpaper::stream(path)
+            })
+            .map(Message::WallpaperConfig),
             self.clipboard
                 .as_ref()
                 .map_or_else(Subscription::none, |clipboard| {
@@ -295,6 +307,7 @@ impl App {
                 }
                 bar::Action::OpenClipboard => {}
                 bar::Action::OpenControlCenter => return self.open_tool(Tool::ControlCenter),
+                bar::Action::OpenWallpaper => return self.open_tool(Tool::Wallpaper),
                 bar::Action::ToggleAwake(timed) => {
                     if let Some(idle) = &self.idle {
                         idle.toggle(timed);
@@ -331,6 +344,17 @@ impl App {
                 if self.tool.is_some_and(|(_, tool)| tool == Tool::Clipboard) =>
             {
                 return self.close_tool();
+            }
+            Message::WallpaperPicker(wallpaper::picker::Message::Close)
+                if self.tool.is_some_and(|(_, tool)| tool == Tool::Wallpaper) =>
+            {
+                return self.close_tool();
+            }
+            Message::WallpaperPicker(message) => {
+                return self
+                    .wallpaper_picker
+                    .update(message)
+                    .map(Message::WallpaperPicker);
             }
             Message::ConfigChanged(Ok(Some(config))) => {
                 self.bar.apply_config(&config);
@@ -372,36 +396,33 @@ impl App {
             }
             Message::MonitorChanged { id, name } => {
                 let panel = self.bar.monitor_changed(id).map(Message::Bar);
-                if let Some(wallpaper) = &mut self.wallpaper {
-                    let action = wallpaper.output_changed(id, name.as_deref());
-                    self.resolve_theme();
-                    let load = action.task.map(Message::Wallpaper);
-                    if let Some((id, settings)) = action.open {
-                        return Task::batch([
-                            panel,
-                            Task::done(Message::NewLayerShell { id, settings }),
-                            load,
-                        ]);
-                    }
-                    return Task::batch([panel, load]);
-                }
-                return panel;
+                let action = self.wallpaper.output_changed(id, name.as_deref());
+                self.monitors.insert(id, name);
+                self.resolve_theme();
+                return Task::batch([panel, wallpaper_layers(action.open, action.task)]);
             }
             Message::MonitorRemoved(output) => {
                 let panel = self.bar.monitor_removed(output).map(Message::Bar);
-                if let Some(wallpaper) = &mut self.wallpaper {
-                    let task = wallpaper.output_removed(output).map(Message::Wallpaper);
-                    self.resolve_theme();
-                    return Task::batch([panel, task]);
-                }
-                return panel;
+                self.monitors.remove(&output);
+                let task = self
+                    .wallpaper
+                    .output_removed(output)
+                    .map(Message::Wallpaper);
+                self.resolve_theme();
+                return Task::batch([panel, task]);
             }
             Message::Wallpaper(message) => {
-                if let Some(wallpaper) = &mut self.wallpaper {
-                    let task = wallpaper.update(message).map(Message::Wallpaper);
-                    self.resolve_theme();
-                    return task;
-                }
+                let task = self.wallpaper.update(message).map(Message::Wallpaper);
+                self.resolve_theme();
+                return task;
+            }
+            Message::WallpaperConfig(Ok(config)) => {
+                let (layers, task) = self.wallpaper.configure(config, &self.monitors);
+                self.resolve_theme();
+                return wallpaper_layers(layers, task);
+            }
+            Message::WallpaperConfig(Err(error)) => {
+                eprintln!("cubicle: keeping the last valid wallpaper settings ({error})");
             }
             Message::LayerOpened(id) => {
                 if self.bar.panel_opened(id) {
@@ -410,12 +431,10 @@ impl App {
                 if self.tool == Some((id, Tool::Launcher)) {
                     return launcher::Launcher::focus().map(Message::Launcher);
                 }
-                if let Some(wallpaper) = &mut self.wallpaper {
-                    match wallpaper.layer_opened(id) {
-                        wallpaper::LayerOpened::Other => {}
-                        wallpaper::LayerOpened::Active => return Task::none(),
-                        wallpaper::LayerOpened::Retired => return window::close(id),
-                    }
+                match self.wallpaper.layer_opened(id) {
+                    wallpaper::LayerOpened::Other => {}
+                    wallpaper::LayerOpened::Active => return Task::none(),
+                    wallpaper::LayerOpened::Retired => return window::close(id),
                 }
                 if !self.osd.owns(id)
                     && !self.notifications.owns(id)
@@ -441,11 +460,9 @@ impl App {
                 if self.notifications.owns(id) {
                     return notification_actions(self.notifications.window_closed(id));
                 }
-                if let Some(wallpaper) = &mut self.wallpaper {
-                    let task = wallpaper.window_closed(id).map(Message::Wallpaper);
-                    self.resolve_theme();
-                    return task;
-                }
+                let task = self.wallpaper.window_closed(id).map(Message::Wallpaper);
+                self.resolve_theme();
+                return task;
             }
             _ => {}
         }
@@ -487,6 +504,7 @@ impl App {
                 return self.open_tool(Tool::Clipboard);
             }
             Control::Clipboard => {}
+            Control::Wallpaper => return self.open_tool(Tool::Wallpaper),
             Control::Notifications => {
                 let close = self.close_tool();
                 let history = notification_actions(self.notifications.show_history());
@@ -498,10 +516,7 @@ impl App {
     }
 
     fn resolve_theme(&mut self) {
-        let sample = self
-            .wallpaper
-            .as_ref()
-            .and_then(|wallpaper| wallpaper.current_accent(self.bar.output_name()));
+        let sample = self.wallpaper.current_accent(self.bar.output_name());
         let theme = accent::resolve(&self.configured_theme, sample);
         if self.theme != theme {
             self.bar.set_theme(theme.clone());
@@ -519,6 +534,7 @@ impl App {
             launcher::Update::Task(task) => task.map(Message::Launcher),
             launcher::Update::Action(action) => match action {
                 launcher::Action::ControlCenter => self.open_tool(Tool::ControlCenter),
+                launcher::Action::Wallpaper => self.open_tool(Tool::Wallpaper),
                 launcher::Action::Clipboard => self.open_tool(Tool::Clipboard),
                 launcher::Action::Notifications => {
                     let close = self.close_tool();
@@ -550,6 +566,7 @@ impl App {
             Tool::Launcher => ("cubicle-launcher", 590, 440),
             Tool::Clipboard => ("cubicle-clipboard", 610, 460),
             Tool::ControlCenter => ("cubicle-control-center", 430, 420),
+            Tool::Wallpaper => ("cubicle-wallpaper-picker", 700, 510),
         };
         let gap = 8;
         let margin = self.tool_bar.height as i32 + gap;
@@ -571,7 +588,7 @@ impl App {
                 },
             ),
         };
-        let output = if tool == Tool::ControlCenter {
+        let output = if matches!(tool, Tool::ControlCenter | Tool::Wallpaper) {
             self.bar.output()
         } else {
             self.tool_bar.output.as_deref()
@@ -606,7 +623,15 @@ impl App {
         {
             launcher.opened();
         }
-        Task::batch([close, Task::done(Message::NewLayerShell { id, settings })])
+        let open = Task::done(Message::NewLayerShell { id, settings });
+        if tool == Tool::Wallpaper {
+            let load = self
+                .wallpaper_picker
+                .opened(self.wallpaper.default_image())
+                .map(Message::WallpaperPicker);
+            return Task::batch([close, open, load]);
+        }
+        Task::batch([close, open])
     }
 
     fn take_tool(&mut self) -> Option<Id> {
@@ -635,17 +660,19 @@ impl App {
         if let Some(view) = self.notifications.view(id, &self.theme) {
             return view.map(Message::Notifications);
         }
-        if let Some(view) = self
-            .wallpaper
-            .as_ref()
-            .and_then(|wallpaper| wallpaper.view(id, &self.theme))
-        {
+        if let Some(view) = self.wallpaper.view(id, &self.theme) {
             return view.map(Message::Wallpaper);
         }
         if let Some((window, tool)) = self.tool
             && window == id
         {
             match tool {
+                Tool::Wallpaper => {
+                    return self
+                        .wallpaper_picker
+                        .view(&self.theme)
+                        .map(Message::WallpaperPicker);
+                }
                 Tool::Launcher => {
                     if let Some(launcher) = &self.launcher {
                         return launcher.view(&self.theme).map(Message::Launcher);
@@ -674,6 +701,16 @@ impl App {
             .map(|view| view.map(Message::Bar))
             .unwrap_or_else(|| space::Space::new().into())
     }
+}
+
+fn wallpaper_layers(
+    layers: impl IntoIterator<Item = (Id, NewLayerShellSettings)>,
+    load: Task<wallpaper::Message>,
+) -> Task<Message> {
+    let open = layers
+        .into_iter()
+        .map(|(id, settings)| Task::done(Message::NewLayerShell { id, settings }));
+    Task::batch(open.chain([load.map(Message::Wallpaper)]))
 }
 
 fn osd_action(action: osd::Action) -> Task<Message> {

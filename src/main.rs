@@ -86,6 +86,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
     }
     let using_default_path = path.is_none();
     let path = path.map_or_else(config::default_path, Ok)?;
+    let wallpaper_path = config::wallpaper::path_for(&path)?;
     match command.as_deref().unwrap_or("run") {
         "init" => {
             config::initialize(&path)?;
@@ -93,6 +94,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
         }
         "check-config" => {
             config::load(&path, false)?;
+            config::wallpaper::load(&wallpaper_path)?;
             println!("Valid config at {}", path.display());
         }
         "doctor" => doctor::run(&path, using_default_path, measurement)?,
@@ -108,6 +110,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
         _ => app::run(
             config::load(&path, using_default_path)?,
             std::path::absolute(&path)?,
+            std::path::absolute(wallpaper_path)?,
         )?,
     }
     Ok(())

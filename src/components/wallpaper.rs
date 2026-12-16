@@ -1,3 +1,5 @@
+pub(crate) mod picker;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::OpenOptions,
@@ -17,7 +19,7 @@ use iced_exwlshell::reexport::{
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 
 use crate::{
-    config,
+    config::{self, wallpaper as settings},
     ui::{accent, style},
 };
 
@@ -64,7 +66,7 @@ struct Output {
 }
 
 pub(crate) struct Wallpaper {
-    config: config::Wallpaper,
+    config: settings::Config,
     config_dir: PathBuf,
     outputs: BTreeMap<u32, Output>,
     retired: BTreeSet<Id>,
@@ -73,7 +75,7 @@ pub(crate) struct Wallpaper {
 }
 
 impl Wallpaper {
-    pub fn new(config: config::Wallpaper, config_path: &Path) -> Self {
+    pub fn new(config: settings::Config, config_path: &Path) -> Self {
         Self {
             config,
             config_dir: config_path
@@ -88,6 +90,50 @@ impl Wallpaper {
     }
 
     pub fn output_changed(&mut self, output_id: u32, name: Option<&str>) -> Action {
+        let open = self.update_output(output_id, name);
+        let task = self.sync_images();
+        Action { open, task }
+    }
+
+    pub fn configure(
+        &mut self,
+        config: settings::Config,
+        monitors: &BTreeMap<u32, Option<String>>,
+    ) -> (Vec<(Id, NewLayerShellSettings)>, Task<Message>) {
+        if self.config == config {
+            return (Vec::new(), Task::none());
+        }
+        self.config = config;
+        if self.config.enabled {
+            let open = monitors
+                .iter()
+                .filter_map(|(&id, name)| self.update_output(id, name.as_deref()))
+                .collect();
+            return (open, self.sync_images());
+        }
+
+        let close = std::mem::take(&mut self.outputs)
+            .into_values()
+            .map(|output| {
+                self.retired.insert(output.id);
+                if output.opened {
+                    window::close(output.id)
+                } else {
+                    Task::none()
+                }
+            });
+        let close = Task::batch(close);
+        (Vec::new(), Task::batch([close, self.sync_images()]))
+    }
+
+    fn update_output(
+        &mut self,
+        output_id: u32,
+        name: Option<&str>,
+    ) -> Option<(Id, NewLayerShellSettings)> {
+        if !self.config.enabled {
+            return None;
+        }
         let image = self.image_path(name);
         let mut open = None;
         let output = self.outputs.entry(output_id).or_insert_with(|| {
@@ -111,8 +157,7 @@ impl Wallpaper {
             }
         });
         output.image = image;
-        let task = self.sync_images();
-        Action { open, task }
+        open
     }
 
     pub fn output_removed(&mut self, output: u32) -> Task<Message> {
@@ -239,6 +284,10 @@ impl Wallpaper {
         }
     }
 
+    pub fn default_image(&self) -> Option<PathBuf> {
+        self.image_path(None)
+    }
+
     pub fn view(&self, id: Id, theme: &config::Theme) -> Option<Element<'_, Message>> {
         let output = self.outputs.values().find(|output| output.id == id)?;
         let background = style::color(self.config.background.unwrap_or(theme.background));
@@ -259,9 +308,9 @@ impl Wallpaper {
             },
             |image| {
                 let fit = match self.config.fit {
-                    config::WallpaperFit::Cover => ContentFit::Cover,
-                    config::WallpaperFit::Contain => ContentFit::Contain,
-                    config::WallpaperFit::Fill => ContentFit::Fill,
+                    settings::Fit::Cover => ContentFit::Cover,
+                    settings::Fit::Contain => ContentFit::Contain,
+                    settings::Fit::Fill => ContentFit::Fill,
                 };
                 widget_image(image.clone())
                     .width(Length::Fill)
@@ -281,8 +330,24 @@ impl Wallpaper {
 }
 
 fn decode_image(path: &Path) -> Result<DecodedImage, String> {
+    let rgba = decode_rgba(path)?;
+    let (width, height) = rgba.dimensions();
+    let accent = accent::sample(rgba.as_raw(), width, height);
+    Ok(DecodedImage {
+        handle: widget_image::Handle::from_rgba(width, height, rgba.into_raw()),
+        pixels: u64::from(width) * u64::from(height),
+        accent,
+    })
+}
+
+fn decode_rgba(path: &Path) -> Result<image::RgbaImage, String> {
     let bytes = read_image(path).map_err(|error| error.to_string())?;
-    let mut reader = ImageReader::with_format(Cursor::new(bytes), ImageFormat::Png);
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|error| error.to_string())?;
+    if !matches!(reader.format(), Some(ImageFormat::Png | ImageFormat::Jpeg)) {
+        return Err("choose a PNG or JPEG image".into());
+    }
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_DIMENSION);
     limits.max_image_height = Some(MAX_DIMENSION);
@@ -294,15 +359,9 @@ fn decode_image(path: &Path) -> Result<DecodedImage, String> {
     if pixels > MAX_PIXELS {
         return Err(format!("wallpaper exceeds the {MAX_PIXELS}-pixel limit"));
     }
-    let rgba = DynamicImage::from_decoder(decoder)
-        .map_err(|error| error.to_string())?
-        .into_rgba8();
-    let accent = accent::sample(rgba.as_raw(), width, height);
-    Ok(DecodedImage {
-        handle: widget_image::Handle::from_rgba(width, height, rgba.into_raw()),
-        pixels,
-        accent,
-    })
+    DynamicImage::from_decoder(decoder)
+        .map(DynamicImage::into_rgba8)
+        .map_err(|error| error.to_string())
 }
 
 fn read_image(path: &Path) -> io::Result<Vec<u8>> {
@@ -337,15 +396,14 @@ mod tests {
 
     #[test]
     fn background_layer_tracks_output_identity_and_image_override() {
-        let config = config::parse(
-            r#"[wallpaper]
-enabled = true
+        let config = settings::parse(
+            r#"enabled = true
 image = "default.png"
-[wallpaper.outputs]
+[outputs]
 "DP-2" = "second.png""#,
         )
         .unwrap();
-        let mut wallpaper = Wallpaper::new(config.wallpaper, Path::new("/tmp/example/config.toml"));
+        let mut wallpaper = Wallpaper::new(config, Path::new("/tmp/example/wallpaper.toml"));
 
         let first = wallpaper.output_changed(8, Some("DP-1"));
         let (id, settings) = first.open.unwrap();
@@ -368,7 +426,13 @@ image = "default.png"
 
     #[test]
     fn disappearing_output_is_retired_before_its_layer_opens() {
-        let mut wallpaper = Wallpaper::new(config::Wallpaper::default(), Path::new("config.toml"));
+        let mut wallpaper = Wallpaper::new(
+            settings::Config {
+                enabled: true,
+                ..settings::Config::default()
+            },
+            Path::new("wallpaper.toml"),
+        );
         let (id, _) = wallpaper.output_changed(8, None).open.unwrap();
         drop(wallpaper.output_removed(8));
 
@@ -379,15 +443,16 @@ image = "default.png"
 
     #[test]
     fn image_cache_retries_when_a_disconnected_output_frees_the_budget() {
-        let config = config::parse(
-            r#"[wallpaper.outputs]
+        let config = settings::parse(
+            r#"enabled = true
+[outputs]
 DP-1 = "first.png"
 DP-2 = "second.png"
 DP-3 = "third.png"
 DP-4 = "fourth.png""#,
         )
         .unwrap();
-        let mut wallpaper = Wallpaper::new(config.wallpaper, Path::new("/tmp/example/config.toml"));
+        let mut wallpaper = Wallpaper::new(config, Path::new("/tmp/example/wallpaper.toml"));
         let image_loaded = |name: &str| {
             Message::Loaded(
                 Path::new("/tmp/example").join(name),

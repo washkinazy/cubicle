@@ -12,13 +12,13 @@ Cubicle runs as one Rust executable. `main.rs` loads the configuration and dispa
 | `components/idle` | Owns inactivity timers, media safeguards, logind integration, and the Keep awake inhibitor. Exposes status and accepts commands. |
 | `components/launcher` | Owns command palette state, bounded app and file discovery, and a separate D-Bus shortcut endpoint. |
 | `components/night_light` | Computes the warm color schedule and owns per-output gamma controls on a separate Wayland event queue. |
-| `components/wallpaper` | Watches output changes, caches decoded images, and owns one non-interactive background layer per output. |
+| `components/wallpaper` | Tracks outputs, caches decoded images, and owns one non-interactive background layer per output. Its picker browses local images and saves to the separate wallpaper configuration. |
 | `components/osd` | Observes audio and hardware feedback and owns the overlay and its dismissal timer. |
 | `components/tray` | Hosts StatusNotifier items on D-Bus and exposes item data and actions to panel consumers. |
 | `components/notifications` | Hosts the desktop notification service and owns the popup and history panel. |
 | `components/clipboard` | Reads regular data-control selections, manages bounded text history, and offers selected entries back to Wayland. |
 
-The application passes idle status to the bar and forwards Keep awake requests to the idle service. The bar uses the tray service and compositor adapters through their typed interfaces. Shared presentation helpers live in `ui/style.rs`. Configuration parsing and validation are independent of the UI. The read-only `config/watch` module watches the TOML file and sends live-reloadable settings to the application.
+The application passes idle status to the bar and forwards Keep awake requests to the idle service. The bar uses the tray service and compositor adapters through their typed interfaces. Shared presentation helpers live in `ui/style.rs`. Configuration parsing and validation are independent of the UI. The read-only `config/watch` module watches the main and wallpaper TOML files and sends validated settings to the application.
 
 Add shell features under `components/` and wire their subscriptions and surfaces through the application.
 

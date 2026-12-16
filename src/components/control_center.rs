@@ -1,8 +1,6 @@
 use iced::{
     Alignment, Element, Length, border, mouse,
-    widget::{
-        Row, button, column, container, mouse_area, progress_bar, row, scrollable, space, text,
-    },
+    widget::{button, column, container, mouse_area, progress_bar, row, scrollable, space, text},
 };
 
 use crate::{config, ui::style};
@@ -17,6 +15,7 @@ pub(crate) enum Message {
     NightLight { automatic: bool },
     Clipboard,
     Notifications,
+    Wallpaper,
     Close,
 }
 
@@ -120,7 +119,8 @@ impl ControlCenter {
             .width(Length::Fill)
             .spacing(12);
 
-        let mut links = Row::new().spacing(8);
+        let mut links =
+            row![control("Wallpaper", theme, false, Some(Message::Wallpaper))].spacing(8);
         if self.has_clipboard {
             links = links.push(control("Clipboard", theme, false, Some(Message::Clipboard)));
         }
@@ -132,9 +132,7 @@ impl ControlCenter {
                 Some(Message::Notifications),
             ));
         }
-        if self.has_clipboard || self.has_notifications {
-            contents = contents.push(links);
-        }
+        contents = contents.push(links);
 
         container(column![header, scrollable(contents).height(Length::Fill)].spacing(14))
             .width(Length::Fill)

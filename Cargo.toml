@@ -9,7 +9,7 @@ futures = "0.3"
 iced = { version = "0.14", default-features = false, features = ["tiny-skia", "wayland", "tokio", "image-without-codecs", "svg"] }
 iced_exwlshell = { version = "0.21.4", default-features = false, features = ["macros"] }
 iced_wayland_subscriber = "0.21.4"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 libc = "0.2"
 rustix = { version = "1.1", features = ["fs", "net", "pipe", "process"] }
 serde = { version = "1", features = ["derive"] }
@@ -17,6 +17,7 @@ serde_json = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
 toml = "1.1"
+toml_edit = "0.25"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
