@@ -235,13 +235,25 @@ impl Overlay {
 
     fn view<'a>(&self, theme: &'a Theme) -> Element<'a, Message> {
         let content = match self.event {
-            Event::Volume { percent, muted } => level(
-                fonts::Icon::speaker(percent, muted),
-                if muted { "Volume muted" } else { "Volume" },
-                if muted { 0 } else { percent },
-                muted,
-                theme,
-            ),
+            Event::Volume { percent, muted } => {
+                let meter = level(
+                    fonts::Icon::speaker(percent, muted),
+                    if muted { "Volume muted" } else { "Volume" },
+                    if muted { 0 } else { percent },
+                    muted,
+                    theme,
+                );
+                if !muted && percent > 100 {
+                    meter.push(
+                        text(format!("{percent}%"))
+                            .font(fonts::monospace())
+                            .size(fonts::monospace_size(13))
+                            .color(style::color(theme.accent)),
+                    )
+                } else {
+                    meter
+                }
+            }
             Event::Brightness(percent) => {
                 level(fonts::Icon::Brightness, "Brightness", percent, false, theme)
             }
@@ -316,7 +328,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn brightness_and_lock_overlay_paint_opaque_corners_and_distinct_states() {
+    fn overlay_renders_distinct_states_and_opaque_corners() {
         use iced::{
             Color, Font, Pixels, Rectangle, Size,
             advanced::{
@@ -368,6 +380,10 @@ mod tests {
                 .count()
         };
         assert!(meter_pixels(80) > meter_pixels(20));
+
+        let volume = |percent, muted| Event::Volume { percent, muted };
+        assert!(render(volume(100, false)) != render(volume(126, false)));
+        assert!(render(volume(100, true)) == render(volume(126, true)));
 
         let lock = |enabled| Event::Lock {
             key: LockKey::Caps,

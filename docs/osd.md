@@ -2,7 +2,7 @@
 
 Cubicle shows an overlay near the bottom center of the output selected by the compositor. A new change updates the visible overlay and restarts its dismiss timer. The overlay allows clicks to pass through to the window underneath.
 
-Volume and brightness use an icon beside a level bar. Output mute clears the level bar and changes the speaker icon. Microphone changes use distinct icons and short state labels. Keyboard changes show the lock key and whether it is on or off. Cubicle uses short labels when the icon font lacks the needed glyphs.
+Volume and brightness use an icon beside a level bar. Amplified volume above 100% also shows the exact percentage. Output mute clears the level bar and changes the speaker icon. Microphone changes use distinct icons and short state labels. Keyboard changes show the lock key and whether it is on or off. Cubicle uses short labels when the icon font lacks the needed glyphs.
 
 ## What Cubicle observes
 

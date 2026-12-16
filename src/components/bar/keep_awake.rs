@@ -12,14 +12,14 @@ use crate::{
 use super::Message;
 
 pub(super) fn view(status: Status, theme: &Theme) -> Element<'_, Message> {
-    let label = match status.phase {
-        Phase::Idle => "Idle",
-        Phase::Awake { timed: true } => "Awake · timed",
-        Phase::Awake { timed: false } => "Awake",
-        _ => "Keep awake",
+    let (icon, label) = match status.phase {
+        Phase::Idle => (fonts::Icon::Idle, "Idle"),
+        Phase::Awake { timed: true } => (fonts::Icon::KeepAwakeTimed, "Awake · timed"),
+        Phase::Awake { timed: false } => (fonts::Icon::KeepAwake, "Awake"),
+        _ => (fonts::Icon::KeepAwake, "Keep awake"),
     };
     let enabled = !matches!(status.phase, Phase::Connecting | Phase::Unavailable);
-    let control = button(fonts::glyph(fonts::Icon::KeepAwake, label, 14))
+    let control = button(fonts::glyph(icon, label, 14))
         .padding([4, 8])
         .style(style::control(
             theme,
