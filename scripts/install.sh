@@ -3,7 +3,7 @@ set -eu
 
 usage() {
     printf '%s\n' 'Usage: scripts/install.sh [--binary PATH]' \
-        'Install Cubicle, its config template, and its systemd user unit.' \
+        'Install Cubicle, its config template, bundled themes, and its systemd user unit.' \
         'Pass --binary to install a trusted prebuilt Cubicle executable.'
 }
 
@@ -39,7 +39,6 @@ case ${XDG_CONFIG_HOME:-} in
 esac
 bin_dir=$HOME/.local/bin
 unit_dir=$config_dir/systemd/user
-config=$config_dir/cubicle/config.toml
 
 build_stage=
 bin_stage=
@@ -67,12 +66,8 @@ unit_stage=$(mktemp "$unit_dir/.cubicle.service.XXXXXXXX")
 install -m 0755 -- "$binary" "$bin_stage"
 install -m 0644 -- "$repo/packaging/cubicle.service" "$unit_stage"
 
-if [ ! -e "$config" ] && [ ! -L "$config" ]; then
-    # Cubicle creates this file without clobbering another install's config.
-    if ! "$bin_stage" init; then
-        [ -e "$config" ] || [ -L "$config" ] || exit 1
-    fi
-fi
+# Cubicle installs any missing configuration and themes atomically per file.
+"$bin_stage" init
 
 # Rename within each destination directory so a running shell keeps its old binary.
 mv -fT -- "$bin_stage" "$bin_dir/cubicle"

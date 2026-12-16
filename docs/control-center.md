@@ -12,4 +12,4 @@ The popover links to **Clipboard** and **Notifications** when enabled. Audio nee
 
 Audio controls check the displayed device and state again before sending a command to that device. If the check finds a change, retry with the refreshed control.
 
-To put the dedicated controls back on the bar, add `control_center = false` under `[modules]` and restart Cubicle.
+To put the dedicated controls back on the bar, add `control_center = false` under `[bar.modules]` and restart Cubicle.

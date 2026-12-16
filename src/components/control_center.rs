@@ -3,7 +3,10 @@ use iced::{
     widget::{button, column, container, mouse_area, progress_bar, row, scrollable, space, text},
 };
 
-use crate::{config, ui::style};
+use crate::{
+    config,
+    ui::{fonts, style},
+};
 
 use super::{audio, idle, night_light};
 
@@ -110,7 +113,7 @@ impl ControlCenter {
 
     pub fn view<'a>(&self, theme: &'a config::Theme) -> Element<'a, Message> {
         let header = row![
-            text("Control Center").size(23),
+            fonts::label(fonts::Icon::Controls, "Control Center", 23),
             space::horizontal(),
             control("Close", theme, false, Some(Message::Close)),
         ]
@@ -175,7 +178,7 @@ impl ControlCenter {
                     },
                 ),
                 space::horizontal(),
-                text(format!("{}%", volume.percent)),
+                text(format!("{}%", volume.percent)).font(fonts::monospace()),
                 audio_control(
                     if volume.muted { "Unmute" } else { "Mute" },
                     theme,

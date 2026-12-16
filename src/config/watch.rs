@@ -17,7 +17,7 @@ use tokio::io::unix::AsyncFd;
 
 use crate::local_fd;
 
-use super::{Clock, Theme};
+use super::{Clock, Theme, presets, read_main};
 
 pub(super) const MAX_CONFIG_BYTES: usize = 256 * 1024;
 
@@ -65,23 +65,92 @@ pub(super) fn read_source(path: &Path, follow: bool) -> io::Result<Option<(Strin
     Ok(Some((source, metadata)))
 }
 
-fn read(path: &Path) -> Result<Option<LiveConfig>, String> {
-    let Some((source, _)) = read_source(path, true).map_err(|error| error.to_string())? else {
-        return Ok(None);
-    };
-    let config = super::parse(&source).map_err(|_| "configuration failed validation")?;
-    Ok(Some(LiveConfig {
-        theme: config.theme,
-        clock: config.clock,
-        bar_padding: config.bar.padding,
-        bar_spacing: config.bar.spacing,
-    }))
-}
-
 pub(crate) fn stream(
     path: &Path,
 ) -> impl iced::futures::Stream<Item = Result<Option<LiveConfig>, String>> + use<> {
-    stream_with(path, read)
+    let path = path.to_path_buf();
+    stream::channel(1, async move |mut output| {
+        loop {
+            let watched = Watch::new(&path);
+            let (configuration, theme_watch) = read_live(&path).await;
+            if output.send(configuration).await.is_err() {
+                return;
+            }
+            let theme_watch = match theme_watch {
+                Ok(watched) => watched,
+                Err(error) => {
+                    if output
+                        .send(Err(format!("theme watch unavailable: {error}")))
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
+                    None
+                }
+            };
+            let result = match (watched, theme_watch) {
+                (Ok(watched), Some(theme)) => tokio::select! {
+                    result = watched.changed() => result,
+                    result = theme.changed() => result,
+                },
+                (Ok(watched), None) => watched.changed().await,
+                (Err(error), _) => Err(error),
+            };
+            if let Err(error) = result {
+                let _ = output
+                    .send(Err(format!("configuration watch unavailable: {error}")))
+                    .await;
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+    })
+}
+
+async fn read_live(
+    path: &Path,
+) -> (
+    Result<Option<LiveConfig>, String>,
+    io::Result<Option<Watch>>,
+) {
+    let read_path = path.to_path_buf();
+    let config = tokio::task::spawn_blocking(move || {
+        read_main(&read_path).map_err(|_| "configuration failed validation".into())
+    })
+    .await
+    .unwrap_or_else(|_| Err("configuration reload task stopped".into()));
+    let mut config = match config {
+        Ok(Some(config)) => config,
+        Ok(None) => return (Ok(None), Ok(None)),
+        Err(error) => return (Err(error), Ok(None)),
+    };
+
+    // Arm the selected palette's watch before reading it so replacement or
+    // creation during the read gets another pass through the loader.
+    let mut theme_watch = Ok(None);
+    if let Some(path) = config.theme_path(path) {
+        theme_watch = Watch::new(&path).map(Some);
+        let theme = tokio::task::spawn_blocking(move || {
+            presets::load(&path)
+                .map_err(|_| "selected theme could not be read or failed validation")
+        })
+        .await;
+        match theme {
+            Ok(Ok(theme)) => config.theme = theme,
+            Ok(Err(error)) => return (Err(error.into()), theme_watch),
+            Err(_) => return (Err("theme reload task stopped".into()), theme_watch),
+        }
+    }
+    (
+        Ok(Some(LiveConfig {
+            theme: config.theme,
+            clock: config.bar.clock,
+            bar_padding: config.bar.padding,
+            bar_spacing: config.bar.spacing,
+        })),
+        theme_watch,
+    )
 }
 
 pub(super) fn stream_with<T: Send + 'static>(
@@ -197,11 +266,27 @@ mod tests {
 
     use super::*;
 
+    fn replace(path: &Path, source: &str) {
+        let mut staged = tempfile::NamedTempFile::new_in(path.parent().unwrap()).unwrap();
+        staged.write_all(source.as_bytes()).unwrap();
+        staged.persist(path).unwrap();
+    }
+
+    async fn next_config(
+        events: &mut (impl iced::futures::Stream<Item = Result<Option<LiveConfig>, String>> + Unpin),
+    ) -> Result<LiveConfig, String> {
+        tokio::time::timeout(Duration::from_secs(3), events.next())
+            .await
+            .expect("configuration watch timed out")
+            .expect("configuration watch stopped")
+            .map(|config| config.expect("main config still exists"))
+    }
+
     #[tokio::test]
     async fn reports_invalid_edits_and_recovers_on_atomic_replacement() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("config.toml");
-        fs::write(&path, "[clock]\nshow_seconds = false\n").unwrap();
+        fs::write(&path, "[bar.clock]\nshow_seconds = false\n").unwrap();
         let mut events = std::pin::pin!(stream(&path));
         assert!(
             !tokio::time::timeout(Duration::from_secs(3), events.next())
@@ -223,11 +308,7 @@ mod tests {
                 .is_err()
         );
 
-        let mut replacement = tempfile::NamedTempFile::new_in(folder.path()).unwrap();
-        replacement
-            .write_all(b"[clock]\nshow_seconds = true\n")
-            .unwrap();
-        replacement.persist(&path).unwrap();
+        replace(&path, "[bar.clock]\nshow_seconds = true\n");
         assert!(
             tokio::time::timeout(Duration::from_secs(3), events.next())
                 .await
@@ -237,6 +318,34 @@ mod tests {
                 .unwrap()
                 .clock
                 .show_seconds
+        );
+    }
+
+    #[tokio::test]
+    async fn reloading_a_requested_theme_recovers_after_creation_and_invalid_replacement() {
+        use crate::config::Rgb;
+
+        let folder = tempfile::tempdir().unwrap();
+        let config = folder.path().join("config.toml");
+        let themes = folder.path().join("themes");
+        let theme = themes.join("fixture.toml");
+        fs::write(&config, "[theme]\nfile = \"fixture.toml\"\n").unwrap();
+        let mut events = std::pin::pin!(stream(&config));
+        assert!(next_config(&mut events).await.is_err());
+
+        fs::create_dir(&themes).unwrap();
+        replace(&theme, "background = \"#123456\"\n");
+        assert_eq!(
+            next_config(&mut events).await.unwrap().theme.background,
+            Rgb(0x12, 0x34, 0x56)
+        );
+
+        replace(&theme, "background = \"invalid\"\n");
+        assert!(next_config(&mut events).await.is_err());
+        replace(&theme, "background = \"#654321\"\n");
+        assert_eq!(
+            next_config(&mut events).await.unwrap().theme.background,
+            Rgb(0x65, 0x43, 0x21)
         );
     }
 }

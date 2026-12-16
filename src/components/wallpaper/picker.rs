@@ -13,7 +13,7 @@ use iced::{
 
 use crate::{
     config::{Theme, wallpaper},
-    ui::style,
+    ui::{fonts, style},
 };
 
 const MAX_ENTRIES: usize = 500;
@@ -264,6 +264,7 @@ impl Picker {
                 .on_press_maybe(up)
                 .style(style::control(theme, false)),
             text_input("Folder path", &self.folder)
+                .font(fonts::monospace())
                 .on_input(Message::Folder)
                 .on_submit_maybe((!self.browsing).then_some(Message::Go)),
             button("Go")

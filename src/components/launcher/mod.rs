@@ -26,7 +26,10 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-use crate::{config, ui::style};
+use crate::{
+    config,
+    ui::{fonts, style},
+};
 
 pub(crate) use control::open;
 
@@ -186,6 +189,7 @@ impl Launcher {
         let mut actions = Vec::new();
         actions.extend(
             config
+                .bar
                 .modules
                 .control_center
                 .then_some(Action::ControlCenter),
@@ -475,7 +479,13 @@ impl Launcher {
                     .collect(),
             };
             let selected = self.selected == index;
-            let row = container(text(label).size(14))
+            let label = text(label).size(14);
+            let label = if matches!(target, Target::File(_)) {
+                label.font(fonts::monospace())
+            } else {
+                label
+            };
+            let row = container(label)
                 .padding([4, 10])
                 .width(Length::Fill)
                 .height(ROW_HEIGHT)

@@ -14,7 +14,11 @@ use iced_exwlshell::reexport::{
 };
 use tokio::time::{Instant, sleep_until};
 
-use crate::{components::audio, config, config::Theme, ui::style};
+use crate::{
+    components::audio,
+    config::{self, Theme},
+    ui::{fonts, style},
+};
 
 const WIDTH: u32 = 288;
 const HEIGHT: u32 = 80;
@@ -229,8 +233,9 @@ impl Overlay {
     }
 
     fn view<'a>(&self, theme: &'a Theme) -> Element<'a, Message> {
-        let (label, status, meter) = match self.event {
+        let (icon, label, status, meter) = match self.event {
             Event::Volume { percent, muted } => (
+                fonts::Icon::Volume,
                 "Volume",
                 if muted {
                     "Muted".to_owned()
@@ -240,14 +245,19 @@ impl Overlay {
                 Some((percent, muted)),
             ),
             Event::Microphone { muted } => (
+                fonts::Icon::Microphone,
                 "Microphone",
                 if muted { "Muted" } else { "Unmuted" }.to_owned(),
                 None,
             ),
-            Event::Brightness(percent) => {
-                ("Brightness", format!("{percent}%"), Some((percent, false)))
-            }
+            Event::Brightness(percent) => (
+                fonts::Icon::Brightness,
+                "Brightness",
+                format!("{percent}%"),
+                Some((percent, false)),
+            ),
             Event::Lock { key, enabled } => (
+                fonts::Icon::Keyboard,
                 key.label(),
                 if enabled { "On" } else { "Off" }.to_owned(),
                 None,
@@ -264,12 +274,17 @@ impl Overlay {
         } else {
             theme.accent
         };
-        let heading = row![
-            text(label).size(16),
-            space::horizontal(),
-            text(status).size(15).color(style::color(status_color)),
-        ]
-        .align_y(Alignment::Center);
+        let status = text(status).size(15).color(style::color(status_color));
+        let status = if matches!(
+            self.event,
+            Event::Volume { muted: false, .. } | Event::Brightness(_)
+        ) {
+            status.font(fonts::monospace())
+        } else {
+            status
+        };
+        let heading = row![fonts::label(icon, label, 16), space::horizontal(), status]
+            .align_y(Alignment::Center);
         let mut content = column![heading].spacing(10);
         if let Some((percent, muted)) = meter {
             let accent = style::color(if muted { theme.muted } else { theme.accent });

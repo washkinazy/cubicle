@@ -28,7 +28,7 @@ use iced_exwlshell::{
 use crate::{
     compositor::{self, Connection, Discovery, Target, Workspace},
     config::{self, Backend, Config, Position},
-    ui::style,
+    ui::{fonts, style},
 };
 
 use self::{
@@ -125,8 +125,6 @@ enum Panel {
 
 pub(crate) struct Bar {
     settings: config::Bar,
-    modules: config::Modules,
-    clock: config::Clock,
     theme: config::Theme,
     backend: Backend,
     compositor: Discovery,
@@ -156,8 +154,6 @@ impl Bar {
         let state = Self {
             panel_output: config.bar.output.clone(),
             settings: config.bar,
-            modules: config.modules,
-            clock: config.clock,
             theme: config.theme,
             backend: config.compositor.backend,
             compositor,
@@ -288,7 +284,7 @@ impl Bar {
     }
 
     pub fn apply_config(&mut self, config: &config::watch::LiveConfig) {
-        self.clock = config.clock.clone();
+        self.settings.clock = config.clock.clone();
         self.settings.padding = config.bar_padding;
         self.settings.spacing = config.bar_spacing;
         self.now = LocalTime::now();
@@ -312,15 +308,16 @@ impl Bar {
 
     pub fn subscription(&self) -> Subscription<Message> {
         let mut subscriptions = Vec::new();
-        if self.modules.clock {
+        if self.settings.modules.clock {
             subscriptions.push(
-                Subscription::run_with(self.clock.show_seconds, clock_ticks).map(|_| Message::Tick),
+                Subscription::run_with(self.settings.clock.show_seconds, clock_ticks)
+                    .map(|_| Message::Tick),
             );
         }
-        if self.modules.tray {
+        if self.settings.modules.tray {
             subscriptions.push(Subscription::run(tray::subscribe).map(Message::TrayUpdated));
         }
-        if self.modules.workspaces && self.backend != Backend::None {
+        if self.settings.modules.workspaces && self.backend != Backend::None {
             subscriptions.push(
                 Subscription::run_with(self.compositor.clone(), compositor::subscribe)
                     .map(Message::Workspace),
@@ -521,8 +518,8 @@ impl Bar {
                 scrollable::Scrollbar::hidden(),
             ))
             .width(Length::Fill);
-        let clock: Element<'_, _> = match (self.modules.clock, self.now) {
-            (true, Some(now)) => button(text(now.label(&self.clock)).size(14))
+        let clock: Element<'_, _> = match (self.settings.modules.clock, self.now) {
+            (true, Some(now)) => button(text(now.label(&self.settings.clock)).size(14))
                 .style(style::control(theme, self.calendar.is_some()))
                 .padding([4, 10])
                 .on_press(Message::ShowCalendar)
@@ -572,7 +569,7 @@ impl Bar {
                     .into()
             });
         let launcher = self.launcher_enabled.then(|| {
-            button(text("Launcher").size(13))
+            button(fonts::label(fonts::Icon::Launcher, "Launcher", 13))
                 .on_press(Message::OpenLauncher)
                 .style(style::control(theme, false))
                 .padding([4, 8])
@@ -584,26 +581,30 @@ impl Bar {
     }
 
     fn tray_view(&self, controls: &ControlCenter, control_center_open: bool) -> Row<'_, Message> {
-        if self.modules.control_center {
+        if self.settings.modules.control_center {
             return row![
-                button(text(controls.bar_label()).size(13))
-                    .on_press(Message::OpenControlCenter)
-                    .style(style::control(&self.theme, control_center_open))
-                    .padding([4, 8]),
+                button(fonts::label(
+                    fonts::Icon::Controls,
+                    controls.bar_label(),
+                    13
+                ))
+                .on_press(Message::OpenControlCenter)
+                .style(style::control(&self.theme, control_center_open))
+                .padding([4, 8]),
             ]
             .extend(self.tray_items.iter().map(|item| item.view(&self.theme)))
             .align_y(Alignment::Center)
             .spacing(self.settings.spacing);
         }
         let mut controls = row![
-            button(text("Wallpaper").size(13))
+            button(fonts::label(fonts::Icon::Wallpaper, "Wallpaper", 13))
                 .on_press(Message::OpenWallpaper)
                 .style(style::control(&self.theme, false))
                 .padding([4, 8])
         ];
         if self.clipboard_enabled {
             controls = controls.push(
-                button(text("Clipboard").size(13))
+                button(fonts::label(fonts::Icon::Clipboard, "Clipboard", 13))
                     .on_press(Message::OpenClipboard)
                     .style(style::control(&self.theme, false))
                     .padding([4, 8]),
@@ -615,11 +616,15 @@ impl Bar {
                     .into_iter()
                     .map(|status| night_light_view::view(status, &self.theme))
                     .chain(self.notifications_enabled.then(|| {
-                        button(text("Notifications").size(13))
-                            .style(style::control(&self.theme, false))
-                            .padding([4, 8])
-                            .on_press(Message::ToggleNotifications)
-                            .into()
+                        button(fonts::label(
+                            fonts::Icon::Notifications,
+                            "Notifications",
+                            13,
+                        ))
+                        .style(style::control(&self.theme, false))
+                        .padding([4, 8])
+                        .on_press(Message::ToggleNotifications)
+                        .into()
                     }))
                     .chain(
                         self.keep_awake_minutes.into_iter().map(|minutes| {

@@ -28,6 +28,8 @@ fn installer_writes_user_files_and_preserves_config_on_upgrade() {
     install();
     let executable = home.join(".local/bin/cubicle");
     let config = config_dir.join("cubicle/config.toml");
+    let wallpaper = config.with_file_name("wallpaper.toml");
+    let themes = config.with_file_name("themes");
     let services = config_dir.join("systemd/user");
     assert_eq!(
         fs::read_to_string(&config).unwrap(),
@@ -39,10 +41,27 @@ fn installer_writes_user_files_and_preserves_config_on_upgrade() {
     );
     assert!(!services.join("graphical-session.target.wants").exists());
 
+    let dracula = themes.join("dracula.toml");
+    assert_eq!(
+        fs::read_to_string(&dracula).unwrap(),
+        include_str!("../themes/dracula.toml")
+    );
     let custom = "[bar]\nheight = 44\n";
+    let custom_theme = "# Local theme\nbackground = \"#123456\"\n";
+    let custom_wallpaper = "enabled = false\nbackground = \"#654321\"\n";
+    let nord = themes.join("nord.toml");
     fs::write(&config, custom).unwrap();
+    fs::write(&nord, custom_theme).unwrap();
+    fs::write(&wallpaper, custom_wallpaper).unwrap();
+    fs::remove_file(&dracula).unwrap();
     install();
     assert_eq!(fs::read_to_string(config).unwrap(), custom);
+    assert_eq!(fs::read_to_string(nord).unwrap(), custom_theme);
+    assert_eq!(fs::read_to_string(wallpaper).unwrap(), custom_wallpaper);
+    assert_eq!(
+        fs::read_to_string(dracula).unwrap(),
+        include_str!("../themes/dracula.toml")
+    );
     assert!(
         Command::new(executable)
             .env("HOME", &home)

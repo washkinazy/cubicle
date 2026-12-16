@@ -47,8 +47,8 @@ Open a GitHub pull request into `main` from a feature branch. GitHub requires th
 just install
 ```
 
-The installer builds a release binary into `~/.local/bin`, creates an initial config if one is missing, and installs `cubicle.service` for your systemd user manager. It runs as your own user. See [installation and startup](docs/installation.md) to enable the service in Umbriel or niri.
+The installer builds a release binary into `~/.local/bin`, adds the initial config and any missing bundled themes, and installs `cubicle.service` for your systemd user manager. It runs as your own user. See [installation and startup](docs/installation.md) to enable the service in Umbriel or niri.
 
 The installer also runs directly as `./scripts/install.sh`. Use `cubicle check-config` to validate the installed configuration or `cubicle doctor` to check session capabilities and dependencies. [Diagnostics and idle measurement](docs/diagnostics.md)
 
-Edit `~/.config/cubicle/config.toml` in your text editor. The theme, clock, bar padding, and bar spacing reload after valid edits. [Configuration reference](docs/configuration.md) · [Architecture](docs/architecture.md)
+Edit `~/.config/cubicle/config.toml` in your text editor. Choose a palette from `~/.config/cubicle/themes/` and set the text, monospace, and icon families under `[fonts]`. The selected theme, clock formatting, bar padding, and bar spacing reload after valid edits. [Configuration reference](docs/configuration.md) · [Architecture](docs/architecture.md)

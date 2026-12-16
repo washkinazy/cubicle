@@ -58,7 +58,7 @@ pub(crate) fn run(path: &Path, default_path: bool, measurement: Measurement) -> 
     // Capture compositor selection before Wayland consumes WAYLAND_SOCKET.
     let discovery = Discovery::from_env(config.compositor.backend);
     inspect_wayland(&config);
-    if config.modules.workspaces && config.compositor.backend != Backend::None {
+    if config.bar.modules.workspaces && config.compositor.backend != Backend::None {
         if let Some(backend) = discovery.detected_backend() {
             println!("Workspaces: {backend:?} IPC socket found");
         } else {
@@ -233,7 +233,7 @@ fn inspect_hardware(config: &Config) {
         );
     }
 
-    let audio = config.modules.control_center
+    let audio = config.bar.modules.control_center
         || (config.osd.enabled && (config.osd.volume || config.osd.microphone));
     let pipewire = config.idle.enabled
         && config.idle.rules.iter().any(|rule| {
