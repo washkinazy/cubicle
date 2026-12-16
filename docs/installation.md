@@ -14,9 +14,10 @@ The installer writes these files:
 | --- | --- |
 | Executable | `~/.local/bin/cubicle` |
 | Initial config | `~/.config/cubicle/config.toml` |
+| Bundled themes | `~/.config/cubicle/themes/*.toml` |
 | User service | `~/.config/systemd/user/cubicle.service` |
 
-An absolute `XDG_CONFIG_HOME` relocates the config and service directories. Running the installer again updates the executable and service and preserves your existing config. If needed, add `~/.local/bin` to your `PATH` to use `cubicle` from a terminal.
+An absolute `XDG_CONFIG_HOME` relocates the config and service directories. Running the installer again updates the executable and service and adds any missing bundled themes. Existing config and theme files are preserved. If needed, add `~/.local/bin` to your `PATH` to use `cubicle` from a terminal.
 
 ## Start with your Wayland session
 

@@ -27,7 +27,7 @@ use crate::{
     },
     compositor::Discovery,
     config::{self, Config},
-    ui::{accent, style},
+    ui::{accent, fonts, style},
 };
 
 pub fn run(config: Config, config_path: PathBuf, wallpaper_path: PathBuf) -> config::Result<()> {
@@ -42,6 +42,7 @@ pub fn run(config: Config, config_path: PathBuf, wallpaper_path: PathBuf) -> con
         .enabled
         .then(|| night_light::Service::new(wayland.clone(), config.night_light.clone()));
     let clipboard_connection = wayland.clone();
+    let standard_font = fonts::initialize(&config.fonts);
     let (shell_broadcast, shell_events) = shell::channel();
     let settings = ExWlSettings {
         layer_settings: LayerShellSettings {
@@ -69,6 +70,7 @@ pub fn run(config: Config, config_path: PathBuf, wallpaper_path: PathBuf) -> con
         App::view,
     )
     .wl_settings(settings)
+    .default_font(standard_font)
     .style(|state, _: &Theme| iced::theme::Style {
         background_color: Color::TRANSPARENT,
         text_color: style::color(state.theme.foreground),
@@ -165,8 +167,8 @@ impl App {
     ) -> (Self, Task<Message>) {
         let theme = config.theme.clone();
         let audio = audio::Service::new(audio::Sources {
-            output: config.modules.control_center || (config.osd.enabled && config.osd.volume),
-            microphone: config.modules.control_center
+            output: config.bar.modules.control_center || (config.osd.enabled && config.osd.volume),
+            microphone: config.bar.modules.control_center
                 || (config.osd.enabled && config.osd.microphone),
         });
         let control_center = control_center::ControlCenter::new(&config);

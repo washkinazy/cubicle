@@ -5,7 +5,7 @@ use iced::{
 
 use crate::{
     config::{Clock, Theme},
-    ui::style,
+    ui::{fonts, style},
 };
 
 use super::Message;
@@ -133,9 +133,9 @@ pub fn view(month: Month, now: LocalTime, theme: &Theme) -> Element<'_, Message>
             .on_press(action)
     };
     let title = row![
-        button("‹", Message::ShiftMonth(-1)),
+        month_button(fonts::Icon::Previous, "‹", -1, theme),
         container(text(format!("{} {}", month.name(), month.year)).size(16)).center_x(Length::Fill),
-        button("›", Message::ShiftMonth(1)),
+        month_button(fonts::Icon::Next, "›", 1, theme),
     ]
     .align_y(Alignment::Center);
     let weekdays = Row::with_children(
@@ -176,15 +176,33 @@ pub fn view(month: Month, now: LocalTime, theme: &Theme) -> Element<'_, Message>
         .into()
 }
 
-fn cell(value: String, theme: &Theme, today: bool, muted: bool) -> Element<'_, Message> {
+fn month_button<'a>(
+    icon: fonts::Icon,
+    fallback: &'static str,
+    offset: i32,
+    theme: &'a Theme,
+) -> Element<'a, Message> {
+    button(fonts::glyph(icon, fallback).size(15))
+        .style(style::control(theme, false))
+        .on_press(Message::ShiftMonth(offset))
+        .into()
+}
+
+fn cell(value: String, theme: &Theme, today: bool, weekday: bool) -> Element<'_, Message> {
     let text_color = if today {
         theme.accent_foreground
-    } else if muted {
+    } else if weekday {
         theme.muted
     } else {
         theme.foreground
     };
-    container(text(value).size(13).color(style::color(text_color)))
+    let day = text(value).size(13).color(style::color(text_color));
+    let day = if weekday {
+        day
+    } else {
+        day.font(fonts::monospace())
+    };
+    container(day)
         .center_x(Length::Fill)
         .center_y(24)
         .style(move |_| {

@@ -15,14 +15,38 @@ fn init_uses_home_and_preserves_a_user_config() {
         output.status.success()
     };
     let file = home.path().join(".config/cubicle/config.toml");
+    let themes = file.with_file_name("themes");
     assert!(cli("init"));
     assert_eq!(fs::read_to_string(&file).unwrap(), EXAMPLE);
     assert!(cli("check-config"));
 
+    let source_themes = concat!(env!("CARGO_MANIFEST_DIR"), "/themes");
+    for entry in fs::read_dir(source_themes).unwrap() {
+        let entry = entry.unwrap();
+        let installed = themes.join(entry.file_name());
+        assert_eq!(
+            fs::read(&installed).unwrap(),
+            fs::read(entry.path()).unwrap()
+        );
+        let name = entry.file_name().into_string().unwrap();
+        fs::write(&file, format!("[theme]\nfile = {name:?}\n")).unwrap();
+        assert!(cli("check-config"), "{name}");
+    }
+
     let custom = "[bar]\nheight = 44\n";
+    let custom_nord = "# Customized\nbackground = \"#123456\"\n";
+    let nord = themes.join("nord.toml");
+    let gruvbox = themes.join("gruvbox.toml");
     fs::write(&file, custom).unwrap();
-    assert!(!cli("init"));
+    fs::write(&nord, custom_nord).unwrap();
+    fs::remove_file(&gruvbox).unwrap();
+    assert!(cli("init"));
     assert_eq!(fs::read_to_string(&file).unwrap(), custom);
+    assert_eq!(fs::read_to_string(nord).unwrap(), custom_nord);
+    assert_eq!(
+        fs::read_to_string(gruvbox).unwrap(),
+        include_str!("../themes/gruvbox.toml")
+    );
     assert!(cli("check-config"));
 
     fs::write(&file, "[bar]\nheight = 999\n").unwrap();
@@ -54,7 +78,65 @@ fn init_prefers_absolute_xdg_directory_and_explicit_path() {
 
     let explicit = home.path().join("custom/config.toml");
     init(Some(&explicit));
-    assert_eq!(fs::read_to_string(explicit).unwrap(), EXAMPLE);
+    assert_eq!(fs::read_to_string(&explicit).unwrap(), EXAMPLE);
+    assert_eq!(
+        fs::read_to_string(explicit.with_file_name("themes").join("nord.toml")).unwrap(),
+        include_str!("../themes/nord.toml")
+    );
+}
+
+#[test]
+fn check_config_accepts_legacy_layout_and_rejects_mixed_sections_or_theme_escape() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("custom").join("shell.toml");
+    let themes = config.with_file_name("themes");
+    fs::create_dir_all(&themes).unwrap();
+    let check = |input| {
+        fs::write(&config, input).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_cubicle"))
+            .current_dir(dir.path())
+            .arg("--config")
+            .arg(&config)
+            .arg("check-config")
+            .output()
+            .unwrap()
+    };
+
+    assert!(
+        check("[modules]\ntray = false\n[clock]\nshow_seconds = true\n[theme]\nopacity = 0.5\n")
+            .status
+            .success()
+    );
+    let modern = "[bar.modules]\ntray = false\n[bar.clock]\nshow_seconds = true\n\
+                  [theme]\nfile = \"custom.toml\"\n[fonts]\nstandard = \"sans-serif\"\n";
+    let missing = check(modern);
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("custom.toml"));
+    fs::write(themes.join("custom.toml"), "background = \"#123456\"\n").unwrap();
+    assert!(check(modern).status.success());
+
+    for (invalid, diagnostic) in [
+        (
+            "[bar.modules]\ntray = false\n[modules]\ntray = true\n",
+            "[bar.modules]",
+        ),
+        (
+            "[bar.clock]\nshow_seconds = true\n[clock]\nshow_seconds = false\n",
+            "[bar.clock]",
+        ),
+        (
+            "[theme]\nfile = \"custom.toml\"\nbackground = \"#123456\"\n",
+            "inline theme",
+        ),
+        ("[theme]\nfile = \"../custom.toml\"\n", "theme.file"),
+        ("[theme]\nfile = \"/tmp/custom.toml\"\n", "theme.file"),
+        ("[fonts]\nmonospace = \"\"\n", "fonts.monospace"),
+    ] {
+        let output = check(invalid);
+        assert!(!output.status.success(), "{invalid}");
+        let message = String::from_utf8_lossy(&output.stderr);
+        assert!(message.contains(diagnostic), "{message}");
+    }
 }
 
 #[test]

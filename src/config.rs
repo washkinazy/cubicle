@@ -1,3 +1,4 @@
+mod presets;
 pub(crate) mod wallpaper;
 pub(crate) mod watch;
 
@@ -13,20 +14,36 @@ pub(crate) const EXAMPLE: &str = include_str!("../config.example.toml");
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Config {
     pub compositor: Compositor,
     pub bar: Bar,
-    pub modules: Modules,
-    pub clock: Clock,
     pub osd: Osd,
     pub notifications: Notifications,
     pub idle: Idle,
     pub night_light: NightLight,
     pub theme: Theme,
+    theme_file: Option<presets::ThemeFile>,
+    pub fonts: Fonts,
     pub clipboard: Clipboard,
     pub launcher: Launcher,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct ConfigFile {
+    compositor: Compositor,
+    bar: BarFile,
+    modules: Option<Modules>,
+    clock: Option<Clock>,
+    osd: Osd,
+    notifications: Notifications,
+    idle: Idle,
+    night_light: NightLight,
+    theme: presets::Selection,
+    fonts: Fonts,
+    clipboard: Clipboard,
+    launcher: Launcher,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -45,8 +62,7 @@ pub enum Backend {
     None,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Bar {
     pub position: Position,
     pub height: u32,
@@ -54,6 +70,8 @@ pub struct Bar {
     pub padding: u16,
     pub spacing: u32,
     pub output: Option<String>,
+    pub modules: Modules,
+    pub clock: Clock,
 }
 
 impl Default for Bar {
@@ -65,6 +83,37 @@ impl Default for Bar {
             padding: 8,
             spacing: 6,
             output: None,
+            modules: Modules::default(),
+            clock: Clock::default(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct BarFile {
+    position: Position,
+    height: u32,
+    reserve_space: bool,
+    padding: u16,
+    spacing: u32,
+    output: Option<String>,
+    modules: Option<Modules>,
+    clock: Option<Clock>,
+}
+
+impl Default for BarFile {
+    fn default() -> Self {
+        let defaults = Bar::default();
+        Self {
+            position: defaults.position,
+            height: defaults.height,
+            reserve_space: defaults.reserve_space,
+            padding: defaults.padding,
+            spacing: defaults.spacing,
+            output: defaults.output,
+            modules: None,
+            clock: None,
         }
     }
 }
@@ -108,6 +157,24 @@ impl Default for Clock {
         Self {
             show_seconds: false,
             use_24_hour: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Fonts {
+    pub standard: String,
+    pub monospace: String,
+    pub nerd: String,
+}
+
+impl Default for Fonts {
+    fn default() -> Self {
+        Self {
+            standard: "sans-serif".into(),
+            monospace: "monospace".into(),
+            nerd: "Symbols Nerd Font Mono".into(),
         }
     }
 }
@@ -383,35 +450,129 @@ pub fn default_path() -> Result<PathBuf> {
 }
 
 pub fn initialize(path: &Path) -> Result<()> {
+    if path
+        .file_name()
+        .is_none_or(|name| name == presets::DIRECTORY)
+    {
+        return Err("select a main configuration filename other than themes".into());
+    }
+
+    // Publish the main template after its referenced preset has been installed.
+    let themes = presets::directory_for(path);
+    fs::create_dir_all(&themes).map_err(|err| path_error(&themes, err))?;
+    for (filename, source) in presets::BUNDLED {
+        install_missing(&themes.join(filename), source)?;
+    }
+    install_missing(path, EXAMPLE)
+}
+
+fn install_missing(path: &Path, source: &str) -> Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() || metadata.is_symlink() => return Ok(()),
+        Ok(_) => return Err(path_error(path, "expected a regular file or symbolic link")),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(path_error(path, err)),
+    }
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(parent).map_err(|err| path_error(parent, err))?;
-
     let mut file =
         tempfile::NamedTempFile::new_in(parent).map_err(|err| path_error(parent, err))?;
-    file.write_all(EXAMPLE.as_bytes())
+    file.write_all(source.as_bytes())
         .and_then(|()| file.as_file().sync_all())
         .map_err(|err| path_error(path, err))?;
-    file.persist_noclobber(path)
-        .map_err(|err| path_error(path, err.error))?;
-    Ok(())
+    match file.persist_noclobber(path) {
+        Ok(_) => Ok(()),
+        Err(err) if err.error.kind() == io::ErrorKind::AlreadyExists => {
+            let metadata = fs::symlink_metadata(path).map_err(|err| path_error(path, err))?;
+            if metadata.is_file() || metadata.is_symlink() {
+                Ok(())
+            } else {
+                Err(path_error(path, "expected a regular file or symbolic link"))
+            }
+        }
+        Err(err) => Err(path_error(path, err.error)),
+    }
 }
 
 pub fn load(path: &Path, allow_missing: bool) -> Result<Config> {
-    let source = match fs::read_to_string(path) {
-        Ok(source) => source,
-        Err(err) if allow_missing && err.kind() == io::ErrorKind::NotFound => {
-            return Ok(Config::default());
-        }
-        Err(err) => return Err(path_error(path, err)),
+    let mut config = match read_main(path)? {
+        Some(config) => config,
+        None if allow_missing => Config::default(),
+        None => return Err(path_error(path, io::Error::from(io::ErrorKind::NotFound))),
     };
-    parse(&source).map_err(|err| path_error(path, err))
+    if let Some(theme_path) = config.theme_path(path) {
+        config.theme = presets::load(&theme_path)?;
+    }
+    Ok(config)
+}
+
+fn read_main(path: &Path) -> Result<Option<Config>> {
+    watch::read_source(path, true)
+        .map_err(|err| path_error(path, err))?
+        .map(|(source, _)| parse(&source).map_err(|err| path_error(path, err)))
+        .transpose()
+}
+
+impl Config {
+    fn theme_path(&self, config_path: &Path) -> Option<PathBuf> {
+        self.theme_file.as_ref().map(|file| file.path(config_path))
+    }
 }
 
 pub fn parse(source: &str) -> Result<Config> {
-    let config: Config = toml::from_str(source)?;
+    let settings: ConfigFile = toml::from_str(source)?;
+    let bar = settings.bar;
+    if bar.modules.is_some() && settings.modules.is_some() {
+        return Err("choose one of [bar.modules] and legacy [modules]".into());
+    }
+    if bar.clock.is_some() && settings.clock.is_some() {
+        return Err("choose one of [bar.clock] and legacy [clock]".into());
+    }
+    let (theme, theme_file) = match settings.theme {
+        presets::Selection::Default => (Theme::default(), None),
+        presets::Selection::Inline(theme) => (theme, None),
+        presets::Selection::Import(file) => (Theme::default(), Some(file)),
+    };
+    let config = Config {
+        compositor: settings.compositor,
+        bar: Bar {
+            position: bar.position,
+            height: bar.height,
+            reserve_space: bar.reserve_space,
+            padding: bar.padding,
+            spacing: bar.spacing,
+            output: bar.output,
+            modules: bar.modules.or(settings.modules).unwrap_or_default(),
+            clock: bar.clock.or(settings.clock).unwrap_or_default(),
+        },
+        osd: settings.osd,
+        notifications: settings.notifications,
+        idle: settings.idle,
+        night_light: settings.night_light,
+        theme,
+        theme_file,
+        fonts: settings.fonts,
+        clipboard: settings.clipboard,
+        launcher: settings.launcher,
+    };
+    presets::validate(&config.theme)?;
+    for (key, name) in [
+        ("fonts.standard", &config.fonts.standard),
+        ("fonts.monospace", &config.fonts.monospace),
+        ("fonts.nerd", &config.fonts.nerd),
+    ] {
+        if name.is_empty()
+            || name.len() > 128
+            || name.trim() != name
+            || name.chars().any(char::is_control)
+        {
+            return Err(
+                format!("{key} must be a nonempty font family of at most 128 bytes").into(),
+            );
+        }
+    }
     if config.launcher.file_roots.len() > 8
         || config
             .launcher
@@ -486,12 +647,6 @@ pub fn parse(source: &str) -> Result<Config> {
             (1..=100).contains(&config.clipboard.history_limit),
             "1–100",
         ),
-        ("theme.radius", config.theme.radius <= 32, "0–32"),
-        (
-            "theme.opacity",
-            (0.0..=1.0).contains(&config.theme.opacity),
-            "0.0–1.0",
-        ),
     ] {
         if !valid {
             return Err(format!("{field} must be in {expected}").into());
@@ -562,7 +717,12 @@ mod tests {
 
     #[test]
     fn example_and_empty_config_resolve_to_built_in_defaults() {
-        assert_eq!(parse(EXAMPLE).unwrap(), Config::default());
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("config.toml");
+        initialize(&path).unwrap();
+        let mut example = load(&path, false).unwrap();
+        assert!(example.theme_file.take().is_some());
+        assert_eq!(example, Config::default());
         assert_eq!(parse("").unwrap(), Config::default());
     }
 

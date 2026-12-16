@@ -1,10 +1,10 @@
 # Configuration
 
-Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOME` is set to an absolute path, Cubicle uses `$XDG_CONFIG_HOME/cubicle/config.toml`. The command installs the exact contents of [config.example.toml](../config.example.toml), including comments. It refuses to replace an existing file.
+Run `cubicle init` to install [config.example.toml](../config.example.toml) as `~/.config/cubicle/config.toml` and add the bundled themes in `~/.config/cubicle/themes/`. An absolute `XDG_CONFIG_HOME` puts both under `$XDG_CONFIG_HOME/cubicle/`. Run `cubicle init` again to add missing preset files while keeping your existing config and themes.
 
-Edit the TOML file in your text editor and validate it with `cubicle check-config`. Use `cubicle --config ./local.toml run` to select another file. `init` and `check-config` also accept `--config PATH`. Omitted settings use built-in defaults. Unknown settings and invalid values produce an error.
+Edit the TOML file in your text editor and validate it with `cubicle check-config`. Use `cubicle --config ./local.toml run` to select another file. `init` and `check-config` also accept `--config PATH`. Use regular files of at most 256 KiB for the main config and palettes. Omitted settings use built-in defaults. Unknown settings and invalid values produce an error.
 
-The running shell reloads the theme, clock, bar padding, and bar spacing after valid edits, including when an editor replaces the file on save. It keeps the last valid values while the file is missing or invalid. Restart Cubicle to apply other changes to the main config.
+The running shell reloads the selected theme, clock formatting, bar padding, and bar spacing after valid edits, including when an editor replaces a file on save. It keeps the last valid values while the main config or selected theme is missing or invalid. Restart Cubicle to apply other changes to the main config.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -15,12 +15,12 @@ The running shell reloads the theme, clock, bar padding, and bar spacing after v
 | `bar.padding` | `8` | Horizontal inset in logical pixels, from 0 to 48. |
 | `bar.spacing` | `6` | Space between controls in logical pixels, from 0 to 24. |
 | `bar.output` | Compositor selects output | Connector name, such as `"DP-1"`. Omit this key to use the session's default output. |
-| `modules.workspaces` | `true` | Show workspace buttons. |
-| `modules.clock` | `true` | Show the clock and allow opening the calendar. |
-| `modules.tray` | `true` | Connect to the session D-Bus and show tray items. |
-| `modules.control_center` | `true` | Group shell controls in the Controls popover. Set to `false` to show Wallpaper and any enabled Clipboard, Notifications, Keep Awake, and Night Light controls directly in the bar. |
-| `clock.show_seconds` | `false` | Include seconds in the time. |
-| `clock.use_24_hour` | `true` | Use a 24-hour clock. Set `false` for a 12-hour clock with AM or PM. |
+| `bar.modules.workspaces` | `true` | Show workspace buttons. |
+| `bar.modules.clock` | `true` | Show the clock and allow opening the calendar. |
+| `bar.modules.tray` | `true` | Connect to the session D-Bus and show tray items. |
+| `bar.modules.control_center` | `true` | Group shell controls in the Controls popover. Set to `false` to show Wallpaper and any enabled Clipboard, Notifications, Keep Awake, and Night Light controls directly in the bar. |
+| `bar.clock.show_seconds` | `false` | Include seconds in the time. |
+| `bar.clock.use_24_hour` | `true` | Use a 24-hour clock. Set `false` for a 12-hour clock with AM or PM. |
 | `osd.enabled` | `true` | Enable the on-screen display and its observers. |
 | `osd.volume` | `true` | Show default output volume and mute changes. |
 | `osd.microphone` | `true` | Show mute changes for the default audio input. |
@@ -52,23 +52,47 @@ The running shell reloads the theme, clock, bar padding, and bar spacing after v
 | `clipboard.history_limit` | `30` | Keep 1–100 recent text entries, subject to the total memory limit. |
 | `launcher.enabled` | `true` | Add the launcher to the bar and enable its session shortcut endpoint. |
 | `launcher.file_roots` | `[]` | Search under home by default. Set up to eight absolute directory paths to scope file name search. |
-| `theme.background` | `"#2E3440"` | Bar background. |
-| `theme.surface` | `"#3B4252"` | Control and popup surface color. |
-| `theme.foreground` | `"#ECEFF4"` | Primary text color. |
-| `theme.muted` | `"#D8DEE9"` | Secondary text color. |
-| `theme.accent_source` | `"configured"` | Use the configured accent or opt in to `"wallpaper"` to derive one from the bar output’s loaded wallpaper. |
-| `theme.accent` | `"#88C0D0"` | Selected and highlighted controls. |
-| `theme.accent_foreground` | `"#2E3440"` | Text color on highlighted controls. |
-| `theme.radius` | `8` | Control corner radius in logical pixels, from 0 to 32. |
-| `theme.opacity` | `0.94` | Opacity of the bar background, from 0 to 1. |
+| `theme.file` | Built-in Nord | Select a single `.toml` filename in `themes/` beside the main config. |
+| `fonts.standard` | `"sans-serif"` | Installed family for labels, prompts, and message text. |
+| `fonts.monospace` | `"monospace"` | Installed family for fixed-width text such as paths, calendar numbers, and numeric readouts. |
+| `fonts.nerd` | `"Symbols Nerd Font Mono"` | Installed [Nerd Fonts](https://www.nerdfonts.com/) family for Cubicle’s own UI icons. |
 
-The default palette is Nord. Colors use six-digit sRGB hex strings. For a wallpaper accent, Cubicle samples the image on the bar's output and checks contrast against the configured surfaces. It uses the configured accent and foreground when the image is unavailable or the sample fails the contrast check. To use Nord with an existing config, remove the color settings you want to inherit from `[theme]`. [Nord colors and palettes](https://www.nordtheme.com/docs/colors-and-palettes/)
+The standard and monospace roles fall back to their generic system families. When the icon font or a glyph is unavailable, Cubicle shows text or a standard symbol. Tray icons supplied by applications keep their own artwork. Restart Cubicle after changing a font.
+
+Previous configs may still use `[modules]`, `[clock]`, and inline theme values. To use the new layout, move the first two tables to `[bar.modules]` and `[bar.clock]`. Move inline palette values into a file under `themes/` and set `theme.file` to its filename. Use one form for each section.
 
 With `backend = "auto"`, Cubicle looks for the standard IPC socket beside the Wayland display socket. For niri, the `NIRI_SOCKET` filename must match the current display. For Umbriel, Cubicle looks for `umbriel-<display>.sock` in the display directory. To use a custom IPC socket or a Wayland display supplied through an inherited file descriptor, select the compositor explicitly and set `NIRI_SOCKET` or `UMBRIEL_SOCKET` to its IPC socket.
 
+## Theme files
+
+Set `file` under `[theme]` in the main config. When `--config PATH` is used, Cubicle looks for `themes/` beside that file.
+
+```toml
+[theme]
+file = "catppuccin-mocha.toml"
+```
+
+Cubicle ships Nord, Tokyo Night, Catppuccin Mocha and Latte, Dracula, and Gruvbox Dark. Copy a preset to a new filename to make your own variant. [Bundled theme files](../themes) · [Nord](https://www.nordtheme.com/docs/colors-and-palettes/) · [Tokyo Night](https://github.com/tokyo-night/tokyo-night-vscode-theme) · [Catppuccin](https://catppuccin.com/palette/) · [Dracula](https://github.com/dracula/dracula-theme#color-palette-oss) · [Gruvbox](https://github.com/morhetz/gruvbox/blob/master/colors/gruvbox.vim)
+
+Each theme file uses the following keys at its top level. Colors are six-digit sRGB hex strings. Omitted values use the Nord defaults.
+
+| Key | Nord default | Meaning |
+| --- | --- | --- |
+| `background` | `"#2E3440"` | Bar background. |
+| `surface` | `"#3B4252"` | Control and popup surface color. |
+| `foreground` | `"#ECEFF4"` | Primary text color. |
+| `muted` | `"#D8DEE9"` | Secondary text color. |
+| `accent_source` | `"configured"` | Use the preset accent or select `"wallpaper"` to sample the wallpaper on the bar output. |
+| `accent` | `"#88C0D0"` | Selected and highlighted controls. |
+| `accent_foreground` | `"#2E3440"` | Text on highlighted controls. |
+| `radius` | `8` | Control corner radius in logical pixels, from 0 to 32. |
+| `opacity` | `0.94` | Bar background opacity, from 0 to 1. |
+
+`cubicle check-config` validates the selected file, including whether it exists. Cubicle uses its built-in Nord palette when selection is omitted. A wallpaper accent falls back to the preset accent and foreground when the image is unavailable or the sample fails the contrast check.
+
 ## Wallpaper file
 
-Cubicle reads optional `wallpaper.toml` beside the main config. This includes the main config selected using `--config PATH`. `cubicle check-config` validates both files when the wallpaper file exists. The shell applies valid wallpaper edits live and keeps the last valid values when an edit is invalid. When `wallpaper.toml` is absent, Cubicle's wallpaper is disabled.
+Cubicle reads optional `wallpaper.toml` beside the main config. This includes the main config selected using `--config PATH`. `cubicle check-config` also validates the wallpaper file when it exists. The shell applies valid wallpaper edits live and keeps the last valid values when an edit is invalid. When `wallpaper.toml` is absent, Cubicle's wallpaper is disabled.
 
 For an existing configuration, move the settings out of `[wallpaper]` in the main file into the top level of `wallpaper.toml`. Move `[wallpaper.outputs]`, if present, into `[outputs]` in that file. [Wallpaper template](../wallpaper.example.toml)
 

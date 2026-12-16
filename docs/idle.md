@@ -1,6 +1,6 @@
 # Idle tracking and Keep awake
 
-Open **Controls** and use **Keep Awake** to stay awake until you turn it off, or choose the timed preset, which defaults to 30 minutes. When `modules.control_center = false`, left-click the bar's **Keep awake** button for indefinite mode and right-click for timed mode. Turn it off to return to automatic idle handling.
+Open **Controls** and use **Keep Awake** to stay awake until you turn it off, or choose the timed preset, which defaults to 30 minutes. When `bar.modules.control_center = false`, left-click the bar's **Keep awake** button for indefinite mode and right-click for timed mode. Turn it off to return to automatic idle handling.
 
 The switch pauses Cubicle's rules and holds a Wayland idle inhibitor when the compositor supports it. Cubicle starts fresh inactivity timers when Keep awake ends. Idle tracking follows one Wayland seat and honors idle inhibitors set by other applications. [Wayland idle notification protocol](https://wayland.app/protocols/ext-idle-notify-v1)
 

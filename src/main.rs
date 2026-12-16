@@ -15,7 +15,7 @@ Usage: cubicle [--config PATH] [COMMAND]
 
 Commands:
   run           Launch the Wayland bar (default)
-  init          Create a complete example config without overwriting an existing file
+  init          Install the example config and bundled themes without overwriting files
   check-config  Validate a config file
   doctor        Check session capabilities and dependencies
   notifications Open the running shell's notification history
@@ -90,7 +90,10 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
     match command.as_deref().unwrap_or("run") {
         "init" => {
             config::initialize(&path)?;
-            println!("Created {}", path.display());
+            println!(
+                "Configuration and bundled themes are available for {}",
+                path.display()
+            );
         }
         "check-config" => {
             config::load(&path, false)?;

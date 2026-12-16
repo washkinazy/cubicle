@@ -4,7 +4,7 @@ Cubicle manages Night Light and wallpaper through the bar. Use `cubicle check-co
 
 ## Night Light
 
-Enable Night Light in `config.toml` and restart Cubicle. Open **Controls** to switch warmth on or off or select **Automatic** to return to the schedule. When `modules.control_center = false`, left-click the **Night Light** bar button to toggle warmth and right-click to return to the schedule. Without a schedule, automatic mode keeps warmth off. A manual setting lasts until a restart or until you switch back to automatic mode.
+Enable Night Light in `config.toml` and restart Cubicle. Open **Controls** to switch warmth on or off or select **Automatic** to return to the schedule. When `bar.modules.control_center = false`, left-click the **Night Light** bar button to toggle warmth and right-click to return to the schedule. Without a schedule, automatic mode keeps warmth off. A manual setting lasts until a restart or until you switch back to automatic mode.
 
 ```toml
 [night_light]
