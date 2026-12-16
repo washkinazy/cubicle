@@ -15,6 +15,11 @@ pub fn subscribe() -> Value {
     json!({ "cmd": "subscribe", "events": ["workspaces"] })
 }
 
+pub(super) fn set_outputs_powered(powered: bool) -> Value {
+    let action = if powered { "dpms-on" } else { "dpms-off" };
+    json!({ "cmd": "action", "action": action })
+}
+
 pub fn activate(index: u32, output: Option<String>) -> Value {
     let mut request = json!({ "cmd": "action", "action": "workspace-switch", "workspace": index });
     if let Some(output) = output {

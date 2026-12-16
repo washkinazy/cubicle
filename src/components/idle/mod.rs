@@ -1,6 +1,8 @@
 mod actions;
 mod logind;
 mod media;
+mod timers;
+mod toplevel;
 mod wayland;
 
 use std::{
@@ -13,7 +15,10 @@ use futures::{SinkExt, Stream, StreamExt, channel::mpsc, stream};
 use tokio::{sync::watch, time::Instant};
 use wayland_client::Connection;
 
-use crate::config::{self, Idle, IdleAction};
+use crate::{
+    compositor::Discovery,
+    config::{self, Idle, IdleAction},
+};
 
 pub(crate) fn run_power_action(config: &config::Config, action: IdleAction) -> config::Result<()> {
     let locker = logind::Locker::configured(&config.idle, config.lock_screen.enabled)
@@ -66,6 +71,7 @@ pub(crate) enum Phase {
 pub(crate) struct Status {
     pub phase: Phase,
     pub external: bool,
+    pub activity_paused: bool,
 }
 
 #[derive(Clone)]
@@ -75,6 +81,7 @@ struct Setup {
     connection: Connection,
     config: Idle,
     locker: Option<logind::Locker>,
+    discovery: Discovery,
     requests: watch::Sender<Awake>,
 }
 
@@ -85,11 +92,17 @@ impl Hash for Service {
 }
 
 impl Service {
-    pub fn new(connection: Connection, config: Idle, built_in_locker: bool) -> Self {
+    pub fn new(
+        connection: Connection,
+        config: Idle,
+        built_in_locker: bool,
+        discovery: Discovery,
+    ) -> Self {
         Self(Arc::new(Setup {
             connection,
             locker: logind::Locker::configured(&config, built_in_locker),
             config,
+            discovery,
             requests: watch::channel(Awake::Off).0,
         }))
     }
@@ -102,6 +115,7 @@ impl Service {
                 service.0.connection.clone(),
                 service.0.config.clone(),
                 service.0.locker.clone(),
+                service.0.discovery.clone(),
                 service.0.requests.subscribe(),
                 sender.clone(),
             )
@@ -111,7 +125,7 @@ impl Service {
                 let _ = sender
                     .send(Status {
                         phase: Phase::Unavailable,
-                        external: false,
+                        ..Status::default()
                     })
                     .await;
             }
@@ -144,7 +158,12 @@ mod tests {
     fn keep_awake_toggles_indefinite_and_timed_modes() {
         let (client, _server) = UnixStream::pair().unwrap();
         let connection = Connection::from_socket(client).unwrap();
-        let service = Service::new(connection, Idle::default(), false);
+        let service = Service::new(
+            connection,
+            Idle::default(),
+            false,
+            Discovery::from_env(config::Backend::None),
+        );
         let awake = || *service.0.requests.borrow();
 
         assert_eq!(awake(), Awake::Off);

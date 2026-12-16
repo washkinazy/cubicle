@@ -35,12 +35,17 @@ The running shell reloads the selected theme, clock formatting, bar padding, and
 | `idle.enabled` | `true` | Enable idle tracking, the Keep Awake control, and configured idle rules. |
 | `idle.status_seconds` | `300` | Show Idle after this many inactive seconds, from 1 to 86400. |
 | `idle.keep_awake_minutes` | `30` | Duration of the timed Keep awake preset, from 1 to 1440 minutes. |
+| `idle.timers.blank_seconds` | Unset | Turn displays off after 1–86400 seconds of inactivity on Umbriel or niri. |
+| `idle.timers.lock_after_blank_seconds` | Unset | Lock 0–86400 seconds after display blanking succeeds. `0` locks immediately. Requires `blank_seconds` and a configured locker. |
+| `idle.timers.suspend_seconds` | Unset | Suspend after 1–86400 seconds of inactivity and lock confirmation. When blank and lock are set, this is at least their combined duration. |
+| `idle.timers.inhibit_when` | `["fullscreen", "playback", "media", "game"]` | Activity that pauses the whole schedule. Add `"recording"` to protect active audio capture. Use `[]` to clear the automatic safeguards. |
+| `idle.activity.game_app_ids` | `[]` | Up to 64 exact Wayland app IDs. Any open matching window triggers the `"game"` safeguard. |
 | `idle.logind.lock_unit` | Unset | Optional external systemd user locker with `Type=notify`. Overrides the Cubicle lock screen. |
 | `idle.rules` | `[]` | Up to 32 opt-in inactivity rules. See [idle rule examples](idle.md). |
 | `idle.rules[].seconds` | Required | Inactivity threshold in seconds, from 1 to 86400 per rule. |
 | `idle.rules[].command` | Optional | Executable followed by its arguments. Supply either `command` or `action`. |
 | `idle.rules[].action` | Optional | Built-in `"lock"` or `"suspend"`. Requires `lock_screen.enabled` or `idle.logind.lock_unit`. |
-| `idle.rules[].inhibit_when` | `[]` | Activity that pauses this rule. Choose any of `"playback"`, `"recording"`, and `"media"`. |
+| `idle.rules[].inhibit_when` | `[]` | Activity that pauses this rule. Choose from `"fullscreen"`, `"playback"`, `"recording"`, `"media"`, and `"game"`. |
 | `idle.rules[].resume` | `[]` | Optional executable and arguments to run when activity resumes after that rule fired. |
 | `lock_screen.enabled` | `false` | Opt in to the [Cubicle lock screen](lock-screen.md) with a compatible system PAM password policy. |
 | `night_light.enabled` | `false` | Enable the Night Light control and service where gamma control is available. |

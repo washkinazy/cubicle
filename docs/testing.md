@@ -35,6 +35,8 @@ Run in a disposable nested session. Give Cubicle a short idle rule whose `comman
 
 Turn on Keep awake before the next timeout. Verify that the rule stays paused. Turn Keep awake off and check that a fresh timeout elapses before the next idle marker. Right-click the control to try the timed preset.
 
+Enable the named schedule with short test delays and an isolated test locker. In both Umbriel and niri, verify blanking, then locking after the specified delay. Activity during the delay should restore display power and restart the schedule. Check fullscreen protection and confirm that toggling manual Keep Awake works independently. Use fixture media and fake suspend commands for power action tests.
+
 ## Isolated tray and media tests
 
 GitHub Actions runs the StatusNotifier and MPRIS integration checks on private session buses. These cover registration, event-driven item updates and removal, menu layout and activation, watcher replacement, and media status and owner changes.

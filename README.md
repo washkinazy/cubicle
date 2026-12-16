@@ -6,7 +6,7 @@ Open the speaker or **Controls** button in the bar for volume, microphone mute, 
 
 The on-screen display (OSD) shows volume, output mute, microphone mute, display brightness, and lock-key changes. It follows the state changes made by your existing media keys and desktop tools. Audio feedback requires `pactl` and a PulseAudio-compatible server, including PipeWire with `pipewire-pulse`. See [OSD setup and hardware support](docs/osd.md).
 
-Cubicle's idle manager provides **Keep Awake** in Control Center. Optional idle rules can run commands after inactivity and again when activity resumes. See [idle tracking and Keep Awake](docs/idle.md).
+Cubicle's idle manager provides **Keep Awake** in Control Center and optional timers for display blanking, lock, and suspend. Fullscreen windows, media, and configured game IDs can pause the timers automatically. See [idle management and Keep Awake](docs/idle.md).
 
 The built-in lock screen shows your wallpaper, the bar clock format, and a password field. Enable it with a system PAM password policy and bind `cubicle lock` in Umbriel or niri. [Lock screen setup](docs/lock-screen.md)
 

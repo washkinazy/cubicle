@@ -80,6 +80,40 @@ impl Discovery {
         self.connection().map(|connection| connection.backend)
     }
 
+    pub(crate) fn output_power_available(&self) -> bool {
+        self.power_connection().is_some()
+    }
+
+    fn power_connection(&self) -> Option<Connection> {
+        select_display_socket(
+            self.backend,
+            self.display.as_deref(),
+            self.niri.as_deref(),
+            |path| fs::symlink_metadata(path).is_ok_and(|entry| entry.file_type().is_socket()),
+        )
+    }
+
+    pub(crate) async fn set_outputs_powered(&self, powered: bool) -> io::Result<()> {
+        let connection = self.power_connection().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::Unsupported,
+                "no compositor IPC for the current Wayland display",
+            )
+        })?;
+
+        let request = match connection.backend {
+            Backend::Niri => niri::set_outputs_powered(powered),
+            Backend::Umbriel => umbriel::set_outputs_powered(powered),
+            _ => return Err(io::Error::other("compositor output power is unavailable")),
+        };
+        timeout(IPC_TIMEOUT, async {
+            let mut reader = open(&connection.path, request).await?;
+            let response = read_frame(&mut reader).await?;
+            validate_power_response(connection.backend, &response)
+        })
+        .await?
+    }
+
     fn connection(&self) -> Option<Connection> {
         select_socket(
             self.backend,
@@ -230,31 +264,83 @@ fn select_socket(
     umbriel: Option<&Path>,
     is_socket: impl Fn(&Path) -> bool,
 ) -> Option<Connection> {
-    let umbriel_sibling = display.and_then(|display| {
-        let name = display.file_name()?.to_str()?;
-        Some(display.with_file_name(format!("umbriel-{name}.sock")))
-    });
-    let connect = |backend, path: &Path| {
-        is_socket(path).then(|| Connection {
-            backend,
-            path: path.to_owned(),
-        })
-    };
+    let umbriel_sibling = display.and_then(umbriel_socket_for_display);
 
     match backend {
-        Backend::Auto => {
-            let display = display.filter(|display| is_socket(display))?;
-            if let Some(path) = niri.filter(|path| matches_niri_socket(display, path))
-                && let Some(connection) = connect(Backend::Niri, path)
-            {
-                return Some(connection);
-            }
-            connect(Backend::Umbriel, umbriel_sibling.as_deref()?)
+        Backend::Auto => select_display_socket(backend, display, niri, is_socket),
+        Backend::Niri => connect_socket(backend, niri?, &is_socket),
+        Backend::Umbriel => {
+            connect_socket(backend, umbriel.or(umbriel_sibling.as_deref())?, &is_socket)
         }
-        Backend::Niri => connect(backend, niri?),
-        Backend::Umbriel => connect(backend, umbriel.or(umbriel_sibling.as_deref())?),
         Backend::None => None,
     }
+}
+
+// A power action must target the current Wayland display even if the user
+// selected a workspace adapter or inherited an IPC socket from a parent session.
+fn select_display_socket(
+    backend: Backend,
+    display: Option<&Path>,
+    niri: Option<&Path>,
+    is_socket: impl Fn(&Path) -> bool,
+) -> Option<Connection> {
+    let display = display.filter(|display| is_socket(display))?;
+    if matches!(backend, Backend::Auto | Backend::Niri)
+        && let Some(path) = niri.filter(|path| matches_niri_socket(display, path))
+        && let Some(connection) = connect_socket(Backend::Niri, path, &is_socket)
+    {
+        return Some(connection);
+    }
+    if matches!(backend, Backend::Auto | Backend::Umbriel) {
+        let path = umbriel_socket_for_display(display)?;
+        return connect_socket(Backend::Umbriel, &path, &is_socket);
+    }
+    None
+}
+
+fn umbriel_socket_for_display(display: &Path) -> Option<PathBuf> {
+    let name = display.file_name()?.to_str()?;
+    Some(display.with_file_name(format!("umbriel-{name}.sock")))
+}
+
+fn connect_socket(
+    backend: Backend,
+    path: &Path,
+    is_socket: &impl Fn(&Path) -> bool,
+) -> Option<Connection> {
+    is_socket(path).then(|| Connection {
+        backend,
+        path: path.to_owned(),
+    })
+}
+
+fn validate_power_response(backend: Backend, response: &Value) -> io::Result<()> {
+    let accepted = match backend {
+        Backend::Niri => response.get("Ok").and_then(Value::as_str) == Some("Handled"),
+        // Native actions reply with {"ok": null}; some IPC handlers reply with true.
+        Backend::Umbriel => matches!(response.get("ok"), Some(Value::Null | Value::Bool(true))),
+        _ => false,
+    };
+    if accepted {
+        return Ok(());
+    }
+    let rejected = match backend {
+        Backend::Niri => response.get("Err").is_some(),
+        Backend::Umbriel => {
+            response.get("ok").and_then(Value::as_bool) == Some(false)
+                || response.get("err").is_some()
+        }
+        _ => false,
+    };
+    let kind = if rejected {
+        io::ErrorKind::PermissionDenied
+    } else {
+        io::ErrorKind::InvalidData
+    };
+    Err(io::Error::new(
+        kind,
+        "compositor did not acknowledge output power change",
+    ))
 }
 
 fn matches_niri_socket(display: &Path, socket: &Path) -> bool {
@@ -307,6 +393,60 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn output_power_uses_native_requests_and_requires_acknowledgment() {
+        use serde_json::json;
+
+        assert_eq!(
+            niri::set_outputs_powered(true),
+            json!({"Action": {"PowerOnMonitors": {}}}),
+        );
+        assert_eq!(
+            niri::set_outputs_powered(false),
+            json!({"Action": {"PowerOffMonitors": {}}}),
+        );
+        assert_eq!(
+            umbriel::set_outputs_powered(true),
+            json!({"cmd": "action", "action": "dpms-on"}),
+        );
+        assert_eq!(
+            umbriel::set_outputs_powered(false),
+            json!({"cmd": "action", "action": "dpms-off"}),
+        );
+        assert!(validate_power_response(Backend::Niri, &json!({"Ok": "Handled"})).is_ok());
+        assert!(validate_power_response(Backend::Niri, &json!({"Err": "denied"})).is_err());
+        assert!(validate_power_response(Backend::Niri, &json!({"Ok": null})).is_err());
+        assert!(validate_power_response(Backend::Umbriel, &json!({"ok": null})).is_ok());
+        assert!(validate_power_response(Backend::Umbriel, &json!({"ok": true})).is_ok());
+        assert!(validate_power_response(Backend::Umbriel, &json!({"ok": false})).is_err());
+    }
+
+    #[test]
+    fn explicit_power_adapters_also_require_the_current_display_socket() {
+        let display = Path::new("/nested/wayland-1");
+        let niri = Path::new("/nested/niri.wayland-1.173.sock");
+        let foreign_niri = Path::new("/outer/niri.wayland-1.173.sock");
+        let umbriel = Path::new("/nested/umbriel-wayland-1.sock");
+        let is_socket = |path: &Path| [display, niri, foreign_niri, umbriel].contains(&path);
+        assert!(
+            select_display_socket(Backend::Niri, Some(display), Some(foreign_niri), is_socket)
+                .is_none()
+        );
+        assert!(select_display_socket(Backend::Niri, None, Some(niri), is_socket).is_none());
+        assert_eq!(
+            select_display_socket(Backend::Niri, Some(display), Some(niri), is_socket)
+                .unwrap()
+                .path,
+            niri,
+        );
+        assert_eq!(
+            select_display_socket(Backend::Umbriel, Some(display), Some(niri), is_socket)
+                .unwrap()
+                .path,
+            umbriel,
+        );
+    }
 
     #[test]
     fn auto_uses_the_display_directory_over_inherited_session_sockets() {

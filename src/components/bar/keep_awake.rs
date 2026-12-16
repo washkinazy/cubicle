@@ -13,6 +13,9 @@ use super::Message;
 
 pub(super) fn view(status: Status, theme: &Theme) -> Element<'_, Message> {
     let (icon, label) = match status.phase {
+        Phase::Idle | Phase::Active if status.activity_paused => {
+            (fonts::Icon::IdlePaused, "Automatic idle pause")
+        }
         Phase::Idle => (fonts::Icon::Idle, "Idle"),
         Phase::Awake { timed: true } => (fonts::Icon::KeepAwakeTimed, "Awake · timed"),
         Phase::Awake { timed: false } => (fonts::Icon::KeepAwake, "Awake"),

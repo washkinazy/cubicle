@@ -46,7 +46,18 @@ do_not_disturb = false
 enabled = true
 status_seconds = 300
 keep_awake_minutes = 30
-# No idle commands are enabled by default. Arguments are passed literally.
+# Enable any of these stages. Unset stages are skipped.
+# [idle.timers]
+# blank_seconds = 900             # Seconds of inactivity before turning off displays
+# lock_after_blank_seconds = 60   # Delay from blanking. 0 locks as soon as displays turn off.
+# suspend_seconds = 1800          # Total inactivity. Cubicle confirms the lock first.
+# inhibit_when = ["fullscreen", "playback", "media", "game"] # Use [] to clear these defaults.
+
+# Optional exact app IDs for the "game" safeguard, including windowed games.
+# [idle.activity]
+# game_app_ids = []
+
+# For independent timers and custom commands, use these optional rules.
 # [[idle.rules]]
 # seconds = 900
 # command = ["niri", "msg", "action", "power-off-monitors"]

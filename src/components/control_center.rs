@@ -92,6 +92,12 @@ impl ControlCenter {
                 fonts::Icon::KeepAwake,
                 "Awake",
             ),
+            (
+                self.idle.activity_paused
+                    && matches!(self.idle.phase, idle::Phase::Active | idle::Phase::Idle),
+                fonts::Icon::IdlePaused,
+                "Automatic idle pause",
+            ),
         ] {
             if active {
                 content = content.push(fonts::glyph(icon, fallback, 14));
@@ -295,6 +301,9 @@ impl ControlCenter {
                 idle::Phase::Unavailable => "Idle controls unavailable",
                 idle::Phase::Awake { timed: true } => "Timed",
                 idle::Phase::Awake { timed: false } => "On",
+                idle::Phase::Idle | idle::Phase::Active if self.idle.activity_paused => {
+                    "Automatic idle pause"
+                }
                 idle::Phase::Idle | idle::Phase::Active => "Off",
             };
             session = session.push(

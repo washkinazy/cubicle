@@ -29,9 +29,12 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_shell_v1 as layer_shell, zwlr_layer_surface_v1 as layer,
 };
 
-use crate::config::{Idle, IdleAction};
+use crate::{
+    compositor::Discovery,
+    config::{Idle, IdleAction, IdleInhibitor},
+};
 
-use super::{Awake, Phase, Status, actions, logind, media};
+use super::{Awake, Phase, Status, actions, logind, media, timers, toplevel};
 
 const INHIBITOR_NAMESPACE: &str = "cubicle-idle-inhibit";
 
@@ -95,8 +98,25 @@ impl InhibitSurface {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Activity {
+    media: media::Activity,
+    toplevel: toplevel::ToplevelActivity,
+}
+
+impl Activity {
+    fn blocks(self, sources: &[IdleInhibitor]) -> bool {
+        self.media.blocks(sources)
+            || sources.iter().any(|source| match source {
+                IdleInhibitor::Fullscreen => !self.toplevel.ready || self.toplevel.fullscreen,
+                IdleInhibitor::Game => !self.toplevel.ready || self.toplevel.game,
+                _ => false,
+            })
+    }
+}
+
 #[derive(Default)]
-struct State {
+pub(super) struct State {
     compositor: Option<Global<wl_compositor::WlCompositor>>,
     shm: Option<Global<wl_shm::WlShm>>,
     shell: Option<Global<layer_shell::ZwlrLayerShellV1>>,
@@ -106,6 +126,7 @@ struct State {
     seat: Option<Global<wl_seat::WlSeat>>,
     timers: Vec<Option<notification::ExtIdleNotificationV1>>,
     actions: Vec<watch::Sender<actions::Desired>>,
+    schedule: Option<timers::Schedule>,
     idle: bool,
     dirty: bool,
     surface: Option<InhibitSurface>,
@@ -125,7 +146,7 @@ impl State {
         self.notifier.is_some() && self.seat.is_some()
     }
 
-    fn status(&self, awake: Awake) -> Status {
+    fn status(&self, awake: Awake, activity_paused: bool) -> Status {
         let phase = if !self.can_track() && !self.can_inhibit() {
             Phase::Unavailable
         } else if awake != Awake::Off {
@@ -139,6 +160,7 @@ impl State {
         };
         Status {
             phase,
+            activity_paused,
             external: self
                 .surface
                 .as_ref()
@@ -158,7 +180,8 @@ impl State {
         &mut self,
         awake: Awake,
         config: &Idle,
-        activity: media::Activity,
+        activity: Activity,
+        blanked: Option<u64>,
         connection: &Connection,
         q: &QueueHandle<Self>,
     ) {
@@ -171,7 +194,7 @@ impl State {
             }
             self.inhibit_failed = false;
             if self.awaiting_inhibit_release.is_none() {
-                self.sync_timers(config, activity, q);
+                self.sync_timers(config, activity, blanked, q);
             }
         } else {
             self.disarm();
@@ -191,7 +214,13 @@ impl State {
         }
     }
 
-    fn sync_timers(&mut self, config: &Idle, activity: media::Activity, q: &QueueHandle<Self>) {
+    fn sync_timers(
+        &mut self,
+        config: &Idle,
+        activity: Activity,
+        blanked: Option<u64>,
+        q: &QueueHandle<Self>,
+    ) {
         let (Some((_, notifier)), Some((_, seat))) = (&self.notifier, &self.seat) else {
             return;
         };
@@ -201,7 +230,7 @@ impl State {
         }
         for (index, rule) in config.rules.iter().enumerate() {
             let slot = index + 1;
-            if activity.blocks(rule) {
+            if activity.blocks(&rule.inhibit_when) {
                 if let Some(timer) = self.timers[slot].take() {
                     timer.destroy();
                 }
@@ -209,6 +238,13 @@ impl State {
             } else if self.timers[slot].is_none() {
                 self.timers[slot] =
                     Some(notifier.get_idle_notification(rule.seconds * 1000, seat, q, slot));
+            }
+        }
+        if let (Some(schedule), Some(config)) = (&mut self.schedule, &config.timers) {
+            if activity.blocks(&config.inhibit_when) {
+                schedule.reset(false);
+            } else {
+                schedule.sync(notifier, seat, q, blanked);
             }
         }
     }
@@ -224,6 +260,9 @@ impl State {
 
     fn disarm(&mut self) {
         self.discard_timers();
+        if let Some(schedule) = &mut self.schedule {
+            schedule.disarm();
+        }
         for action in &self.actions {
             actions::set_idle(action, false);
         }
@@ -359,6 +398,28 @@ impl Dispatch<notification::ExtIdleNotificationV1, usize> for State {
     }
 }
 
+impl Dispatch<notification::ExtIdleNotificationV1, timers::Stage> for State {
+    fn event(
+        state: &mut Self,
+        notification: &notification::ExtIdleNotificationV1,
+        event: notification::Event,
+        stage: &timers::Stage,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let idle = match event {
+            notification::Event::Idled => true,
+            notification::Event::Resumed => false,
+            _ => return,
+        };
+        if let Some(schedule) = &mut state.schedule
+            && schedule.event(*stage, notification, idle)
+        {
+            state.dirty = true;
+        }
+    }
+}
+
 impl Dispatch<layer::ZwlrLayerSurfaceV1, ()> for State {
     fn event(
         state: &mut Self,
@@ -429,6 +490,7 @@ pub(super) async fn run(
     connection: Connection,
     config: Idle,
     locker: Option<logind::Locker>,
+    discovery: Discovery,
     mut requests: watch::Receiver<Awake>,
     mut statuses: Sender<Status>,
 ) -> Result {
@@ -446,16 +508,41 @@ pub(super) async fn run(
     let mut keep_awake_tasks = JoinSet::new();
     let mut observers = JoinSet::new();
     let (activity_updates, mut activity) = watch::channel(media::Activity::default());
-    if config
-        .rules
+    let (toplevel_updates, mut toplevel_activity) =
+        watch::channel(toplevel::ToplevelActivity::default());
+    let inhibitors: Vec<_> = config.inhibitors().collect();
+    if inhibitors.iter().any(|source| {
+        matches!(
+            source,
+            IdleInhibitor::Playback | IdleInhibitor::Recording | IdleInhibitor::Media
+        )
+    }) {
+        observers.spawn(media::observe(inhibitors.clone(), activity_updates.clone()));
+    }
+    if inhibitors
         .iter()
-        .any(|rule| !rule.inhibit_when.is_empty())
+        .any(|source| matches!(source, IdleInhibitor::Fullscreen | IdleInhibitor::Game))
     {
-        observers.spawn(media::observe(
-            config.rules.clone(),
-            activity_updates.clone(),
+        observers.spawn(toplevel::watch(
+            connection.clone(),
+            config.activity.game_app_ids.clone(),
+            toplevel_updates.clone(),
         ));
     }
+    let (blanked_updates, mut blanked) = watch::channel(None);
+    let schedule_worker = config.timers.clone().map(|timers_config| {
+        let (sender, signal) = watch::channel(timers::Desired::default());
+        state.schedule = Some(timers::Schedule::new(timers_config.clone(), sender));
+        // Unlike custom observers, this worker must finish an in-flight display
+        // action and restore any blanked outputs when the subscription drops.
+        tokio::spawn(timers::run(
+            timers_config,
+            discovery,
+            locker.clone(),
+            signal,
+            blanked_updates.clone(),
+        ))
+    });
     let (sleep_updates, mut sleep_state) = watch::channel(logind::SleepState::default());
     if let Some(locker) = locker {
         observers.spawn(logind::watch_sleep(locker, sleep_updates.clone()));
@@ -483,26 +570,51 @@ pub(super) async fn run(
             if sleep.asleep {
                 // Keep the display resume hooks pending until the machine wakes.
                 state.discard_timers();
+                if let Some(schedule) = &mut state.schedule {
+                    schedule.reset(true);
+                }
                 for (rule, action) in config.rules.iter().zip(&state.actions) {
                     if rule.action == Some(IdleAction::Suspend) {
                         actions::set_idle(action, false);
                     }
                 }
             } else {
+                if let Some(schedule) = &mut state.schedule {
+                    schedule.reset(false);
+                }
                 state.disarm();
             }
         }
 
-        let activity_snapshot = *activity.borrow_and_update();
+        let activity_snapshot = Activity {
+            media: *activity.borrow_and_update(),
+            toplevel: *toplevel_activity.borrow_and_update(),
+        };
+        let blanked_this_cycle = *blanked.borrow_and_update();
         if !sleep.asleep {
-            state.reconcile(awake, &config, activity_snapshot, &connection, &q);
+            state.reconcile(
+                awake,
+                &config,
+                activity_snapshot,
+                blanked_this_cycle,
+                &connection,
+                &q,
+            );
         }
         if let Err(error) = connection.flush()
             && !matches!(&error, WaylandError::Io(error) if error.kind() == io::ErrorKind::WouldBlock)
         {
             break Err(error.into());
         }
-        let status = state.status(awake);
+        let activity_paused = config
+            .rules
+            .iter()
+            .any(|rule| activity_snapshot.blocks(&rule.inhibit_when))
+            || config.timers.as_ref().is_some_and(|timers| {
+                (timers.blank_seconds.is_some() || timers.suspend_seconds.is_some())
+                    && activity_snapshot.blocks(&timers.inhibit_when)
+            });
+        let status = state.status(awake, activity_paused);
         if status != previous_status {
             previous_status = status;
             if statuses.send(status).await.is_err() {
@@ -522,6 +634,8 @@ pub(super) async fn run(
             }
             _ = sleep_state.changed() => {}
             _ = activity.changed() => {}
+            _ = toplevel_activity.changed() => {}
+            _ = blanked.changed() => {}
             result = poll_fn(|cx| {
                 if let Poll::Ready(Err(error)) = queue.poll_dispatch_pending(cx, &mut state) {
                     return Poll::Ready(Err(error));
@@ -544,5 +658,8 @@ pub(super) async fn run(
 
     drop(state);
     let _ = connection.flush();
+    if let Some(worker) = schedule_worker {
+        let _ = worker.await;
+    }
     outcome
 }
