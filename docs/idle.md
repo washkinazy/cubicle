@@ -1,4 +1,4 @@
-# Idle tracking and Keep awake
+# Idle management and Keep Awake
 
 Open **Controls** and use **Keep Awake** to stay awake until you turn it off, or choose the timed preset, which defaults to 30 minutes. When `bar.modules.control_center = false`, left-click the bar's **Keep awake** button for indefinite mode and right-click for timed mode. Turn it off to return to automatic idle handling.
 
@@ -8,9 +8,42 @@ If the compositor closes the inhibitor surface during an output change, Cubicle 
 
 On systems with logind, Cubicle also requests an idle inhibitor while Keep awake is on. It pauses logind's automatic idle action if permitted. Explicit commands such as locking the screen or suspending the machine retain their usual behavior. [systemd inhibitor locks](https://github.com/systemd/systemd/blob/main/docs/INHIBITOR_LOCKS.md)
 
-## Idle rules
+## Display, lock, and suspend timers
 
-The default config reports idle status. Add one or more `[[idle.rules]]` entries to take action after inactivity. A rule can run a command with literal arguments or use a built-in lock or suspend action. For a command rule, an optional resume command runs after the idle command finishes. Activity or Keep awake can trigger it while Cubicle is running.
+The default configuration tracks idle status. To enable a display and power schedule, add the following to `config.toml` and restart Cubicle. Enable the [Cubicle lock screen](lock-screen.md) or configure an external locker for the lock and suspend stages.
+
+```toml
+[idle.timers]
+blank_seconds = 900
+lock_after_blank_seconds = 60
+suspend_seconds = 1800
+inhibit_when = ["fullscreen", "playback", "media", "game"]
+
+[idle.activity]
+game_app_ids = [] # Add the exact Wayland app IDs of games to keep awake.
+```
+
+This example blanks after 15 minutes of inactivity, locks one minute after the compositor accepts blanking, and suspends after 30 minutes of inactivity. Set `lock_after_blank_seconds = 0` to lock as soon as blanking succeeds. Omit a timer to skip its stage. The lock delay requires blanking. Suspend always waits for lock confirmation, including when the separate lock stage is omitted. When blanking and locking run late, suspend waits for the configured lock stage. Screen power comes back when you return to the session.
+
+Cubicle uses the native display-power controls on both Umbriel and niri. This follows the timeout and resume model used by swayidle and Hypridle. [swayidle manual](https://github.com/swaywm/swayidle/blob/master/swayidle.1.scd) · [Hypridle configuration examples](https://wiki.hypr.land/hypr-ecosystem/user/hypridle/)
+
+## Automatic Keep Awake
+
+Cubicle pauses the configured timer sequence when any selected source is active. The Controls menu marks this as **Automatic idle pause**. The manual Keep Awake switch and its timed preset still work independently. When the last selected source clears, the affected timers start again from the beginning.
+
+| Source | When it pauses the timers |
+| --- | --- |
+| `fullscreen` | A focused window reports fullscreen through Wayland. |
+| `playback` | PipeWire reports an active, unmuted playback stream. |
+| `media` | An MPRIS player reports that media is playing. |
+| `game` | An open window matches an exact app ID in `idle.activity.game_app_ids`. This also covers windowed games. |
+| `recording` | PipeWire reports an active audio recording stream. Add this for calls and recording apps. |
+
+The default schedule sources are `fullscreen`, `playback`, `media`, and `game`. Use `inhibit_when = []` to clear them. Cubicle still honors app-requested Wayland idle inhibitors. Fullscreen and game detection use the compositor's foreign-toplevel support. Where that protocol is unavailable, the remaining selected safeguards still work. [Wayland foreign toplevel state](https://wayland.app/protocols/wlr-foreign-toplevel-management-unstable-v1) · [Vigil activity safeguards](https://github.com/washkinazy/vigil)
+
+## Independent rules and custom actions
+
+Use `[[idle.rules]]` for independent inactivity deadlines, another action order, or a custom command. A command receives literal arguments. Its optional resume command runs after the idle command finishes and activity returns. Rules can also use Cubicle's built-in lock or suspend action and select their own activity safeguards.
 
 This rule powers off displays after ten minutes on **niri** and powers them on when activity resumes:
 
@@ -43,7 +76,7 @@ action = "suspend"
 inhibit_when = ["playback", "recording", "media"]
 ```
 
-Each rule chooses which activity pauses it. `playback` and `recording` use PipeWire activity through `pw-dump`. `media` uses MPRIS players reporting playback. A paused rule starts a fresh timeout when its selected activity clears. [PipeWire state inspection](https://docs.pipewire.org/page_man_pw-dump_1.html) · [MPRIS playback status](https://specifications.freedesktop.org/mpris/latest/Player_Interface.html)
+Explicit lock and suspend commands proceed independently of Keep Awake and the automatic idle safeguards. Each automatic rule starts a fresh timeout when its selected activity clears. [PipeWire state inspection](https://docs.pipewire.org/page_man_pw-dump_1.html) · [MPRIS playback status](https://specifications.freedesktop.org/mpris/latest/Player_Interface.html)
 
 Cubicle keeps a single `pw-dump --monitor` process while PipeWire safeguards are configured and updates its graph when PipeWire sends changes. It waits for a fresh inventory after a disconnect. It reads MPRIS when an observer starts and when a player appears, disappears, or signals a playback status change. When a configured source is unavailable, the rules that depend on it stay paused until Cubicle can read it again.
 

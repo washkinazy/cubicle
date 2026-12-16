@@ -45,6 +45,7 @@ pub fn run(config: Config, config_path: PathBuf, wallpaper_path: PathBuf) -> con
             wayland.clone(),
             config.idle.clone(),
             built_in_locker && !inherited_socket,
+            compositor.clone(),
         )
     });
     let night_light = config

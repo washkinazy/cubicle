@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 
-use crate::config::{IdleInhibitor, IdleRule};
+use crate::config::IdleInhibitor;
 
 mod mpris;
 mod pipewire;
@@ -16,12 +16,13 @@ pub(super) struct Activity {
 }
 
 impl Activity {
-    pub fn blocks(self, rule: &IdleRule) -> bool {
-        rule.inhibit_when.iter().any(|inhibitor| {
+    pub fn blocks(self, inhibitors: &[IdleInhibitor]) -> bool {
+        inhibitors.iter().any(|inhibitor| {
             let active = match inhibitor {
                 IdleInhibitor::Playback => self.playback,
                 IdleInhibitor::Recording => self.recording,
                 IdleInhibitor::Media => self.media,
+                IdleInhibitor::Fullscreen | IdleInhibitor::Game => return false,
             };
             // Keep protected rules disarmed until their observers can confirm inactivity.
             active != Some(false)
@@ -29,15 +30,11 @@ impl Activity {
     }
 }
 
-pub(super) async fn observe(rules: Vec<IdleRule>, updates: watch::Sender<Activity>) {
-    let pipewire_enabled = rules.iter().any(|rule| {
-        rule.inhibit_when
-            .iter()
-            .any(|source| matches!(source, IdleInhibitor::Playback | IdleInhibitor::Recording))
-    });
-    let media_enabled = rules
+pub(super) async fn observe(inhibitors: Vec<IdleInhibitor>, updates: watch::Sender<Activity>) {
+    let pipewire_enabled = inhibitors
         .iter()
-        .any(|rule| rule.inhibit_when.contains(&IdleInhibitor::Media));
+        .any(|source| matches!(source, IdleInhibitor::Playback | IdleInhibitor::Recording));
+    let media_enabled = inhibitors.contains(&IdleInhibitor::Media);
     tokio::join!(
         async {
             if pipewire_enabled {
@@ -57,7 +54,7 @@ fn report_health(source: &str, health: &mut Option<bool>, ready: bool) {
         if ready {
             eprintln!("cubicle: {source} idle protection ready");
         } else {
-            eprintln!("cubicle: {source} idle protection unavailable; affected rules are paused");
+            eprintln!("cubicle: {source} idle protection unavailable. Affected timers are paused");
         }
         *health = Some(ready);
     }
@@ -76,17 +73,13 @@ mod tests {
             recording: Some(false),
             media: None,
         };
-        let blocks = |activity: Activity, safeguards: &[IdleInhibitor]| {
-            activity.blocks(&IdleRule {
-                seconds: 60,
-                command: vec![],
-                action: Some(crate::config::IdleAction::Suspend),
-                resume: vec![],
-                inhibit_when: safeguards.to_vec(),
-            })
-        };
+        let blocks = Activity::blocks;
 
         assert!(!blocks(activity, &[]));
+        assert!(!blocks(
+            activity,
+            &[IdleInhibitor::Fullscreen, IdleInhibitor::Game]
+        ));
         assert!(blocks(activity, &[Playback]));
         assert!(!blocks(activity, &[Recording]));
         assert!(blocks(activity, &[Media]));

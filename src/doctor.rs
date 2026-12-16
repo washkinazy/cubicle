@@ -67,6 +67,19 @@ pub(crate) fn run(path: &Path, default_path: bool, measurement: Measurement) -> 
     } else {
         println!("Workspaces: disabled");
     }
+    if config.idle.enabled
+        && config
+            .idle
+            .timers
+            .as_ref()
+            .is_some_and(|timers| timers.blank_seconds.is_some())
+    {
+        if discovery.output_power_available() {
+            println!("Idle display blanking: matching compositor IPC socket found");
+        } else {
+            println!("Idle display blanking: no matching Umbriel or niri IPC socket found");
+        }
+    }
     inspect_buses(&config)?;
     inspect_hardware(&config);
 
@@ -116,6 +129,30 @@ fn print_protocols(protocols: &Protocols, config: &Config) {
         protocols.has("zwp_idle_inhibit_manager_v1", 1),
         "idle-inhibit-unstable-v1",
     );
+    if config.idle.enabled {
+        let fullscreen = config
+            .idle
+            .inhibitors()
+            .any(|source| source == IdleInhibitor::Fullscreen);
+        let game = !config.idle.activity.game_app_ids.is_empty()
+            && config
+                .idle
+                .inhibitors()
+                .any(|source| source == IdleInhibitor::Game);
+        for (name, version) in [
+            ("Fullscreen idle safeguard", fullscreen.then_some(2)),
+            ("Game idle safeguard", game.then_some(1)),
+        ] {
+            if let Some(version) = version {
+                feature(
+                    name,
+                    true,
+                    protocols.has("zwlr_foreign_toplevel_manager_v1", version),
+                    "wlr-foreign-toplevel-management",
+                );
+            }
+        }
+    }
     feature(
         "Cubicle lock screen",
         config.lock_screen.enabled,
@@ -242,11 +279,10 @@ fn inspect_hardware(config: &Config) {
     let audio = config.bar.modules.control_center
         || (config.osd.enabled && (config.osd.volume || config.osd.microphone));
     let pipewire = config.idle.enabled
-        && config.idle.rules.iter().any(|rule| {
-            rule.inhibit_when
-                .iter()
-                .any(|source| matches!(source, IdleInhibitor::Playback | IdleInhibitor::Recording))
-        });
+        && config
+            .idle
+            .inhibitors()
+            .any(|source| matches!(source, IdleInhibitor::Playback | IdleInhibitor::Recording));
     let built_in_locker = config.lock_screen.enabled && config.idle.logind.is_none();
     let locker = built_in_locker || config.idle.logind.is_some();
     for (program, reason, needed) in [

@@ -26,6 +26,14 @@ pub fn subscribe() -> Value {
     json!("EventStream")
 }
 
+pub(super) fn set_outputs_powered(powered: bool) -> Value {
+    if powered {
+        json!({ "Action": { "PowerOnMonitors": {} } })
+    } else {
+        json!({ "Action": { "PowerOffMonitors": {} } })
+    }
+}
+
 pub fn activate(id: u64) -> Value {
     json!({ "Action": { "FocusWorkspace": { "reference": { "Id": id } } } })
 }

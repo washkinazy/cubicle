@@ -244,6 +244,8 @@ pub struct Idle {
     pub enabled: bool,
     pub status_seconds: u32,
     pub keep_awake_minutes: u32,
+    pub timers: Option<IdleTimers>,
+    pub activity: IdleActivity,
     pub logind: Option<IdleLogind>,
     pub rules: Vec<IdleRule>,
 }
@@ -254,10 +256,60 @@ impl Default for Idle {
             enabled: true,
             status_seconds: 300,
             keep_awake_minutes: 30,
+            timers: None,
+            activity: IdleActivity::default(),
             logind: None,
             rules: Vec::new(),
         }
     }
+}
+
+impl Idle {
+    pub fn inhibitors(&self) -> impl Iterator<Item = IdleInhibitor> + '_ {
+        self.rules
+            .iter()
+            .flat_map(|rule| &rule.inhibit_when)
+            .chain(
+                self.timers
+                    .iter()
+                    .filter(|timers| {
+                        timers.blank_seconds.is_some() || timers.suspend_seconds.is_some()
+                    })
+                    .flat_map(|timers| &timers.inhibit_when),
+            )
+            .copied()
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct IdleTimers {
+    pub blank_seconds: Option<u32>,
+    pub lock_after_blank_seconds: Option<u32>,
+    pub suspend_seconds: Option<u32>,
+    pub inhibit_when: Vec<IdleInhibitor>,
+}
+
+impl Default for IdleTimers {
+    fn default() -> Self {
+        Self {
+            blank_seconds: None,
+            lock_after_blank_seconds: None,
+            suspend_seconds: None,
+            inhibit_when: vec![
+                IdleInhibitor::Fullscreen,
+                IdleInhibitor::Playback,
+                IdleInhibitor::Media,
+                IdleInhibitor::Game,
+            ],
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct IdleActivity {
+    pub game_app_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -285,6 +337,8 @@ pub enum IdleInhibitor {
     Playback,
     Recording,
     Media,
+    Fullscreen,
+    Game,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -725,6 +779,7 @@ pub fn parse(source: &str) -> Result<Config> {
     {
         return Err("bar.output must be a nonempty Wayland output name".into());
     }
+    validate_idle_timers(&config)?;
     if config.idle.rules.len() > 32 {
         return Err("idle.rules accepts at most 32 rules".into());
     }
@@ -766,6 +821,56 @@ pub fn parse(source: &str) -> Result<Config> {
         }
     }
     Ok(config)
+}
+
+fn validate_idle_timers(config: &Config) -> Result<()> {
+    let game_app_ids = &config.idle.activity.game_app_ids;
+    if game_app_ids.len() > 64
+        || game_app_ids.iter().any(|id| {
+            id.is_empty() || id.len() > 256 || id.trim() != id || id.chars().any(char::is_control)
+        })
+    {
+        return Err("idle.activity.game_app_ids accepts up to 64 app IDs of 1–256 bytes".into());
+    }
+
+    let Some(timers) = &config.idle.timers else {
+        return Ok(());
+    };
+    for (name, seconds, minimum) in [
+        ("blank_seconds", timers.blank_seconds, 1),
+        (
+            "lock_after_blank_seconds",
+            timers.lock_after_blank_seconds,
+            0,
+        ),
+        ("suspend_seconds", timers.suspend_seconds, 1),
+    ] {
+        if seconds.is_some_and(|seconds| !(minimum..=86400).contains(&seconds)) {
+            return Err(format!("idle.timers.{name} must be in {minimum}–86400").into());
+        }
+    }
+    if timers.blank_seconds.is_none() && timers.lock_after_blank_seconds.is_some() {
+        return Err(
+            "idle.timers.lock_after_blank_seconds requires idle.timers.blank_seconds".into(),
+        );
+    }
+    if (timers.lock_after_blank_seconds.is_some() || timers.suspend_seconds.is_some())
+        && config.idle.logind.is_none()
+        && !config.lock_screen.enabled
+    {
+        return Err(
+            "idle.timers lock and suspend require lock_screen.enabled or idle.logind.lock_unit"
+                .into(),
+        );
+    }
+    if let (Some(blank), Some(suspend)) = (timers.blank_seconds, timers.suspend_seconds)
+        && suspend < blank + timers.lock_after_blank_seconds.unwrap_or_default()
+    {
+        return Err(
+            "idle.timers.suspend_seconds must be at or after the blank and lock deadlines".into(),
+        );
+    }
+    Ok(())
 }
 
 fn valid_argv(argv: &[String]) -> bool {
