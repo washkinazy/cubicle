@@ -220,8 +220,8 @@ impl ControlCenter {
                 text("Microphone").size(fonts::standard_size(16)),
                 detail(mic_label, theme)
             ]
-            .spacing(2),
-            space::horizontal(),
+            .spacing(2)
+            .width(Length::Fill),
             audio_control(
                 if mic_muted { "Unmute mic" } else { "Mute mic" },
                 theme,
@@ -234,6 +234,7 @@ impl ControlCenter {
                     .map(audio::Action::MicrophoneMute),
             ),
         ]
+        .spacing(8)
         .align_y(Alignment::Center);
         let mut audio = column![output, microphone].spacing(12);
         if self.audio_failed {
@@ -256,8 +257,8 @@ impl ControlCenter {
                         text("Do Not Disturb").size(fonts::standard_size(16)),
                         detail(label, theme)
                     ]
-                    .spacing(2),
-                    space::horizontal(),
+                    .spacing(2)
+                    .width(Length::Fill),
                     control(
                         if self.do_not_disturb == Some(true) {
                             "Turn off"
@@ -269,6 +270,7 @@ impl ControlCenter {
                         self.do_not_disturb.map(|_| Message::DoNotDisturb),
                     ),
                 ]
+                .spacing(8)
                 .align_y(Alignment::Center),
             );
         }
@@ -289,8 +291,8 @@ impl ControlCenter {
                         text("Keep Awake").size(fonts::standard_size(16)),
                         detail(label, theme)
                     ]
-                    .spacing(2),
-                    space::horizontal(),
+                    .spacing(2)
+                    .width(Length::Fill),
                     control(
                         format!("{minutes} min"),
                         theme,
@@ -334,8 +336,8 @@ impl ControlCenter {
                     text("Night Light").size(fonts::standard_size(16)),
                     detail(label, theme)
                 ]
-                .spacing(2),
-                space::horizontal(),
+                .spacing(2)
+                .width(Length::Fill),
                 control(
                     "Automatic",
                     theme,

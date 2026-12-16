@@ -343,14 +343,16 @@ fn toast_view<'a>(notice: &'a Notice, theme: &'a config::Theme) -> Element<'a, M
     let origin = row![
         text(app_label(notice))
             .size(fonts::standard_size(13))
+            .width(Length::Fill)
+            .wrapping(text::Wrapping::WordOrGlyph)
             .color(style::color(if notice.critical {
                 theme.accent
             } else {
                 theme.muted
             })),
-        space::horizontal(),
         notice_button("Dismiss", UiCommand::Dismiss(notice.token), theme),
     ]
+    .spacing(8)
     .align_y(Alignment::Center);
     let mut details = column![notice_text(notice)].spacing(6);
     if !notice.actions.is_empty() {
