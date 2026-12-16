@@ -358,10 +358,17 @@ fn tray_pixmaps_share_the_bar_background_and_leave_no_empty_section() {
 
         let first_x = group_left + 5;
         let second_x = first_x + 18 + 8;
+        let icon_edges = [first_x, first_x + 18, second_x, second_x + 18];
         let pixels = frame.as_chunks::<4>().0;
         for y in 0..height {
+            let icon_row = (9..27).contains(&y);
             for x in group_left..group_right {
-                let expected = match ((9..27).contains(&y), x) {
+                // Font metrics can put the tray at a fractional x position.
+                // Rasterization may place each edge on either adjacent column.
+                if icon_row && icon_edges.iter().any(|&edge| x == edge || x + 1 == edge) {
+                    continue;
+                }
+                let expected = match (icon_row, x) {
                     (true, x) if (first_x..first_x + 18).contains(&x) => first,
                     (true, x) if (second_x..second_x + 18).contains(&x) => second,
                     _ => background,
