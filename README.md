@@ -8,6 +8,8 @@ Cubicle's idle manager adds a **Keep awake** switch to the bar. Optional idle ru
 
 The optional desktop notification service shows popups and keeps an in-session history with Do Not Disturb. See [notifications setup](docs/notifications.md).
 
+Cubicle can manage a static wallpaper per output and apply warmer display colors on compositors with Wayland gamma control. Both features are opt-in. See [Night Light and wallpaper](docs/display.md).
+
 ## Develop
 
 Use Linux with a current stable Rust toolchain, a C linker, `pkg-config`, and the libxkbcommon development files. For an interactive run, use a Wayland session with `zwlr_layer_shell_v1` version 3 or newer. The tray uses the session D-Bus.

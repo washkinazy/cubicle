@@ -66,6 +66,28 @@ keep_awake_minutes = 30
 # action = "suspend"
 # inhibit_when = ["playback", "recording", "media"]
 
+[night_light]
+# Show a bar control for warmer display colors where Wayland gamma is supported.
+enabled = false
+temperature = 4500 # Kelvin, 2000–6500
+
+# Omit this table to use manual controls only. Times use the local clock.
+# [night_light.schedule]
+# start = "21:00"
+# end = "07:00"
+
+[wallpaper]
+# Paint a native background on each connected output.
+enabled = false
+fit = "cover" # cover, contain, or fill
+# PNG paths can be absolute or relative to this config file.
+# image = "wallpapers/default.png"
+# background = "#2E3440" # falls back to theme.background
+
+# Wallpaper overrides keyed by Wayland output name.
+# [wallpaper.outputs]
+# "DP-1" = "wallpapers/main.png"
+
 [theme]
 # The default palette is Nord.
 # All colors are sRGB in #RRGGBB format. Opacity applies to the bar backdrop.

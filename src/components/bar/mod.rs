@@ -1,5 +1,6 @@
 mod clock;
 mod keep_awake;
+mod night_light_view;
 mod tray_menu;
 mod tray_view;
 
@@ -32,6 +33,7 @@ use self::{
 };
 use super::{
     idle,
+    night_light::Status as NightLightStatus,
     tray::{self, Action as TrayAction, MenuEntry, Tray, Update as TrayUpdate},
 };
 
@@ -77,6 +79,7 @@ pub(crate) enum Message {
     CalendarToday,
     ToggleAwake(bool),
     ToggleNotifications,
+    NightLight { reset: bool },
 }
 
 pub(crate) enum Action {
@@ -88,6 +91,9 @@ pub(crate) enum Action {
     },
     ToggleAwake(bool),
     ToggleNotifications,
+    NightLight {
+        reset: bool,
+    },
 }
 
 pub(crate) struct Bar {
@@ -107,6 +113,7 @@ pub(crate) struct Bar {
     keep_awake_minutes: Option<u32>,
     idle_status: idle::Status,
     notifications_enabled: bool,
+    night_light_status: Option<NightLightStatus>,
     tray: Option<Tray>,
     tray_items: Vec<TrayItem>,
     tray_menu: Option<Menu>,
@@ -136,6 +143,7 @@ impl Bar {
                 .then_some(config.idle.keep_awake_minutes),
             idle_status: idle::Status::default(),
             notifications_enabled: config.notifications.enabled,
+            night_light_status: config.night_light.enabled.then(NightLightStatus::default),
             tray: None,
             tray_items: Vec::new(),
             tray_menu: None,
@@ -189,6 +197,10 @@ impl Bar {
         self.idle_status = status;
     }
 
+    pub fn set_night_light_status(&mut self, status: NightLightStatus) {
+        self.night_light_status = Some(status);
+    }
+
     pub fn subscription(&self) -> Subscription<Message> {
         let mut subscriptions = Vec::new();
         if self.modules.clock {
@@ -219,6 +231,7 @@ impl Bar {
 
     pub fn update(&mut self, message: Message) -> Action {
         match message {
+            Message::NightLight { reset } => return Action::NightLight { reset },
             Message::ToggleAwake(timed) => return Action::ToggleAwake(timed),
             Message::ToggleNotifications => return Action::ToggleNotifications,
             Message::Tick => self.now = LocalTime::now(),
@@ -421,9 +434,14 @@ impl Bar {
 
     fn tray_view(&self) -> Row<'_, Message> {
         Row::with_children(
-            self.keep_awake_minutes
+            self.night_light_status
                 .into_iter()
-                .map(|minutes| keep_awake::view(self.idle_status, minutes, &self.theme))
+                .map(|status| night_light_view::view(status, &self.theme))
+                .chain(
+                    self.keep_awake_minutes
+                        .into_iter()
+                        .map(|minutes| keep_awake::view(self.idle_status, minutes, &self.theme)),
+                )
                 .chain(self.notifications_enabled.then(|| {
                     button(text("Notifications").size(13))
                         .style(style::control(&self.theme, false))

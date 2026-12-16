@@ -39,6 +39,15 @@ Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOM
 | `idle.rules[].action` | Optional | Built-in `"lock"` or `"suspend"`. Requires `idle.logind.lock_unit`. |
 | `idle.rules[].inhibit_when` | `[]` | Activity that pauses this rule. Choose any of `"playback"`, `"recording"`, and `"media"`. |
 | `idle.rules[].resume` | `[]` | Optional executable and arguments to run when activity resumes after that rule fired. |
+| `night_light.enabled` | `false` | Enable the bar switch and Night Light service where gamma control is available. |
+| `night_light.temperature` | `4500` | Warm gamma target in Kelvin, from 2000 to 6500. 6500 leaves the gamma unchanged. |
+| `night_light.schedule.start` | Unset | Local start time in `HH:MM` format, inclusive. Provide both times to use a fixed schedule. |
+| `night_light.schedule.end` | Unset | Local end time in `HH:MM` format, exclusive. An end before the start extends the interval past midnight. |
+| `wallpaper.enabled` | `false` | Create a non-interactive background layer on every connected output. |
+| `wallpaper.image` | Unset | Default PNG image path, either absolute or relative to the configuration file. |
+| `wallpaper.fit` | `"cover"` | Scale and crop to fit. Use `"contain"` to show the whole image or `"fill"` to stretch it. |
+| `wallpaper.background` | `theme.background` | Color behind the image or when an image is unavailable. |
+| `wallpaper.outputs` | `{}` | Override image paths by Wayland output name. Supports up to eight overrides. |
 | `theme.background` | `"#2E3440"` | Bar background. |
 | `theme.surface` | `"#3B4252"` | Control and popup surface color. |
 | `theme.foreground` | `"#ECEFF4"` | Primary text color. |
@@ -51,3 +60,5 @@ Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOM
 The default palette is Nord. Colors use six-digit sRGB hex strings. To use Nord with an existing config, remove the color settings you want to inherit from `[theme]` and restart Cubicle. [Nord colors and palettes](https://www.nordtheme.com/docs/colors-and-palettes/)
 
 With `backend = "auto"`, Cubicle looks for the standard IPC socket beside the Wayland display socket. For niri, the `NIRI_SOCKET` filename must match the current display. For Umbriel, Cubicle looks for `umbriel-<display>.sock` in the display directory. To use a custom IPC socket or a Wayland display supplied through an inherited file descriptor, select the compositor explicitly and set `NIRI_SOCKET` or `UMBRIEL_SOCKET` to its IPC socket.
+
+See [Night Light and wallpaper](display.md) for examples and compositor behavior.

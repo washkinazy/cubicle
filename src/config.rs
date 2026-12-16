@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     env, fmt, fs,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -20,6 +21,8 @@ pub struct Config {
     pub osd: Osd,
     pub notifications: Notifications,
     pub idle: Idle,
+    pub night_light: NightLight,
+    pub wallpaper: Wallpaper,
     pub theme: Theme,
 }
 
@@ -206,6 +209,84 @@ pub struct IdleRule {
     pub inhibit_when: Vec<IdleInhibitor>,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct NightLight {
+    pub enabled: bool,
+    pub temperature: u16,
+    pub schedule: Option<NightLightSchedule>,
+}
+
+impl Default for NightLight {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            temperature: 4500,
+            schedule: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct NightLightSchedule {
+    pub start: TimeOfDay,
+    pub end: TimeOfDay,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct TimeOfDay(u16);
+
+impl TimeOfDay {
+    pub fn minutes(self) -> u16 {
+        self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for TimeOfDay {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        let time = || -> Option<Self> {
+            match value.as_bytes() {
+                [
+                    h1 @ b'0'..=b'9',
+                    h2 @ b'0'..=b'9',
+                    b':',
+                    m1 @ b'0'..=b'5',
+                    m2 @ b'0'..=b'9',
+                ] => {
+                    let hour = (*h1 - b'0') * 10 + (*h2 - b'0');
+                    let minute = (*m1 - b'0') * 10 + (*m2 - b'0');
+                    (hour < 24).then(|| Self(u16::from(hour) * 60 + u16::from(minute)))
+                }
+                _ => None,
+            }
+        };
+        time().ok_or_else(|| {
+            de::Error::custom("expected a time between 00:00 and 23:59 in HH:MM format")
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Wallpaper {
+    pub enabled: bool,
+    pub image: Option<PathBuf>,
+    pub fit: WallpaperFit,
+    pub background: Option<Rgb>,
+    pub outputs: BTreeMap<String, PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum WallpaperFit {
+    #[default]
+    Cover,
+    Contain,
+    Fill,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Theme {
@@ -294,6 +375,34 @@ pub fn load(path: &Path, allow_missing: bool) -> Result<Config> {
 
 pub fn parse(source: &str) -> Result<Config> {
     let config: Config = toml::from_str(source)?;
+    if !(2000..=6500).contains(&config.night_light.temperature) {
+        return Err("night_light.temperature must be 2000–6500 Kelvin".into());
+    }
+    if config
+        .night_light
+        .schedule
+        .as_ref()
+        .is_some_and(|schedule| schedule.start == schedule.end)
+    {
+        return Err("night_light.schedule start and end must differ".into());
+    }
+    if config.wallpaper.outputs.len() > 8 {
+        return Err("wallpaper.outputs supports up to eight overrides".into());
+    }
+    if config
+        .wallpaper
+        .outputs
+        .keys()
+        .any(|name| name.trim().is_empty())
+        || config
+            .wallpaper
+            .image
+            .iter()
+            .chain(config.wallpaper.outputs.values())
+            .any(|path| path.as_os_str().is_empty())
+    {
+        return Err("wallpaper output names and image paths must be non-empty".into());
+    }
     for (field, valid, expected) in [
         (
             "bar.height",

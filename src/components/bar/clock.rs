@@ -1,5 +1,3 @@
-use std::mem::MaybeUninit;
-
 use iced::{
     Alignment, Element, Length,
     widget::{Column, Row, button, container, row, text},
@@ -84,16 +82,7 @@ pub struct LocalTime {
 
 impl LocalTime {
     pub fn now() -> Option<Self> {
-        let mut parts = MaybeUninit::uninit();
-        // SAFETY: time() accepts a null output pointer. localtime_r initializes our
-        // writable tm when it returns a non-null pointer and uses no shared result storage.
-        let parts = unsafe {
-            let timestamp = libc::time(std::ptr::null_mut());
-            if timestamp == -1 || libc::localtime_r(&timestamp, parts.as_mut_ptr()).is_null() {
-                return None;
-            }
-            parts.assume_init()
-        };
+        let parts = crate::local_time::now()?;
         let year = parts.tm_year.checked_add(1900)?;
         let month = u32::try_from(parts.tm_mon.checked_add(1)?).ok()?;
         if !(1..=9999).contains(&year) || !(1..=12).contains(&month) {
