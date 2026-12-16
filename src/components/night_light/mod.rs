@@ -1,15 +1,20 @@
+mod solar;
 mod wayland;
 
 use std::{
     hash::{Hash, Hasher},
     sync::Arc,
+    time::Duration,
 };
 
 use futures::{SinkExt, Stream, StreamExt, channel::mpsc, stream};
 use tokio::sync::watch;
 use wayland_client::Connection;
 
-use crate::config::{NightLight, NightLightSchedule};
+use crate::{
+    config::{NightLight, NightLightSchedule},
+    local_time,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -20,11 +25,18 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
-    fn warm(self, schedule: Option<&NightLightSchedule>, minute: u16) -> bool {
+    fn evaluate(self, config: &NightLight) -> (bool, Option<Duration>) {
+        if config.temperature == 6500 {
+            return (false, None);
+        }
         match self {
-            Self::On => true,
-            Self::Off => false,
-            Self::Automatic => schedule.is_some_and(|schedule| scheduled(schedule, minute)),
+            Self::On => (true, None),
+            Self::Off => (false, None),
+            Self::Automatic if config.schedule.is_none() && config.solar.is_none() => (false, None),
+            Self::Automatic => {
+                let (warm, seconds) = sample_schedule(config).unwrap_or((false, 60));
+                (warm, Some(Duration::from_secs(seconds)))
+            }
         }
     }
 }
@@ -98,13 +110,12 @@ impl Service {
     }
 
     pub fn toggle(&self) {
-        let schedule = self.0.config.schedule.as_ref();
         self.0.requests.send_modify(|mode| {
-            let minute = local_minute().map(|(minute, _)| minute);
-            let warm = *mode == Mode::On
-                || (*mode == Mode::Automatic
-                    && minute.is_some_and(|minute| mode.warm(schedule, minute)));
-            *mode = if warm { Mode::Off } else { Mode::On };
+            *mode = match *mode {
+                Mode::On => Mode::Off,
+                Mode::Automatic if mode.evaluate(&self.0.config).0 => Mode::Off,
+                _ => Mode::On,
+            };
         });
     }
 
@@ -113,12 +124,18 @@ impl Service {
     }
 }
 
-/// Minute of the current local day plus seconds until the next minute boundary.
-fn local_minute() -> Option<(u16, u64)> {
-    let now = crate::local_time::now()?;
-    let minute = u16::try_from(now.tm_hour * 60 + now.tm_min).ok()?;
-    let seconds = 60 - now.tm_sec.clamp(0, 59) as u64;
-    Some((minute, seconds))
+/// Schedule state and seconds to the next minute boundary, from one clock sample.
+fn sample_schedule(config: &NightLight) -> Option<(bool, u64)> {
+    let (warm, clock) = if let Some(location) = config.solar {
+        let utc = local_time::utc_now()?;
+        (solar::is_night(location, &utc), utc)
+    } else {
+        let schedule = config.schedule.as_ref()?;
+        let local = local_time::now()?;
+        let minute = u16::try_from(local.tm_hour * 60 + local.tm_min).ok()?;
+        (scheduled(schedule, minute), local)
+    };
+    Some((warm, 60 - clock.tm_sec.clamp(0, 59) as u64))
 }
 
 #[cfg(test)]
@@ -154,11 +171,30 @@ mod tests {
     }
 
     #[test]
-    fn manual_mode_overrides_the_schedule() {
-        let overnight = schedule("20:00", "06:00");
-        assert!(Mode::Automatic.warm(Some(&overnight), 0));
-        assert!(!Mode::Off.warm(Some(&overnight), 0));
-        assert!(Mode::On.warm(Some(&overnight), 600));
-        assert!(!Mode::Automatic.warm(None, 600));
+    fn only_automatic_schedules_arm_a_deadline() {
+        let manual = NightLight::default();
+        assert_eq!(Mode::Automatic.evaluate(&manual), (false, None));
+
+        let fixed = NightLight {
+            schedule: Some(schedule("20:00", "06:00")),
+            ..manual.clone()
+        };
+        let solar = config::parse("[night_light.solar]\nlatitude = 0\nlongitude = 0")
+            .unwrap()
+            .night_light;
+
+        for config in [fixed, solar] {
+            assert_eq!(Mode::Off.evaluate(&config), (false, None));
+            assert_eq!(Mode::On.evaluate(&config), (true, None));
+            let delay = Mode::Automatic.evaluate(&config).1.unwrap();
+            assert!((1..=60).contains(&delay.as_secs()));
+
+            let neutral = NightLight {
+                temperature: 6500,
+                ..config
+            };
+            assert_eq!(Mode::Automatic.evaluate(&neutral), (false, None));
+            assert_eq!(Mode::On.evaluate(&neutral), (false, None));
+        }
     }
 }

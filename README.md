@@ -6,7 +6,7 @@ Open **Controls** in the bar for volume, microphone mute, Do Not Disturb, Keep A
 
 The on-screen display (OSD) shows volume, output mute, microphone mute, display brightness, and lock-key changes. It follows the state changes made by your existing media keys and desktop tools. Audio feedback requires `pactl` and a PulseAudio-compatible server, including PipeWire with `pipewire-pulse`. See [OSD setup and hardware support](docs/osd.md).
 
-Cubicle's idle manager adds a **Keep awake** switch to the bar. Optional idle rules can run commands after inactivity and again when activity resumes. See [idle tracking and Keep awake](docs/idle.md).
+Cubicle's idle manager provides **Keep Awake** in Control Center. Optional idle rules can run commands after inactivity and again when activity resumes. See [idle tracking and Keep Awake](docs/idle.md).
 
 The optional desktop notification service shows popups and keeps an in-session history with Do Not Disturb. See [notifications setup](docs/notifications.md).
 
