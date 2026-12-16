@@ -2,7 +2,7 @@
 # https://catppuccin.com/palette/
 
 background = "#EFF1F5"
-surface = "#CCD0DA"
+surface = "#E6E9EF"
 foreground = "#4C4F69"
 muted = "#5C5F77"
 accent = "#209FB5"

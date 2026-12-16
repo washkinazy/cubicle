@@ -8,6 +8,8 @@ use serde::{Deserialize, Deserializer, de};
 
 use super::{Result, Theme, path_error, watch};
 
+pub(super) const DIRECTORY: &str = "themes";
+
 pub(super) const BUNDLED: &[(&str, &str)] = &[
     ("nord.toml", include_str!("../../themes/nord.toml")),
     (
@@ -67,7 +69,7 @@ impl<'de> Deserialize<'de> for Selection {
 }
 
 pub(super) fn directory_for(config_path: &Path) -> PathBuf {
-    config_path.with_file_name("themes")
+    config_path.with_file_name(DIRECTORY)
 }
 
 impl ThemeFile {

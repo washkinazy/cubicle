@@ -71,7 +71,9 @@ pub(crate) fn stream(
     let path = path.to_path_buf();
     stream::channel(1, async move |mut output| {
         loop {
-            let watched = Watch::new(&path);
+            // The selected-file watch follows a symlinked themes directory.
+            // Also watch its name beside the main config for replacements.
+            let watched = Watch::new(&path, Some(OsStr::new(presets::DIRECTORY)));
             let (configuration, theme_watch) = read_live(&path).await;
             if output.send(configuration).await.is_err() {
                 return;
@@ -130,7 +132,7 @@ async fn read_live(
     // creation during the read gets another pass through the loader.
     let mut theme_watch = Ok(None);
     if let Some(path) = config.theme_path(path) {
-        theme_watch = Watch::new(&path).map(Some);
+        theme_watch = Watch::new(&path, None).map(Some);
         let theme = tokio::task::spawn_blocking(move || {
             presets::load(&path)
                 .map_err(|_| "selected theme could not be read or failed validation")
@@ -160,7 +162,7 @@ pub(super) fn stream_with<T: Send + 'static>(
     let path = path.to_path_buf();
     stream::channel(1, async move |mut output| {
         loop {
-            let watched = Watch::new(&path);
+            let watched = Watch::new(&path, None);
             let read_path = path.clone();
             let configuration = tokio::task::spawn_blocking(move || read(&read_path))
                 .await
@@ -187,10 +189,11 @@ struct Watch {
     fd: AsyncFd<rustix::fd::OwnedFd>,
     directory: i32,
     next: std::ffi::OsString,
+    sibling: Option<&'static OsStr>,
 }
 
 impl Watch {
-    fn new(path: &Path) -> io::Result<Self> {
+    fn new(path: &Path, mut sibling: Option<&'static OsStr>) -> io::Result<Self> {
         let fd = inotify::init(inotify::CreateFlags::CLOEXEC | inotify::CreateFlags::NONBLOCK)?;
         let flags = inotify::WatchFlags::CREATE
             | inotify::WatchFlags::DELETE
@@ -210,6 +213,7 @@ impl Watch {
             match inotify::add_watch(&fd, parent, flags | inotify::WatchFlags::ONLYDIR) {
                 Ok(directory) => break directory,
                 Err(Errno::NOENT) => {
+                    sibling = None;
                     next = parent
                         .file_name()
                         .ok_or_else(|| io::Error::other("missing directory"))?;
@@ -233,6 +237,7 @@ impl Watch {
             fd: local_fd::register(fd, tokio::io::Interest::READABLE)?,
             directory,
             next: next.into(),
+            sibling,
         })
     }
 
@@ -244,9 +249,10 @@ impl Watch {
                 for _ in 0..128 {
                     let event = events.next()?;
                     if event.wd() != self.directory
-                        || event
-                            .file_name()
-                            .is_none_or(|name| OsStr::from_bytes(name.to_bytes()) == self.next)
+                        || event.file_name().is_none_or(|name| {
+                            let name = OsStr::from_bytes(name.to_bytes());
+                            name == self.next || self.sibling == Some(name)
+                        })
                     {
                         return Ok(());
                     }
@@ -346,6 +352,49 @@ mod tests {
         assert_eq!(
             next_config(&mut events).await.unwrap().theme.background,
             Rgb(0x65, 0x43, 0x21)
+        );
+    }
+
+    #[tokio::test]
+    async fn reloading_follows_replacements_of_the_themes_directory() {
+        use std::os::unix::fs::symlink;
+
+        use crate::config::Rgb;
+
+        let folder = tempfile::tempdir().unwrap();
+        let config = folder.path().join("config.toml");
+        let themes = folder.path().join("themes");
+        let first = folder.path().join("first");
+        let second = folder.path().join("second");
+        fs::create_dir(&first).unwrap();
+        fs::create_dir(&second).unwrap();
+        fs::write(first.join("fixture.toml"), "background = \"#123456\"\n").unwrap();
+        fs::write(second.join("fixture.toml"), "background = \"#654321\"\n").unwrap();
+        fs::write(&config, "[theme]\nfile = \"fixture.toml\"\n").unwrap();
+        symlink(&first, &themes).unwrap();
+        let mut events = std::pin::pin!(stream(&config));
+        assert_eq!(
+            next_config(&mut events).await.unwrap().theme.background,
+            Rgb(0x12, 0x34, 0x56)
+        );
+
+        let staged_link = folder.path().join("staged-link");
+        symlink(&second, &staged_link).unwrap();
+        fs::rename(&staged_link, &themes).unwrap();
+        assert_eq!(
+            next_config(&mut events).await.unwrap().theme.background,
+            Rgb(0x65, 0x43, 0x21)
+        );
+
+        replace(&themes, "temporarily a regular file");
+        assert!(next_config(&mut events).await.is_err());
+        assert!(next_config(&mut events).await.is_err());
+
+        symlink(&first, &staged_link).unwrap();
+        fs::rename(&staged_link, &themes).unwrap();
+        assert_eq!(
+            next_config(&mut events).await.unwrap().theme.background,
+            Rgb(0x12, 0x34, 0x56)
         );
     }
 }

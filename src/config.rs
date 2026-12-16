@@ -450,7 +450,10 @@ pub fn default_path() -> Result<PathBuf> {
 }
 
 pub fn initialize(path: &Path) -> Result<()> {
-    if path.file_name().is_none_or(|name| name == "themes") {
+    if path
+        .file_name()
+        .is_none_or(|name| name == presets::DIRECTORY)
+    {
         return Err("select a main configuration filename other than themes".into());
     }
 
