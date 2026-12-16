@@ -28,7 +28,7 @@ The workspace view consumes normalized workspace state and sends an activation r
 
 ## Tray
 
-The tray is a StatusNotifier host over session D-Bus. It joins an existing KDE-compatible watcher if present and can provide its own watcher. The bar displays named PNG/SVG icons from common installed icon themes or ARGB pixmaps supplied by the item. The tray service forwards activation and context-menu requests. Apps that require a host-rendered D-Bus menu may have only partial interaction in this release.
+The tray is a StatusNotifier host over session D-Bus. It joins an existing KDE-compatible watcher if present and can provide its own watcher. The bar displays named PNG/SVG icons from common installed icon themes or ARGB pixmaps supplied by the item. The tray listens for watcher and item events and refreshes its bounded snapshot on change. The bar opens a menu on demand for items that publish a DBusMenu path. Each page reflects the menu when opened. Reopen it to refresh the layout. The tray checks that the item’s D-Bus name still belongs to the same owner before sending an action. Apps without a usable menu can handle their own context-menu request.
 
 ## On-screen display
 

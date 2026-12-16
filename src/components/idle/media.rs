@@ -1,6 +1,5 @@
 use std::{collections::HashSet, process::Stdio, time::Duration};
 
-use futures::{StreamExt, stream};
 use serde_json::Value;
 use tokio::{
     io::AsyncReadExt,
@@ -8,15 +7,14 @@ use tokio::{
     sync::watch,
     time::{MissedTickBehavior, interval, timeout},
 };
-use zbus::{Connection, fdo::DBusProxy, zvariant::OwnedValue};
 
 use crate::config::{IdleInhibitor, IdleRule};
+
+mod mpris;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 const QUERY_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_DUMP_BYTES: u64 = 8 * 1024 * 1024;
-const MAX_MPRIS_PLAYERS: usize = 32;
-const MPRIS_PREFIX: &str = "org.mpris.MediaPlayer2.";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Activity {
@@ -48,66 +46,49 @@ pub(super) async fn observe(rules: Vec<IdleRule>, updates: watch::Sender<Activit
     let media_enabled = rules
         .iter()
         .any(|rule| rule.inhibit_when.contains(&IdleInhibitor::Media));
-    if !pipewire_enabled && !media_enabled {
-        return;
-    }
+    tokio::join!(
+        async {
+            if pipewire_enabled {
+                observe_pipewire(&updates).await;
+            }
+        },
+        async {
+            if media_enabled {
+                mpris::observe(&updates).await;
+            }
+        },
+    );
+}
 
+async fn observe_pipewire(updates: &watch::Sender<Activity>) {
     let mut ticker = interval(POLL_INTERVAL);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    let mut bus = None;
-    let mut observer_health = [None; 2];
+    let mut health = None;
     loop {
         tokio::select! {
             _ = ticker.tick() => {}
             _ = updates.closed() => return,
         }
-
-        let (audio, media) = tokio::join!(
-            async {
-                if pipewire_enabled {
-                    Some(timeout(QUERY_TIMEOUT, pipewire()).await.ok().flatten())
-                } else {
-                    None
-                }
-            },
-            async {
-                if !media_enabled {
-                    return None;
-                }
-                let current = timeout(QUERY_TIMEOUT, mpris(&mut bus)).await.ok().flatten();
-                if current.is_none() {
-                    bus = None;
-                }
-                Some(current)
-            }
-        );
-        let health = [
-            audio.map(|value| value.is_some()),
-            media.map(|value| value.is_some()),
-        ];
-        for (index, source) in ["PipeWire", "MPRIS"].into_iter().enumerate() {
-            if health[index] != observer_health[index] {
-                if health[index] == Some(true) {
-                    eprintln!("cubicle: {source} idle protection ready");
-                } else if health[index] == Some(false) {
-                    eprintln!(
-                        "cubicle: {source} idle protection unavailable; affected rules are paused"
-                    );
-                }
-            }
-        }
-        observer_health = health;
-        let audio = audio.flatten();
-        updates.send_if_modified(|old| {
-            let current = Activity {
-                playback: audio.map(|(playback, _)| playback),
-                recording: audio.map(|(_, recording)| recording),
-                media: media.flatten(),
-            };
-            let changed = *old != current;
-            *old = current;
+        let audio = timeout(QUERY_TIMEOUT, pipewire()).await.ok().flatten();
+        report_health("PipeWire", &mut health, audio.is_some());
+        let (playback, recording) = audio.unzip();
+        updates.send_if_modified(|activity| {
+            let changed = (activity.playback, activity.recording) != (playback, recording);
+            activity.playback = playback;
+            activity.recording = recording;
             changed
         });
+    }
+}
+
+fn report_health(source: &str, health: &mut Option<bool>, ready: bool) {
+    if Some(ready) != *health {
+        if ready {
+            eprintln!("cubicle: {source} idle protection ready");
+        } else {
+            eprintln!("cubicle: {source} idle protection unavailable; affected rules are paused");
+        }
+        *health = Some(ready);
     }
 }
 
@@ -184,60 +165,6 @@ fn parse_pipewire(snapshot: &Value) -> Option<(bool, bool)> {
         }
     }
     Some((playback, recording))
-}
-
-async fn mpris(bus: &mut Option<Connection>) -> Option<bool> {
-    if bus.is_none() {
-        *bus = Some(Connection::session().await.ok()?);
-    }
-    let bus = bus.as_ref()?;
-    let players: Vec<_> = DBusProxy::new(bus)
-        .await
-        .ok()?
-        .list_names()
-        .await
-        .ok()?
-        .into_iter()
-        .filter(|name| name.as_str().starts_with(MPRIS_PREFIX))
-        .take(MAX_MPRIS_PLAYERS + 1)
-        .collect();
-    if players.len() > MAX_MPRIS_PLAYERS {
-        return None;
-    }
-
-    let mut results = stream::iter(players)
-        .map(|name| async move {
-            let response = bus
-                .call_method(
-                    Some(name),
-                    "/org/mpris/MediaPlayer2",
-                    Some("org.freedesktop.DBus.Properties"),
-                    "Get",
-                    &("org.mpris.MediaPlayer2.Player", "PlaybackStatus"),
-                )
-                .await
-                .ok()?;
-            let body = response.body();
-            if body.len() > 1024 {
-                return None;
-            }
-            let value: OwnedValue = body.deserialize().ok()?;
-            match String::try_from(value).ok()?.as_str() {
-                "Playing" => Some(true),
-                "Paused" | "Stopped" => Some(false),
-                _ => None,
-            }
-        })
-        .buffer_unordered(8);
-    let mut known = true;
-    while let Some(result) = results.next().await {
-        match result {
-            Some(true) => return Some(true),
-            Some(false) => {}
-            None => known = false,
-        }
-    }
-    known.then_some(false)
 }
 
 #[cfg(test)]

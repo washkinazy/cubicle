@@ -45,6 +45,6 @@ inhibit_when = ["playback", "recording", "media"]
 
 Each rule chooses which activity pauses it. `playback` and `recording` use PipeWire activity through `pw-dump`. `media` uses MPRIS players reporting playback. A paused rule starts a fresh timeout when its selected activity clears. [PipeWire state inspection](https://docs.pipewire.org/page_man_pw-dump_1.html) · [MPRIS playback status](https://specifications.freedesktop.org/mpris/latest/Player_Interface.html)
 
-Cubicle checks activity every two seconds. When a configured source is unavailable, the rules that depend on it stay paused until Cubicle can read it again.
+Cubicle samples PipeWire stream activity every two seconds. It reads MPRIS when an observer starts and when a player appears, disappears, or signals a playback status change. When a configured source is unavailable, the rules that depend on it stay paused until Cubicle can read it again.
 
 See the [config reference](configuration.md) for every setting.
