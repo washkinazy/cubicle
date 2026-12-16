@@ -1,3 +1,5 @@
+pub(crate) mod watch;
+
 use std::{
     collections::BTreeMap,
     env, fmt, fs,

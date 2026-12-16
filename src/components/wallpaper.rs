@@ -88,7 +88,7 @@ impl Wallpaper {
     }
 
     pub fn output_changed(&mut self, output_id: u32, name: Option<&str>) -> Action {
-        let image = self.image_path(&self.config, name);
+        let image = self.image_path(name);
         let mut open = None;
         let output = self.outputs.entry(output_id).or_insert_with(|| {
             let id = Id::unique();
@@ -221,22 +221,18 @@ impl Wallpaper {
         )
     }
 
-    fn image_path(&self, config: &config::Wallpaper, output: Option<&str>) -> Option<PathBuf> {
+    fn image_path(&self, output: Option<&str>) -> Option<PathBuf> {
         output
-            .and_then(|name| config.outputs.get(name))
-            .or(config.image.as_ref())
+            .and_then(|name| self.config.outputs.get(name))
+            .or(self.config.image.as_ref())
             .map(|path| self.config_dir.join(path))
     }
 
     pub fn current_accent(&self, output: Option<&str>) -> Option<config::Rgb> {
-        self.accent(&self.config, output)
-    }
-
-    pub fn accent(&self, config: &config::Wallpaper, output: Option<&str>) -> Option<config::Rgb> {
-        if !config.enabled {
+        if !self.config.enabled {
             return None;
         }
-        let path = self.image_path(config, output)?;
+        let path = self.image_path(output)?;
         match self.images.get(&path)? {
             ImageState::Ready(image) => image.accent,
             _ => None,

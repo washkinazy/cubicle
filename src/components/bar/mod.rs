@@ -87,7 +87,6 @@ pub(crate) enum Message {
     ToggleAwake(bool),
     ToggleNotifications,
     NightLight { reset: bool },
-    OpenSettings,
     OpenLauncher,
     OpenClipboard,
     OpenControlCenter,
@@ -109,7 +108,6 @@ pub(crate) enum Action {
     NightLight {
         reset: bool,
     },
-    OpenSettings,
     OpenLauncher,
     OpenClipboard,
     OpenControlCenter,
@@ -287,10 +285,10 @@ impl Bar {
         None
     }
 
-    pub fn apply_settings(&mut self, config: &Config) {
+    pub fn apply_config(&mut self, config: &config::watch::LiveConfig) {
         self.clock = config.clock.clone();
-        self.settings.padding = config.bar.padding;
-        self.settings.spacing = config.bar.spacing;
+        self.settings.padding = config.bar_padding;
+        self.settings.spacing = config.bar_spacing;
         self.now = LocalTime::now();
     }
 
@@ -342,7 +340,6 @@ impl Bar {
         match message {
             Message::OpenPanel => return self.open_panel(),
             Message::NightLight { reset } => return Action::NightLight { reset },
-            Message::OpenSettings => return Action::OpenSettings,
             Message::OpenLauncher => return Action::OpenLauncher,
             Message::OpenClipboard => return Action::OpenClipboard,
             Message::OpenControlCenter => return Action::OpenControlCenter,
@@ -570,12 +567,7 @@ impl Bar {
             .align_y(Alignment::Center)
             .spacing(self.settings.spacing);
         }
-        let mut controls = row![
-            button(text("Settings").size(13))
-                .on_press(Message::OpenSettings)
-                .style(style::control(&self.theme, false))
-                .padding([4, 8]),
-        ];
+        let mut controls = Row::new();
         if self.clipboard_enabled {
             controls = controls.push(
                 button(text("Clipboard").size(13))

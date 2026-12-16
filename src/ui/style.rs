@@ -1,6 +1,6 @@
 use iced::{
     Background, Color, Theme,
-    widget::{button, container, text_input},
+    widget::{button, container},
 };
 
 use crate::config::{Rgb, Theme as ThemeConfig};
@@ -49,30 +49,6 @@ pub fn control(
             text_color,
             border: iced::border::rounded(config.radius),
             ..button::Style::default()
-        }
-    }
-}
-
-pub fn selection(config: &ThemeConfig) -> Color {
-    color(config.accent).scale_alpha(ACCENT_TINT)
-}
-
-pub fn input(
-    config: &ThemeConfig,
-) -> impl Fn(&Theme, text_input::Status) -> text_input::Style + '_ {
-    move |_, status| {
-        let outline = match status {
-            text_input::Status::Focused { .. } => color(config.accent),
-            text_input::Status::Hovered => color(config.muted),
-            _ => color(config.muted).scale_alpha(0.35),
-        };
-        text_input::Style {
-            background: Background::Color(color(config.background)),
-            border: iced::border::rounded(config.radius).color(outline).width(1),
-            icon: color(config.muted),
-            placeholder: color(config.muted),
-            value: color(config.foreground),
-            selection: selection(config),
         }
     }
 }

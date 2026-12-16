@@ -12,7 +12,7 @@ The optional desktop notification service shows popups and keeps an in-session h
 
 Cubicle can manage a static wallpaper per output and apply warmer display colors on compositors with Wayland gamma control. Both features are opt-in. See [Night Light and wallpaper](docs/display.md).
 
-The **Settings** panel previews Appearance and Bar changes, shows a TOML diff, and edits the same configuration file as the CLI. Optional clipboard history keeps regular clipboard text in memory and lets you search, copy, and remove entries. See [settings and clipboard history](docs/settings-clipboard.md).
+Optional clipboard history keeps regular clipboard text in memory and lets you search, copy, and remove entries. [Clipboard history](docs/clipboard.md)
 
 Open **Launcher** in the bar to find Cubicle actions, installed apps, and files. [Launcher](docs/launcher.md)
 
@@ -51,4 +51,4 @@ The installer builds a release binary into `~/.local/bin`, creates an initial co
 
 The installer also runs directly as `./scripts/install.sh`. Use `cubicle check-config` to validate the installed configuration or `cubicle doctor` to check session capabilities and dependencies. [Diagnostics and idle measurement](docs/diagnostics.md)
 
-See [configuration](docs/configuration.md) for all settings and [architecture](docs/architecture.md) for the UI and compositor boundaries.
+Edit `~/.config/cubicle/config.toml` in your text editor. The theme, clock, bar padding, and bar spacing reload after valid edits. [Configuration reference](docs/configuration.md) · [Architecture](docs/architecture.md)
