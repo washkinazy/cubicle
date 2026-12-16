@@ -32,6 +32,7 @@ use self::{
     tray_view::TrayItem,
 };
 use super::{
+    control_center::ControlCenter,
     idle,
     night_light::Status as NightLightStatus,
     tray::{self, Action as TrayAction, MenuEntry, Tray, Update as TrayUpdate},
@@ -82,6 +83,7 @@ pub(crate) enum Message {
     NightLight { reset: bool },
     OpenSettings,
     OpenClipboard,
+    OpenControlCenter,
 }
 
 pub(crate) enum Action {
@@ -98,6 +100,7 @@ pub(crate) enum Action {
     },
     OpenSettings,
     OpenClipboard,
+    OpenControlCenter,
 }
 
 pub(crate) struct Bar {
@@ -180,6 +183,10 @@ impl Bar {
         }
     }
 
+    pub fn output(&self) -> Option<&str> {
+        self.panel_output.as_deref()
+    }
+
     /// Returns true when the main panel closed and the application should exit.
     pub fn window_closed(&mut self, id: Id) -> bool {
         if self.panel == Some(id) {
@@ -248,6 +255,7 @@ impl Bar {
             Message::NightLight { reset } => return Action::NightLight { reset },
             Message::OpenSettings => return Action::OpenSettings,
             Message::OpenClipboard => return Action::OpenClipboard,
+            Message::OpenControlCenter => return Action::OpenControlCenter,
             Message::ToggleAwake(timed) => return Action::ToggleAwake(timed),
             Message::ToggleNotifications => return Action::ToggleNotifications,
             Message::Tick => self.now = LocalTime::now(),
@@ -371,7 +379,12 @@ impl Bar {
         Action::OpenPopup { id, settings }
     }
 
-    pub fn view(&self, id: Id) -> Option<Element<'_, Message>> {
+    pub fn view(
+        &self,
+        id: Id,
+        controls: &ControlCenter,
+        control_center_open: bool,
+    ) -> Option<Element<'_, Message>> {
         if let Some(menu) = &self.tray_menu
             && menu.popup == Some(id)
         {
@@ -403,7 +416,7 @@ impl Bar {
             _ => space::Space::new().into(),
         };
         let tray = container(
-            scrollable(self.tray_view())
+            scrollable(self.tray_view(controls, control_center_open))
                 .direction(scrollable::Direction::Horizontal(
                     scrollable::Scrollbar::hidden(),
                 ))
@@ -448,7 +461,18 @@ impl Bar {
             .spacing(self.settings.spacing)
     }
 
-    fn tray_view(&self) -> Row<'_, Message> {
+    fn tray_view(&self, controls: &ControlCenter, control_center_open: bool) -> Row<'_, Message> {
+        if self.modules.control_center {
+            return row![
+                button(text(controls.bar_label()).size(13))
+                    .on_press(Message::OpenControlCenter)
+                    .style(style::control(&self.theme, control_center_open))
+                    .padding([4, 8]),
+            ]
+            .extend(self.tray_items.iter().map(|item| item.view(&self.theme)))
+            .align_y(Alignment::Center)
+            .spacing(self.settings.spacing);
+        }
         let mut controls = row![
             button(text("Settings").size(13))
                 .on_press(Message::OpenSettings)

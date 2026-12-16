@@ -80,6 +80,7 @@ pub struct Modules {
     pub workspaces: bool,
     pub clock: bool,
     pub tray: bool,
+    pub control_center: bool,
 }
 
 impl Default for Modules {
@@ -88,6 +89,7 @@ impl Default for Modules {
             workspaces: true,
             clock: true,
             tray: true,
+            control_center: true,
         }
     }
 }

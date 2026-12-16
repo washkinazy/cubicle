@@ -112,6 +112,26 @@ impl Notifications {
         self.reconcile()
     }
 
+    pub fn show_history(&mut self) -> Vec<Action> {
+        if self.service.is_none() {
+            return Vec::new();
+        }
+        self.wants_history = true;
+        self.reconcile()
+    }
+
+    pub fn do_not_disturb(&self) -> Option<bool> {
+        (self.snapshot.availability == Availability::Ready).then_some(self.snapshot.do_not_disturb)
+    }
+
+    pub fn toggle_do_not_disturb(&self) {
+        if self.do_not_disturb().is_some()
+            && let Some(service) = &self.service
+        {
+            service.submit(UiCommand::ToggleDoNotDisturb);
+        }
+    }
+
     pub fn owns(&self, id: Id) -> bool {
         self.toast.id == Some(id) || self.history.id == Some(id)
     }

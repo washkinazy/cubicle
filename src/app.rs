@@ -18,7 +18,10 @@ use iced_exwlshell::{
 use iced_wayland_subscriber::shell::{self, ShellEvent, ShellReceiver, ShellType};
 
 use crate::{
-    components::{bar, clipboard, idle, night_light, notifications, osd, settings, wallpaper},
+    components::{
+        audio, bar, clipboard, control_center, idle, night_light, notifications, osd, settings,
+        wallpaper,
+    },
     compositor::Discovery,
     config::{self, Config},
     ui::style,
@@ -77,6 +80,9 @@ pub fn run(config: Config, config_path: PathBuf) -> config::Result<()> {
 enum Message {
     Bar(bar::Message),
     Osd(osd::Message),
+    Audio(audio::Update),
+    AudioChangeFinished { sequence: u64, success: bool },
+    ControlCenter(control_center::Message),
     Notifications(notifications::Message),
     Settings(settings::Message),
     Clipboard(clipboard::Message),
@@ -96,11 +102,14 @@ enum Message {
 enum Tool {
     Settings,
     Clipboard,
+    ControlCenter,
 }
 
 struct App {
     bar: bar::Bar,
     osd: osd::Osd,
+    audio: Option<audio::Service>,
+    control_center: control_center::ControlCenter,
     notifications: notifications::Notifications,
     idle: Option<idle::Service>,
     night_light: Option<night_light::Service>,
@@ -124,6 +133,12 @@ impl App {
         clipboard_connection: wayland_client::Connection,
     ) -> (Self, Task<Message>) {
         let theme = config.theme.clone();
+        let audio = audio::Service::new(audio::Sources {
+            output: config.modules.control_center || (config.osd.enabled && config.osd.volume),
+            microphone: config.modules.control_center
+                || (config.osd.enabled && config.osd.microphone),
+        });
+        let control_center = control_center::ControlCenter::new(&config);
         let osd = osd::Osd::new(config.osd);
         let notifications = notifications::Notifications::new(config.notifications, &config.bar);
         let wallpaper = config
@@ -140,6 +155,8 @@ impl App {
         let app = Self {
             bar,
             osd,
+            audio,
+            control_center,
             notifications,
             idle,
             night_light,
@@ -173,6 +190,12 @@ impl App {
                 _ => None,
             }),
             self.osd.subscription().map(Message::Osd),
+            self.audio
+                .as_ref()
+                .map_or_else(Subscription::none, |service| {
+                    Subscription::run_with(service.clone(), audio::Service::stream)
+                        .map(Message::Audio)
+                }),
             self.notifications
                 .subscription()
                 .map(Message::Notifications),
@@ -217,20 +240,13 @@ impl App {
                 bar::Action::OpenPopup { id, settings } => {
                     return Task::done(Message::NewPopUp { id, settings });
                 }
-                bar::Action::NightLight { reset } => {
-                    if let Some(service) = &self.night_light {
-                        if reset {
-                            service.automatic();
-                        } else {
-                            service.toggle();
-                        }
-                    }
-                }
+                bar::Action::NightLight { reset } => self.set_night_light(reset),
                 bar::Action::OpenSettings => return self.open_tool(Tool::Settings),
                 bar::Action::OpenClipboard if self.clipboard.is_some() => {
                     return self.open_tool(Tool::Clipboard);
                 }
                 bar::Action::OpenClipboard => {}
+                bar::Action::OpenControlCenter => return self.open_tool(Tool::ControlCenter),
                 bar::Action::ToggleAwake(timed) => {
                     if let Some(idle) = &self.idle {
                         idle.toggle(timed);
@@ -241,21 +257,28 @@ impl App {
                 }
             },
             Message::Notifications(message) => {
-                return notification_actions(self.notifications.update(message));
+                let actions = self.notifications.update(message);
+                self.control_center.do_not_disturb = self.notifications.do_not_disturb();
+                return notification_actions(actions);
             }
-            Message::Osd(message) => match self.osd.update(message) {
-                osd::Action::Task(task) => return task.map(Message::Osd),
-                osd::Action::Open {
-                    id,
-                    settings,
-                    timer,
-                } => {
-                    return Task::batch([
-                        Task::done(Message::NewLayerShell { id, settings }),
-                        timer.map(Message::Osd),
-                    ]);
+            Message::Osd(message) => return osd_action(self.osd.update(message)),
+            Message::Audio(update) => {
+                let previous = self.control_center.observe_audio(update);
+                return osd_action(self.osd.audio_update(&previous, &self.control_center.audio));
+            }
+            Message::AudioChangeFinished { sequence, success } => {
+                self.control_center.finish_audio_command(sequence, success);
+                if let Some(audio) = &self.audio {
+                    audio.confirm(sequence);
                 }
-            },
+            }
+            Message::ControlCenter(message)
+                if self
+                    .tool
+                    .is_some_and(|(_, tool)| tool == Tool::ControlCenter) =>
+            {
+                return self.control_action(message);
+            }
             Message::Settings(settings::Message::Close)
                 if self.tool.is_some_and(|(_, tool)| tool == Tool::Settings) =>
             {
@@ -282,8 +305,14 @@ impl App {
             Message::CloseTool(id) if self.tool.is_some_and(|(window, _)| window == id) => {
                 return self.close_tool();
             }
-            Message::IdleStatus(status) => self.bar.set_idle_status(status),
-            Message::NightLightStatus(status) => self.bar.set_night_light_status(status),
+            Message::IdleStatus(status) => {
+                self.bar.set_idle_status(status);
+                self.control_center.idle = status;
+            }
+            Message::NightLightStatus(status) => {
+                self.bar.set_night_light_status(status);
+                self.control_center.night_light = status;
+            }
             Message::MonitorChanged { id, name } => {
                 if let Some(wallpaper) = &mut self.wallpaper {
                     let action = wallpaper.output_changed(id, name.as_deref());
@@ -345,6 +374,52 @@ impl App {
         Task::none()
     }
 
+    fn set_night_light(&self, automatic: bool) {
+        if let Some(service) = &self.night_light {
+            if automatic {
+                service.automatic();
+            } else {
+                service.toggle();
+            }
+        }
+    }
+
+    fn control_action(&mut self, message: control_center::Message) -> Task<Message> {
+        use control_center::Message as Control;
+
+        match message {
+            Control::Audio(action) => {
+                if let Some(sequence) = self.control_center.begin_audio_change(&action) {
+                    return Task::perform(action.apply(), move |result| {
+                        Message::AudioChangeFinished {
+                            sequence,
+                            success: result.is_ok(),
+                        }
+                    });
+                }
+            }
+            Control::DoNotDisturb => self.notifications.toggle_do_not_disturb(),
+            Control::KeepAwake { timed } => {
+                if let Some(idle) = &self.idle {
+                    idle.toggle(timed);
+                }
+            }
+            Control::NightLight { automatic } => self.set_night_light(automatic),
+            Control::Settings => return self.open_tool(Tool::Settings),
+            Control::Clipboard if self.clipboard.is_some() => {
+                return self.open_tool(Tool::Clipboard);
+            }
+            Control::Clipboard => {}
+            Control::Notifications => {
+                let close = self.close_tool();
+                let history = notification_actions(self.notifications.show_history());
+                return Task::batch([close, history]);
+            }
+            Control::Close => return self.close_tool(),
+        }
+        Task::none()
+    }
+
     fn open_tool(&mut self, tool: Tool) -> Task<Message> {
         if self.tool.is_some_and(|(_, current)| current == tool) {
             return self.close_tool();
@@ -355,12 +430,18 @@ impl App {
         let (namespace, width, height) = match tool {
             Tool::Settings => ("cubicle-settings", 700, 530),
             Tool::Clipboard => ("cubicle-clipboard", 610, 460),
+            Tool::ControlCenter => ("cubicle-control-center", 430, 420),
         };
         let gap = 8;
         let margin = self.tool_bar.height as i32 + gap;
         let (anchor, margin) = match self.tool_bar.position {
             config::Position::Top => (Anchor::Top, (margin, gap, 0, 0)),
             config::Position::Bottom => (Anchor::Bottom, (0, gap, margin, 0)),
+        };
+        let output = if tool == Tool::ControlCenter {
+            self.bar.output()
+        } else {
+            self.tool_bar.output.as_deref()
         };
         let settings = NewLayerShellSettings {
             size: LayerSize::px(width, height),
@@ -369,11 +450,9 @@ impl App {
             exclusive_zone: Some(-1),
             margin: Some(margin),
             keyboard_interactivity: KeyboardInteractivity::Exclusive,
-            output_option: self
-                .tool_bar
-                .output
-                .clone()
-                .map_or(OutputOption::LastOutput, OutputOption::OutputName),
+            output_option: output.map_or(OutputOption::LastOutput, |output| {
+                OutputOption::OutputName(output.to_owned())
+            }),
             events_transparent: false,
             namespace: Some(namespace.into()),
             blur_option: Default::default(),
@@ -428,12 +507,37 @@ impl App {
                         return clipboard.view(&self.theme).map(Message::Clipboard);
                     }
                 }
+                Tool::ControlCenter => {
+                    return self
+                        .control_center
+                        .view(&self.theme)
+                        .map(Message::ControlCenter);
+                }
             }
         }
         self.bar
-            .view(id)
+            .view(
+                id,
+                &self.control_center,
+                self.tool
+                    .is_some_and(|(_, tool)| tool == Tool::ControlCenter),
+            )
             .map(|view| view.map(Message::Bar))
             .unwrap_or_else(|| space::Space::new().into())
+    }
+}
+
+fn osd_action(action: osd::Action) -> Task<Message> {
+    match action {
+        osd::Action::Task(task) => task.map(Message::Osd),
+        osd::Action::Open {
+            id,
+            settings,
+            timer,
+        } => Task::batch([
+            Task::done(Message::NewLayerShell { id, settings }),
+            timer.map(Message::Osd),
+        ]),
     }
 }
 

@@ -1,4 +1,3 @@
-mod audio;
 mod hardware;
 
 use std::time::Duration;
@@ -13,7 +12,7 @@ use iced_exwlshell::reexport::{
 };
 use tokio::time::{Instant, sleep_until};
 
-use crate::{config, config::Theme, ui::style};
+use crate::{components::audio, config, config::Theme, ui::style};
 
 const WIDTH: u32 = 288;
 const HEIGHT: u32 = 80;
@@ -44,27 +43,15 @@ impl LockKey {
 }
 
 fn subscribe(config: config::Osd) -> Subscription<Message> {
-    if !config.enabled {
+    if !config.enabled || !(config.brightness || config.lock_keys) {
         return Subscription::none();
     }
 
-    let mut subscriptions = Vec::new();
-    if config.volume || config.microphone {
-        let sources = audio::Sources {
-            output: config.volume,
-            microphone: config.microphone,
-        };
-        subscriptions.push(Subscription::run_with(sources, audio::subscribe).map(Message::Event));
-    }
-    if config.brightness || config.lock_keys {
-        let sources = hardware::Sources {
-            brightness: config.brightness,
-            lock_keys: config.lock_keys,
-        };
-        subscriptions
-            .push(Subscription::run_with(sources, hardware::subscribe).map(Message::Event));
-    }
-    Subscription::batch(subscriptions)
+    let sources = hardware::Sources {
+        brightness: config.brightness,
+        lock_keys: config.lock_keys,
+    };
+    Subscription::run_with(sources, hardware::subscribe).map(Message::Event)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -97,6 +84,22 @@ impl Osd {
 
     pub fn subscription(&self) -> Subscription<Message> {
         subscribe(self.config)
+    }
+
+    pub fn audio_update(
+        &mut self,
+        previous: &audio::Snapshot,
+        current: &audio::Snapshot,
+    ) -> Action {
+        let event = if self.config.enabled {
+            audio_event(self.config, previous, current)
+        } else {
+            None
+        };
+        event.map_or_else(
+            || Action::Task(Task::none()),
+            |event| self.update(Message::Event(event)),
+        )
     }
 
     pub fn update(&mut self, message: Message) -> Action {
@@ -149,6 +152,33 @@ impl Osd {
             .filter(|overlay| overlay.id == id)
             .map(|overlay| overlay.view(theme))
     }
+}
+
+fn audio_event(
+    config: config::Osd,
+    previous: &audio::Snapshot,
+    current: &audio::Snapshot,
+) -> Option<Event> {
+    if config.microphone
+        && let (Some(old), Some(current)) = (&previous.microphone, &current.microphone)
+        && old.name == current.name
+        && old.state != current.state
+    {
+        return Some(Event::Microphone {
+            muted: current.state,
+        });
+    }
+    if config.volume
+        && let (Some(old), Some(current)) = (&previous.output, &current.output)
+        && old.name == current.name
+        && (old.state.percent, old.state.muted) != (current.state.percent, current.state.muted)
+    {
+        return Some(Event::Volume {
+            percent: current.state.percent,
+            muted: current.state.muted,
+        });
+    }
+    None
 }
 
 struct Overlay {
@@ -265,6 +295,51 @@ fn deadline(config: config::Osd) -> Instant {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_osd_ignores_baselines_and_respects_disabled_sources() {
+        let track = |sink: &str, source: &str, muted| audio::Snapshot {
+            output: Some(audio::Device {
+                name: sink.into(),
+                state: audio::Volume {
+                    percent: 45,
+                    muted,
+                    channels: vec![29491],
+                },
+            }),
+            microphone: Some(audio::Device {
+                name: source.into(),
+                state: muted,
+            }),
+        };
+        let playing = track("speakers", "microphone", false);
+        let muted = track("speakers", "microphone", true);
+        let other = track("headphones", "headset", true);
+        let mut config = config::Osd::default();
+        assert_eq!(
+            audio_event(config, &audio::Snapshot::default(), &playing),
+            None
+        );
+        assert_eq!(
+            audio_event(config, &playing, &audio::Snapshot::default()),
+            None
+        );
+        assert_eq!(audio_event(config, &playing, &other), None);
+        assert_eq!(
+            audio_event(config, &playing, &muted),
+            Some(Event::Microphone { muted: true })
+        );
+        config.microphone = false;
+        assert_eq!(
+            audio_event(config, &playing, &muted),
+            Some(Event::Volume {
+                percent: 45,
+                muted: true
+            })
+        );
+        config.volume = false;
+        assert_eq!(audio_event(config, &playing, &muted), None);
+    }
 
     #[tokio::test]
     async fn refreshing_overlay_reuses_surface_and_replaces_expired_deadline() {

@@ -17,6 +17,8 @@ spacing = 6
 workspaces = true
 clock = true
 tray = true
+# Group shell controls behind the Controls button.
+control_center = true
 
 [clock]
 show_seconds = false
@@ -40,7 +42,7 @@ history_limit = 50
 do_not_disturb = false
 
 [idle]
-# Track desktop inactivity and show a Keep awake control in the bar.
+# Track desktop inactivity and make the Keep Awake control available.
 enabled = true
 status_seconds = 300
 keep_awake_minutes = 30
@@ -67,7 +69,7 @@ keep_awake_minutes = 30
 # inhibit_when = ["playback", "recording", "media"]
 
 [night_light]
-# Show a bar control for warmer display colors where Wayland gamma is supported.
+# Enable warmer display colors where Wayland gamma control is supported.
 enabled = false
 temperature = 4500 # Kelvin, 2000–6500
 
