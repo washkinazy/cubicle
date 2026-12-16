@@ -10,10 +10,11 @@ Cubicle runs as one Rust executable. `main.rs` loads the configuration and dispa
 | `components/idle` | Owns inactivity timers, media safeguards, logind integration, and the Keep awake inhibitor. Exposes status and accepts commands. |
 | `components/osd` | Observes audio and hardware feedback and owns the overlay and its dismissal timer. |
 | `components/tray` | Hosts StatusNotifier items on D-Bus and exposes item data and actions to panel consumers. |
+| `components/notifications` | Hosts the desktop notification service and owns the popup and history panel. |
 
 The application passes idle status to the bar and forwards Keep awake requests to the idle service. The bar uses the tray service and compositor adapters through their typed interfaces. Shared presentation helpers live in `ui/style.rs`. Configuration parsing and validation are independent of the UI.
 
-Add shell features under `components/` as needed. A notification daemon and its history panel can share a `notifications` component and state. Night light, wallpaper, the configuration panel, and clipboard history can have their own components. Wire a new component’s subscriptions and surfaces through the application.
+Add shell features under `components/` as needed. Night light, wallpaper, the configuration panel, and clipboard history can have their own components. Wire a new component’s subscriptions and surfaces through the application.
 
 ## UI and theme
 
@@ -32,6 +33,10 @@ The tray is a StatusNotifier host over session D-Bus. It joins an existing KDE-c
 ## On-screen display
 
 Observers translate sound-server and kernel state changes into display events. The UI presents the newest event in a themed overlay and refreshes the dismiss timer with each update. The overlay has an empty pointer input region, takes no keyboard focus, and leaves the compositor's usable area unchanged. Add a new feedback type at the event boundary and give it a source and a presentation.
+
+## Notifications
+
+The session D-Bus endpoint passes validated requests through a bounded queue to the notification model. One timer follows the nearest expiry. The UI receives snapshots and submits user actions through the same queue. The model owns the notification lifecycle and verifies sender ownership and the revision of an action before emitting D-Bus signals.
 
 ## Idle tracking
 

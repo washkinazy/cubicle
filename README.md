@@ -6,6 +6,8 @@ The on-screen display (OSD) shows volume, output mute, microphone mute, display 
 
 Cubicle's idle manager adds a **Keep awake** switch to the bar. Optional idle rules can run commands after inactivity and again when activity resumes. See [idle tracking and Keep awake](docs/idle.md).
 
+The optional desktop notification service shows popups and keeps an in-session history with Do Not Disturb. See [notifications setup](docs/notifications.md).
+
 ## Develop
 
 Use Linux with a current stable Rust toolchain, a C linker, `pkg-config`, and the libxkbcommon development files. For an interactive run, use a Wayland session with `zwlr_layer_shell_v1` version 3 or newer. The tray uses the session D-Bus.
@@ -29,7 +31,7 @@ Use [the panel smoke test](docs/testing.md) for compositor, calendar, and tray b
 
 ## Contribute
 
-Open a GitHub pull request into `main` from a feature branch. GitHub requires the **Rust validation** check before merge. It runs formatting, Clippy, a locked build, and the tests, including the isolated D-Bus test.
+Open a GitHub pull request into `main` from a feature branch. GitHub requires the **Rust validation** check before merge. See [contributing](CONTRIBUTING.md) for validation and the [security policy](SECURITY.md) for private vulnerability reports.
 
 ## Install
 

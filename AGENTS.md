@@ -1,6 +1,14 @@
 # Working on Cubicle
 
-Cubicle is a Linux Wayland shell. Keep the panel, compositor IPC, tray D-Bus service, and configuration independently testable. The development and installation commands are in [README.md](README.md). See [the architecture notes](docs/architecture.md) for the module boundaries.
+Cubicle is a Linux Wayland shell. See [README.md](README.md) for development and installation, [CONTRIBUTING.md](CONTRIBUTING.md) for the contributor workflow, and [the architecture notes](docs/architecture.md) for component boundaries.
+
+## Repository map
+
+- `src/main.rs` dispatches CLI commands. `src/app.rs` owns the Iced runtime, subscriptions, and window routing.
+- `src/components/` contains peer shell components. Each component owns its state and behavior. The bar presents controls for other components through their typed interfaces.
+- `src/compositor/` translates Umbriel and niri IPC into shared models. Probe Wayland capabilities for features that depend on optional protocols.
+- `src/config.rs` owns TOML defaults, loading, and validation. Keep option definitions aligned with `config.example.toml` and [the config reference](docs/configuration.md).
+- `src/ui/` contains reusable presentation and theme helpers. `packaging/` and `scripts/` contain the systemd unit and installer.
 
 ## Branch and review workflow
 
@@ -15,8 +23,10 @@ Cubicle is a Linux Wayland shell. Keep the panel, compositor IPC, tray D-Bus ser
 
 ## Conventions
 
-- Use Rust 2024 and commit `Cargo.lock`. Keep protocol types inside the adapters and services that use them.
-- Keep IPC and D-Bus work off the UI update path. Test protocol parsing with fixtures or isolated sockets.
+- Use Rust 2024 and keep `Cargo.lock` checked in. Keep protocol types inside the adapters and services that use them. Prefer safe Rust and document the safety invariants of any necessary FFI.
+- Keep blocking IPC, D-Bus requests, image decoding, and filesystem work off the UI update path. Prefer subscriptions and one-shot deadlines. When a source requires polling, bound the interval and lifetime and document the reason.
+- Treat session D-Bus payloads, compositor events, paths, clipboard data, and image inputs as external data. Bound their size and lifetime. Pass subprocess arguments directly as argv. Preserve ownership checks when exposing actions over IPC.
+- When adding a settings writer, validate with the same parser as `cubicle check-config`. Commit complete files atomically and preserve other edits or report a conflict. Keep the last valid state when a watched config becomes invalid.
 - If you add or change a config option, update its defaults, `config.example.toml`, and [the config reference](docs/configuration.md) together. The CLI embeds the example as its init template.
-- Use temporary config and runtime directories for tests. Start a nested or disposable compositor for checks that change workspace focus.
-- Run the private D-Bus test in GitHub Actions when testing from an SELinux-enforcing sandbox with `NoNewPrivs`. Starting `dbus-run-session` from that sandbox can trigger host SELinux alerts. A nested Wayland test that does not exercise D-Bus can run with both bus addresses pointed at unused temporary paths.
+- Run `just check` before the audit. Exercise changed Wayland surfaces in nested or disposable Umbriel and niri sessions as applicable. Use temporary config and runtime directories, fake mutating commands, and fixture media or clipboard data. Keep personal content, real hostnames, and local paths out of screenshots and fixtures.
+- Run private D-Bus tests in GitHub Actions when testing from the SELinux-enforcing sandbox with `NoNewPrivs`. Starting `dbus-run-session` from that sandbox can trigger host SELinux alerts. A nested Wayland test that does not exercise D-Bus can run with both bus addresses pointed at unused temporary paths.

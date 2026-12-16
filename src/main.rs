@@ -13,6 +13,7 @@ Commands:
   run           Launch the Wayland bar (default)
   init          Create a complete example config without overwriting an existing file
   check-config  Validate a config file
+  notifications Open the running shell's notification history
   lock          Start the configured locker and wait for confirmation
   suspend       Lock, then suspend the system
 
@@ -49,11 +50,16 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
                     args.next().ok_or("--config requires a path")?,
                 ));
             }
-            Some("run" | "init" | "check-config" | "lock" | "suspend") if command.is_none() => {
+            Some("run" | "init" | "check-config" | "notifications" | "lock" | "suspend")
+                if command.is_none() =>
+            {
                 command = arg.into_string().ok();
             }
             _ => return Err(format!("unexpected argument {:?}; see --help", arg).into()),
         }
+    }
+    if command.as_deref() == Some("notifications") {
+        return components::notifications::open_history();
     }
     let using_default_path = path.is_none();
     let path = path.map_or_else(config::default_path, Ok)?;

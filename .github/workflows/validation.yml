@@ -44,3 +44,6 @@ jobs:
 
       - name: Test the tray on a private D-Bus session
         run: dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo +stable test --locked status_notifier_round_trip -- --ignored
+
+      - name: Test notifications on a private D-Bus session
+        run: dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo +stable test --locked notification_service_round_trip -- --ignored
