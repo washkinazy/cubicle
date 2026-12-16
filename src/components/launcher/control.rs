@@ -156,8 +156,8 @@ mod tests {
                 .await
                 .expect_err("the notification service accepted the launcher shortcut");
             assert!(
-                matches!(&rejection, zbus::Error::MethodError(name, ..)
-                    if name.as_str() == "org.freedesktop.DBus.Error.UnknownObject"),
+                matches!(&rejection, zbus::Error::FDO(error)
+                    if matches!(error.as_ref(), Error::UnknownObject(_))),
                 "expected UnknownObject from the notification service, got {rejection:?}",
             );
             assert!(matches!(
