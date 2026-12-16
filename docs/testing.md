@@ -15,6 +15,12 @@ target/debug/cubicle --config "$config_dir/config.toml" run
 4. Launch an app that exports a StatusNotifier item. Check that its icon appears on the right, test its activation and context menu, then exit the app and check that the item disappears. For an item that exports a DBusMenu, open a submenu and activate an enabled row. Verify that a changing icon or status updates even with the clock disabled.
 5. Disable each module in turn and relaunch. Check that the remaining modules are visible and the clock stays centered.
 
+## Visual settings and snapshots
+
+`just test` renders a narrow panel and calendar with Iced's headless tiny-skia renderer at 1× and 1.5×. The test checks panel colors, clock centering, popup direction, and the current-day accent. It uses a fixed date and no desktop services.
+
+In a nested session, change a color and the bar edge in **Settings**. Check that the preview changes while the running bar stays in place. Open **Changes** to inspect the TOML lines, then save and check the live theme. Use temporary files to test an invalid draft and a wallpaper accent. On a nested compositor with multiple outputs, repeat with different output scales and both bar edges to check actual Wayland placement.
+
 ## OSD smoke test
 
 1. Start Cubicle and check that no OSD appears until an observed value changes.

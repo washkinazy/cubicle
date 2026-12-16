@@ -12,7 +12,7 @@ The optional desktop notification service shows popups and keeps an in-session h
 
 Cubicle can manage a static wallpaper per output and apply warmer display colors on compositors with Wayland gamma control. Both features are opt-in. See [Night Light and wallpaper](docs/display.md).
 
-The **Settings** panel edits and validates the same TOML file as the CLI. Optional clipboard history keeps regular clipboard text in memory and lets you search, copy, and remove entries. See [settings and clipboard history](docs/settings-clipboard.md).
+The **Settings** panel previews Appearance and Bar changes, shows a TOML diff, and edits the same configuration file as the CLI. Optional clipboard history keeps regular clipboard text in memory and lets you search, copy, and remove entries. See [settings and clipboard history](docs/settings-clipboard.md).
 
 ## Develop
 

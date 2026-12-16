@@ -22,3 +22,6 @@ wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 zbus = { version = "5.19", default-features = false, features = ["tokio"] }
+
+[dev-dependencies]
+iced = { version = "0.14", default-features = false, features = ["advanced"] }

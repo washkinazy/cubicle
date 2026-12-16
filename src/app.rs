@@ -24,7 +24,7 @@ use crate::{
     },
     compositor::Discovery,
     config::{self, Config},
-    ui::style,
+    ui::{accent, style},
 };
 
 pub fn run(config: Config, config_path: PathBuf) -> config::Result<()> {
@@ -114,6 +114,7 @@ struct App {
     idle: Option<idle::Service>,
     night_light: Option<night_light::Service>,
     wallpaper: Option<wallpaper::Wallpaper>,
+    configured_theme: config::Theme,
     theme: config::Theme,
     shell_events: ShellReceiver,
     tool: Option<(Id, Tool)>,
@@ -161,6 +162,7 @@ impl App {
             idle,
             night_light,
             wallpaper,
+            configured_theme: theme.clone(),
             theme,
             shell_events,
             tool: None,
@@ -292,8 +294,9 @@ impl App {
             Message::Settings(message) => {
                 let update = self.settings.update(message);
                 if let Some(config) = update.apply {
-                    self.theme = config.theme.clone();
+                    self.configured_theme = config.theme.clone();
                     self.bar.apply_settings(&config);
+                    self.resolve_theme();
                 }
                 return update.task.map(Message::Settings);
             }
@@ -316,6 +319,7 @@ impl App {
             Message::MonitorChanged { id, name } => {
                 if let Some(wallpaper) = &mut self.wallpaper {
                     let action = wallpaper.output_changed(id, name.as_deref());
+                    self.resolve_theme();
                     let load = action.task.map(Message::Wallpaper);
                     if let Some((id, settings)) = action.open {
                         return Task::batch([
@@ -328,12 +332,16 @@ impl App {
             }
             Message::MonitorRemoved(output) => {
                 if let Some(wallpaper) = &mut self.wallpaper {
-                    return wallpaper.output_removed(output).map(Message::Wallpaper);
+                    let task = wallpaper.output_removed(output).map(Message::Wallpaper);
+                    self.resolve_theme();
+                    return task;
                 }
             }
             Message::Wallpaper(message) => {
                 if let Some(wallpaper) = &mut self.wallpaper {
-                    return wallpaper.update(message).map(Message::Wallpaper);
+                    let task = wallpaper.update(message).map(Message::Wallpaper);
+                    self.resolve_theme();
+                    return task;
                 }
             }
             Message::LayerOpened(id) => {
@@ -353,7 +361,10 @@ impl App {
                 }
             }
             Message::Resized(id, size) => self.bar.resized(id, size),
-            Message::OutputChanged(id, output) => self.bar.output_changed(id, output),
+            Message::OutputChanged(id, output) => {
+                self.bar.output_changed(id, output);
+                self.resolve_theme();
+            }
             Message::WindowClosed(id) => {
                 if self.bar.window_closed(id) {
                     return iced::exit();
@@ -366,7 +377,9 @@ impl App {
                     return notification_actions(self.notifications.window_closed(id));
                 }
                 if let Some(wallpaper) = &mut self.wallpaper {
-                    return wallpaper.window_closed(id).map(Message::Wallpaper);
+                    let task = wallpaper.window_closed(id).map(Message::Wallpaper);
+                    self.resolve_theme();
+                    return task;
                 }
             }
             _ => {}
@@ -418,6 +431,18 @@ impl App {
             Control::Close => return self.close_tool(),
         }
         Task::none()
+    }
+
+    fn resolve_theme(&mut self) {
+        let sample = self
+            .wallpaper
+            .as_ref()
+            .and_then(|wallpaper| wallpaper.current_accent(self.bar.output_name()));
+        let theme = accent::resolve(&self.configured_theme, sample);
+        if self.theme != theme {
+            self.bar.set_theme(theme.clone());
+            self.theme = theme;
+        }
     }
 
     fn open_tool(&mut self, tool: Tool) -> Task<Message> {
@@ -501,7 +526,18 @@ impl App {
             && window == id
         {
             match tool {
-                Tool::Settings => return self.settings.view(&self.theme).map(Message::Settings),
+                Tool::Settings => {
+                    let draft = self.settings.draft();
+                    let output = draft.bar.output.as_deref().or(self.bar.output_name());
+                    let sample = self
+                        .wallpaper
+                        .as_ref()
+                        .and_then(|wallpaper| wallpaper.accent(&draft.wallpaper, output));
+                    return self
+                        .settings
+                        .view(&self.theme, sample)
+                        .map(Message::Settings);
+                }
                 Tool::Clipboard => {
                     if let Some(clipboard) = &self.clipboard {
                         return clipboard.view(&self.theme).map(Message::Clipboard);

@@ -2,7 +2,11 @@
 
 ## Settings
 
-Open **Settings** through **Controls** in the bar. Edit the full TOML file or use the shortcuts for clock seconds, the 24-hour clock, and the OSD. The shortcuts edit the draft and retain existing TOML comments. **Validate** checks the draft using the same parser as `cubicle check-config`. **Save** writes it to the same file selected at launch, including a file specified with `--config`.
+Open **Settings** through **Controls** in the bar. **Appearance** and **Bar** contain searchable controls with a draft preview. Enter colors as six-digit hex values. Use **Set** or Enter to apply an edited input to the draft. Buttons and toggles update the draft directly. The preview uses the last valid draft while the TOML is incomplete or invalid.
+
+Open **TOML** to edit the complete file and **Changes** to compare the exact changed lines with the loaded file before saving. Visual controls retain existing TOML comments on edited values. **Validate** checks the draft with the same parser as `cubicle check-config`. **Save** writes the single file selected at launch, including a file specified with `--config`.
+
+The accent comes from your configured theme by default. Select **Wallpaper** under **Accent source** to use a color sampled from the decoded wallpaper on the bar's output. Cubicle checks the resulting accent and text colors against the configured surfaces and the range of backgrounds visible through the bar. The configured accent stays in use while wallpaper is disabled, unavailable, or unable to provide sufficient contrast. The preview uses a wallpaper sample already loaded for the selected image.
 
 Cubicle checks for external edits before atomically replacing the file. An independent editor can still write between the final check and replacement, so avoid saving in two editors at the same time. If the save reports a conflict, copy your edits, reload the file, and reapply them. The panel saves regular config files owned by you with a single link and standard mode permissions. For a symlink, hard-linked file, or file with a POSIX access ACL, use your usual editor. Newly created config files are private to the user and omit ACLs inherited from the configuration directory.
 
