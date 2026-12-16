@@ -16,6 +16,7 @@ Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOM
 | `modules.workspaces` | `true` | Show workspace buttons. |
 | `modules.clock` | `true` | Show the clock and allow opening the calendar. |
 | `modules.tray` | `true` | Connect to the session D-Bus and show tray items. |
+| `modules.control_center` | `true` | Group shell controls in the Controls popover. Set to `false` to show Settings, Clipboard, Notifications, Keep Awake, and Night Light directly in the bar when enabled. |
 | `clock.show_seconds` | `false` | Include seconds in the time. |
 | `clock.use_24_hour` | `true` | Use a 24-hour clock. Set `false` for a 12-hour clock with AM or PM. |
 | `osd.enabled` | `true` | Enable the on-screen display and its observers. |
@@ -29,7 +30,7 @@ Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOM
 | `notifications.timeout_ms` | `5000` | Default notification lifetime in milliseconds, from 1000 to 30000. |
 | `notifications.history_limit` | `50` | Number of entries retained in memory, from 1 to 200. |
 | `notifications.do_not_disturb` | `false` | Start with ordinary popups silenced. Critical popups still appear and all entries go to history. |
-| `idle.enabled` | `true` | Enable idle tracking, the Keep awake button, and configured idle rules. |
+| `idle.enabled` | `true` | Enable idle tracking, the Keep Awake control, and configured idle rules. |
 | `idle.status_seconds` | `300` | Show Idle after this many inactive seconds, from 1 to 86400. |
 | `idle.keep_awake_minutes` | `30` | Duration of the timed Keep awake preset, from 1 to 1440 minutes. |
 | `idle.logind.lock_unit` | Unset | A systemd user locker with `Type=notify`. Enables handling of logind lock and sleep events and supplies the locker for built-in actions. |
@@ -39,7 +40,7 @@ Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOM
 | `idle.rules[].action` | Optional | Built-in `"lock"` or `"suspend"`. Requires `idle.logind.lock_unit`. |
 | `idle.rules[].inhibit_when` | `[]` | Activity that pauses this rule. Choose any of `"playback"`, `"recording"`, and `"media"`. |
 | `idle.rules[].resume` | `[]` | Optional executable and arguments to run when activity resumes after that rule fired. |
-| `night_light.enabled` | `false` | Enable the bar switch and Night Light service where gamma control is available. |
+| `night_light.enabled` | `false` | Enable the Night Light control and service where gamma control is available. |
 | `night_light.temperature` | `4500` | Warm gamma target in Kelvin, from 2000 to 6500. 6500 leaves the gamma unchanged. |
 | `night_light.schedule.start` | Unset | Local start time in `HH:MM` format, inclusive. Provide both times to use a fixed schedule. |
 | `night_light.schedule.end` | Unset | Local end time in `HH:MM` format, exclusive. An end before the start extends the interval past midnight. |

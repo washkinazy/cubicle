@@ -2,7 +2,7 @@
 
 ## Settings
 
-Open **Settings** from the bar. Edit the full TOML file or use the shortcuts for clock seconds, the 24-hour clock, and the OSD. The shortcuts edit the draft and retain existing TOML comments. **Validate** checks the draft using the same parser as `cubicle check-config`. **Save** writes it to the same file selected at launch, including a file specified with `--config`.
+Open **Settings** through **Controls** in the bar. Edit the full TOML file or use the shortcuts for clock seconds, the 24-hour clock, and the OSD. The shortcuts edit the draft and retain existing TOML comments. **Validate** checks the draft using the same parser as `cubicle check-config`. **Save** writes it to the same file selected at launch, including a file specified with `--config`.
 
 Cubicle checks for external edits before atomically replacing the file. An independent editor can still write between the final check and replacement, so avoid saving in two editors at the same time. If the save reports a conflict, copy your edits, reload the file, and reapply them. The panel saves regular config files owned by you with a single link and standard mode permissions. For a symlink, hard-linked file, or file with a POSIX access ACL, use your usual editor. Newly created config files are private to the user and omit ACLs inherited from the configuration directory.
 
@@ -10,7 +10,7 @@ Cubicle watches the file for edits, including editors that replace the file on s
 
 ## Clipboard history
 
-Set `clipboard.enabled = true` and restart Cubicle to expose the **Clipboard** button. The feature uses the first Wayland seat, preferring `ext-data-control-v1` with `wlr-data-control` as a fallback. It captures UTF-8 text from the regular clipboard and loads the current regular selection when capture starts.
+Set `clipboard.enabled = true` and restart Cubicle to expose **Clipboard** under **Controls**. The feature uses the first Wayland seat, preferring `ext-data-control-v1` with `wlr-data-control` as a fallback. It captures UTF-8 text from the regular clipboard and loads the current regular selection when capture starts.
 
 Search the history or click **Copy** to offer an entry as the current clipboard selection. **Remove** deletes an entry, and **Clear** discards the list. **Pause capture** stops new captures until you resume. These controls preserve the current clipboard selection.
 
