@@ -18,6 +18,7 @@ pub struct Config {
     pub modules: Modules,
     pub clock: Clock,
     pub osd: Osd,
+    pub notifications: Notifications,
     pub idle: Idle,
     pub theme: Theme,
 }
@@ -125,6 +126,26 @@ impl Default for Osd {
             lock_keys: true,
             timeout_ms: 1500,
             bottom_margin: 80,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Notifications {
+    pub enabled: bool,
+    pub timeout_ms: u64,
+    pub history_limit: usize,
+    pub do_not_disturb: bool,
+}
+
+impl Default for Notifications {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            timeout_ms: 5000,
+            history_limit: 50,
+            do_not_disturb: false,
         }
     }
 }
@@ -290,6 +311,16 @@ pub fn parse(source: &str) -> Result<Config> {
             "osd.bottom_margin",
             config.osd.bottom_margin <= 240,
             "0–240",
+        ),
+        (
+            "notifications.timeout_ms",
+            (1000..=30000).contains(&config.notifications.timeout_ms),
+            "1000–30000",
+        ),
+        (
+            "notifications.history_limit",
+            (1..=200).contains(&config.notifications.history_limit),
+            "1–200",
         ),
         (
             "idle.status_seconds",

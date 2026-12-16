@@ -32,6 +32,13 @@ lock_keys = true # Caps Lock, Num Lock, and Scroll Lock
 timeout_ms = 1500
 bottom_margin = 80 # logical pixels
 
+[notifications]
+# Enable after preparing to replace the current desktop notification service.
+enabled = false
+timeout_ms = 5000
+history_limit = 50
+do_not_disturb = false
+
 [idle]
 # Track desktop inactivity and show a Keep awake control in the bar.
 enabled = true

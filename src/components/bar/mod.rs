@@ -68,6 +68,7 @@ pub(crate) enum Message {
     ShiftMonth(i32),
     CalendarToday,
     ToggleAwake(bool),
+    ToggleNotifications,
 }
 
 pub(crate) enum Action {
@@ -78,6 +79,7 @@ pub(crate) enum Action {
         settings: IcedNewPopupSettings,
     },
     ToggleAwake(bool),
+    ToggleNotifications,
 }
 
 pub(crate) struct Bar {
@@ -96,6 +98,7 @@ pub(crate) struct Bar {
     calendar: Option<(Id, Month)>,
     keep_awake_minutes: Option<u32>,
     idle_status: idle::Status,
+    notifications_enabled: bool,
     tray: Option<Tray>,
     tray_items: Vec<TrayItem>,
     tray_pending: bool,
@@ -123,6 +126,7 @@ impl Bar {
                 .enabled
                 .then_some(config.idle.keep_awake_minutes),
             idle_status: idle::Status::default(),
+            notifications_enabled: config.notifications.enabled,
             tray: None,
             tray_items: Vec::new(),
             tray_pending: false,
@@ -214,6 +218,7 @@ impl Bar {
     pub fn update(&mut self, message: Message) -> Action {
         match message {
             Message::ToggleAwake(timed) => return Action::ToggleAwake(timed),
+            Message::ToggleNotifications => return Action::ToggleNotifications,
             Message::Tick => {
                 if self.modules.clock {
                     self.now = LocalTime::now();
@@ -400,6 +405,13 @@ impl Bar {
             self.keep_awake_minutes
                 .into_iter()
                 .map(|minutes| keep_awake::view(self.idle_status, minutes, &self.theme))
+                .chain(self.notifications_enabled.then(|| {
+                    button(text("Notifications").size(13))
+                        .style(style::control(&self.theme, false))
+                        .padding([4, 8])
+                        .on_press(Message::ToggleNotifications)
+                        .into()
+                }))
                 .chain(self.tray_items.iter().map(|item| item.view(&self.theme))),
         )
         .align_y(Alignment::Center)

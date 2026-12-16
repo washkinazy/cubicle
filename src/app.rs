@@ -9,7 +9,7 @@ use iced_exwlshell::{settings::Settings, to_exwlshell_message};
 use iced_wayland_subscriber::shell::{self, ShellEvent, ShellReceiver, ShellType};
 
 use crate::{
-    components::{bar, idle, osd},
+    components::{bar, idle, notifications, osd},
     compositor::Discovery,
     config::{self, Config},
     ui::style,
@@ -60,6 +60,7 @@ pub fn run(config: Config) -> config::Result<()> {
 enum Message {
     Bar(bar::Message),
     Osd(osd::Message),
+    Notifications(notifications::Message),
     IdleStatus(idle::Status),
     LayerOpened(Id),
     Resized(Id, Size),
@@ -70,6 +71,7 @@ enum Message {
 struct App {
     bar: bar::Bar,
     osd: osd::Osd,
+    notifications: notifications::Notifications,
     idle: Option<idle::Service>,
     theme: config::Theme,
     shell_events: ShellReceiver,
@@ -84,10 +86,12 @@ impl App {
     ) -> (Self, Task<Message>) {
         let theme = config.theme.clone();
         let osd = osd::Osd::new(config.osd);
+        let notifications = notifications::Notifications::new(config.notifications, &config.bar);
         let (bar, task) = bar::Bar::new(config, compositor);
         let app = Self {
             bar,
             osd,
+            notifications,
             idle,
             theme,
             shell_events,
@@ -107,6 +111,9 @@ impl App {
                 _ => None,
             }),
             self.osd.subscription().map(Message::Osd),
+            self.notifications
+                .subscription()
+                .map(Message::Notifications),
             self.idle
                 .as_ref()
                 .map_or_else(Subscription::none, |service| {
@@ -130,7 +137,13 @@ impl App {
                         idle.toggle(timed);
                     }
                 }
+                bar::Action::ToggleNotifications => {
+                    return notification_actions(self.notifications.toggle_history());
+                }
             },
+            Message::Notifications(message) => {
+                return notification_actions(self.notifications.update(message));
+            }
             Message::Osd(message) => match self.osd.update(message) {
                 osd::Action::Task(task) => return task.map(Message::Osd),
                 osd::Action::Open {
@@ -146,7 +159,7 @@ impl App {
             },
             Message::IdleStatus(status) => self.bar.set_idle_status(status),
             Message::LayerOpened(id) => {
-                if !self.osd.owns(id) && self.bar.panel_opened(id) {
+                if !self.osd.owns(id) && !self.notifications.owns(id) && self.bar.panel_opened(id) {
                     return window::size(id).map(move |size| Message::Resized(id, size));
                 }
             }
@@ -157,6 +170,9 @@ impl App {
                     return iced::exit();
                 }
                 self.osd.window_closed(id);
+                if self.notifications.owns(id) {
+                    return notification_actions(self.notifications.window_closed(id));
+                }
             }
             _ => {}
         }
@@ -167,9 +183,21 @@ impl App {
         if let Some(view) = self.osd.view(id, &self.theme) {
             return view.map(Message::Osd);
         }
+        if let Some(view) = self.notifications.view(id, &self.theme) {
+            return view.map(Message::Notifications);
+        }
         self.bar
             .view(id)
             .map(|view| view.map(Message::Bar))
             .unwrap_or_else(|| space::Space::new().into())
     }
+}
+
+fn notification_actions(actions: Vec<notifications::Action>) -> Task<Message> {
+    Task::batch(actions.into_iter().map(|action| match action {
+        notifications::Action::Open(id, settings) => {
+            Task::done(Message::NewLayerShell { id, settings })
+        }
+        notifications::Action::Close(id) => window::close(id),
+    }))
 }

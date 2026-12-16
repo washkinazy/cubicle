@@ -25,6 +25,10 @@ Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOM
 | `osd.lock_keys` | `true` | Show Caps Lock, Num Lock, and Scroll Lock transitions reported by Linux input LEDs. |
 | `osd.timeout_ms` | `1500` | Time in milliseconds to keep the display visible after the latest change, from 250 to 10000. |
 | `osd.bottom_margin` | `80` | Bottom inset in logical pixels, from 0 to 240. |
+| `notifications.enabled` | `false` | Offer a desktop notification service, popups, and a history panel. |
+| `notifications.timeout_ms` | `5000` | Default notification lifetime in milliseconds, from 1000 to 30000. |
+| `notifications.history_limit` | `50` | Number of entries retained in memory, from 1 to 200. |
+| `notifications.do_not_disturb` | `false` | Start with ordinary popups silenced. Critical popups still appear and all entries go to history. |
 | `idle.enabled` | `true` | Enable idle tracking, the Keep awake button, and configured idle rules. |
 | `idle.status_seconds` | `300` | Show Idle after this many inactive seconds, from 1 to 86400. |
 | `idle.keep_awake_minutes` | `30` | Duration of the timed Keep awake preset, from 1 to 1440 minutes. |
