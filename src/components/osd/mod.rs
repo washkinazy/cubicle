@@ -1,5 +1,7 @@
 mod hardware;
 
+pub(crate) use hardware::backlight_available;
+
 use std::time::Duration;
 
 use iced::{

@@ -8,6 +8,8 @@ Cubicle shows an overlay near the bottom center of the output selected by the co
 - **Display brightness.** Brightness changes reported under `/sys/class/backlight`. External monitors controlled exclusively through DDC/CI usually do not expose a device there. [Linux backlight interface](https://kernel.org/doc/html/latest/admin-guide/abi-stable.html)
 - **Caps Lock, Num Lock, and Scroll Lock.** Changes to the keyboard indicators Linux exposes under `/sys/class/leds`. Detection depends on the keyboard and whether the compositor updates its indicators. [Linux LED class](https://kernel.org/doc/html/latest/leds/leds-class.html)
 
+Display brightness follows kernel backlight notifications, with a one-second polling fallback for readable backlights when the notification socket is unavailable. Readable lock indicators are checked every 200 ms because sysfs keyboard LEDs do not reliably send change notifications. When no matching lock LED is readable, the shell only checks for devices every ten seconds. If backlight notifications are unavailable and no backlight is readable, backlight discovery also runs every ten seconds.
+
 The first reading establishes a baseline silently. If a feature has no readable device or service, the other observers continue working. The OSD needs no elevated privileges.
 
 ## Configuration and shortcuts

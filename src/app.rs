@@ -1,4 +1,4 @@
-mod wayland;
+pub(crate) mod wayland;
 
 use std::path::PathBuf;
 
