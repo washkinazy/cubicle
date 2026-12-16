@@ -238,7 +238,7 @@ impl Bar {
         true
     }
 
-    fn panel_id(&self) -> Option<Id> {
+    pub fn panel_id(&self) -> Option<Id> {
         match self.panel {
             Panel::Open(id) => Some(id),
             _ => None,
@@ -378,12 +378,7 @@ impl Bar {
             Message::TrayMenuEntry(id) => return self.tray_menu_entry(id),
             Message::TrayMenuBack => self.tray_menu_back(),
             Message::ClosePopup => {
-                let popup = self
-                    .calendar
-                    .take()
-                    .map(|(id, _)| id)
-                    .or_else(|| self.take_tray_menu());
-                return Action::Task(popup.map_or_else(Task::none, window::close));
+                return Action::Task(self.take_popup().map_or_else(Task::none, window::close));
             }
             Message::OperationDone(Err(message)) => eprintln!("cubicle: {message}"),
             Message::ShowCalendar if self.calendar.is_none() => {
@@ -467,6 +462,36 @@ impl Bar {
         let id = Id::unique();
         self.calendar = Some((id, now.month));
         Action::OpenPopup { id, settings }
+    }
+
+    pub fn take_popup(&mut self) -> Option<Id> {
+        let calendar = self.calendar.take().map(|(id, _)| id);
+        let tray = self.take_tray_menu();
+        calendar.or(tray)
+    }
+
+    pub fn right_popup(&self, size: PixelSize) -> Option<IcedNewPopupSettings> {
+        let parent = self.panel_id()?;
+        let (anchor, gravity, y) = match self.settings.position {
+            Position::Top => (
+                PopupAnchor::BottomRight,
+                PopupGravity::BottomLeft,
+                self.settings.height as i32 - 1,
+            ),
+            Position::Bottom => (PopupAnchor::TopRight, PopupGravity::TopLeft, 0),
+        };
+        let width = self.panel_width.round() as i32;
+        let right = (width - i32::from(self.settings.padding)).clamp(0, (width - 1).max(0));
+        Some(
+            IcedNewPopupSettings::new(
+                parent,
+                size,
+                PopupPosition::new(right, y),
+                PixelSize::px(1, 1),
+            )
+            .anchor(anchor)
+            .gravity(gravity),
+        )
     }
 
     pub fn view(

@@ -1,10 +1,11 @@
 pub(crate) mod wayland;
 
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
 use iced::{
     Color, Element, Size, Subscription, Task, Theme, event,
     keyboard::{self, Key, key::Named},
+    mouse, touch,
     widget::space,
     window::{self, Id},
 };
@@ -12,7 +13,7 @@ use iced_exwlshell::{
     ExWlSettings,
     reexport::{
         Anchor, KeyboardInteractivity, Layer, LayerSize, Margin, NewLayerShellSettings,
-        OutputOption,
+        OutputOption, PixelSize,
     },
     settings::{LayerShellSettings, StartMode},
     to_exwlshell_message,
@@ -72,8 +73,10 @@ pub fn run(config: Config, config_path: PathBuf, wallpaper_path: PathBuf) -> con
         background_color: Color::TRANSPARENT,
         text_color: style::color(state.theme.foreground),
     })
-    .on_new_shell(|info| {
-        (info.shell == ShellType::LayerShell).then_some(Message::LayerOpened(info.window))
+    .on_new_shell(|info| match info.shell {
+        ShellType::LayerShell => Some(Message::LayerOpened(info.window)),
+        ShellType::PopUp => Some(Message::PopupOpened(info.window)),
+        _ => None,
     })
     .subscription(App::subscription)
     .run()?;
@@ -94,6 +97,9 @@ enum Message {
     Launcher(launcher::Message),
     LauncherKey(Id, launcher::Message),
     CloseTool(Id),
+    DismissControlsFromBar(Id, Id),
+    FocusControlsParent(Id, Id),
+    ShowControlsPopup(Id, Id),
     IdleStatus(idle::Status),
     NightLightStatus(night_light::Status),
     Wallpaper(wallpaper::Message),
@@ -102,6 +108,7 @@ enum Message {
     MonitorChanged { id: u32, name: Option<String> },
     MonitorRemoved(u32),
     LayerOpened(Id),
+    PopupOpened(Id),
     Resized(Id, Size),
     WindowClosed(Id),
     OutputChanged(Id, Option<String>),
@@ -113,6 +120,13 @@ enum Tool {
     Clipboard,
     ControlCenter,
     Wallpaper,
+}
+
+#[derive(PartialEq, Eq)]
+enum ControlCenterPopup {
+    Closed,
+    WaitingForFocus,
+    Requested,
 }
 
 struct App {
@@ -131,6 +145,8 @@ struct App {
     theme: config::Theme,
     shell_events: ShellReceiver,
     tool: Option<(Id, Tool)>,
+    control_center_popup: ControlCenterPopup,
+    closing_popup: Option<Id>,
     tool_bar: config::Bar,
     config_path: PathBuf,
     clipboard: Option<clipboard::Clipboard>,
@@ -185,6 +201,8 @@ impl App {
             theme,
             shell_events,
             tool: None,
+            control_center_popup: ControlCenterPopup::Closed,
+            closing_popup: None,
             tool_bar,
             config_path,
             clipboard,
@@ -283,11 +301,45 @@ impl App {
             } else {
                 Subscription::none()
             },
+            if let Some((popup, Tool::ControlCenter)) = self.tool {
+                let dismiss = event::listen_with(|event, status, id| match (event, status) {
+                    (
+                        iced::Event::Mouse(mouse::Event::ButtonPressed(_))
+                        | iced::Event::Touch(touch::Event::FingerPressed { .. }),
+                        event::Status::Ignored,
+                    )
+                    | (
+                        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                            key: Key::Named(Named::Escape),
+                            ..
+                        }),
+                        _,
+                    ) => Some(id),
+                    _ => None,
+                })
+                .with(popup)
+                .map(|(popup, bar)| Message::DismissControlsFromBar(popup, bar));
+                let focused = event::listen_with(|event, _, id| {
+                    matches!(event, iced::Event::Window(window::Event::Focused)).then_some(id)
+                })
+                .with(popup)
+                .map(|(popup, bar)| Message::ShowControlsPopup(popup, bar));
+                Subscription::batch([dismiss, focused])
+            } else {
+                Subscription::none()
+            },
         ])
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::Bar(message @ (bar::Message::Switch(_) | bar::Message::TrayAction(_, _)))
+                if self
+                    .tool
+                    .is_some_and(|(_, tool)| tool == Tool::ControlCenter) =>
+            {
+                return self.close_tool().chain(Task::done(Message::Bar(message)));
+            }
             Message::Bar(message) => match self.bar.update(message) {
                 bar::Action::None => {}
                 bar::Action::Task(task) => return task.map(Message::Bar),
@@ -295,6 +347,22 @@ impl App {
                     return Task::done(Message::NewLayerShell { id, settings });
                 }
                 bar::Action::OpenPopup { id, settings } => {
+                    if self.closing_popup.is_some()
+                        || self
+                            .tool
+                            .is_some_and(|(_, tool)| tool == Tool::ControlCenter)
+                    {
+                        // The dismissal click can reach the bar. Do not open a sibling
+                        // popup while the compositor still holds the previous grab.
+                        let _ = self.bar.window_closed(id);
+                        if self
+                            .tool
+                            .is_some_and(|(_, tool)| tool == Tool::ControlCenter)
+                        {
+                            return self.close_tool();
+                        }
+                        return Task::none();
+                    }
                     return Task::done(Message::NewPopUp { id, settings });
                 }
                 bar::Action::NightLight { reset } => self.set_night_light(reset),
@@ -386,6 +454,40 @@ impl App {
             Message::CloseTool(id) if self.tool.is_some_and(|(window, _)| window == id) => {
                 return self.close_tool();
             }
+            Message::DismissControlsFromBar(popup, bar)
+                if self.tool == Some((popup, Tool::ControlCenter))
+                    && self.bar.panel_id() == Some(bar) =>
+            {
+                return self.close_tool();
+            }
+            Message::FocusControlsParent(popup, bar)
+                if self.control_center_popup == ControlCenterPopup::Closed
+                    && self.tool == Some((popup, Tool::ControlCenter))
+                    && self.bar.panel_id() == Some(bar) =>
+            {
+                self.control_center_popup = ControlCenterPopup::WaitingForFocus;
+                // Acquire keyboard focus before the popup takes the grab. The deadline
+                // still opens the popup if the compositor keeps keyboard focus elsewhere.
+                return self
+                    .control_center_keyboard(KeyboardInteractivity::Exclusive)
+                    .chain(Task::perform(
+                        tokio::time::sleep(Duration::from_millis(150)),
+                        move |()| Message::ShowControlsPopup(popup, bar),
+                    ));
+            }
+            Message::ShowControlsPopup(popup, bar)
+                if self.control_center_popup == ControlCenterPopup::WaitingForFocus
+                    && self.tool == Some((popup, Tool::ControlCenter))
+                    && self.bar.panel_id() == Some(bar) =>
+            {
+                self.control_center_popup = ControlCenterPopup::Requested;
+                if let Some(settings) = self.bar.right_popup(PixelSize::px(430, 420)) {
+                    return Task::done(Message::NewPopUp {
+                        id: popup,
+                        settings,
+                    });
+                }
+            }
             Message::IdleStatus(status) => {
                 self.bar.set_idle_status(status);
                 self.control_center.idle = status;
@@ -443,19 +545,38 @@ impl App {
                     return window::close(id);
                 }
             }
+            Message::PopupOpened(id) if self.closing_popup == Some(id) => {
+                // A close can reach the backend before the pending popup does.
+                // Retry once the native window is available and wait for WindowClosed.
+                return window::close(id);
+            }
             Message::Resized(id, size) => self.bar.resized(id, size),
             Message::OutputChanged(id, output) => {
                 self.bar.output_changed(id, output);
                 self.resolve_theme();
             }
             Message::WindowClosed(id) => {
+                if self.closing_popup == Some(id) {
+                    self.closing_popup = None;
+                }
                 if let Some(task) = self.bar.window_closed(id) {
                     self.resolve_theme();
-                    return task.map(Message::Bar);
+                    let close = if self
+                        .tool
+                        .is_some_and(|(_, tool)| tool == Tool::ControlCenter)
+                    {
+                        self.close_tool()
+                    } else {
+                        Task::none()
+                    };
+                    self.closing_popup = None;
+                    return Task::batch([task.map(Message::Bar), close]);
                 }
                 self.osd.window_closed(id);
                 if self.tool.is_some_and(|(window, _)| window == id) {
-                    self.take_tool();
+                    return self
+                        .take_tool()
+                        .map_or_else(Task::none, |(_, cleanup)| cleanup);
                 }
                 if self.notifications.owns(id) {
                     return notification_actions(self.notifications.window_closed(id));
@@ -559,15 +680,30 @@ impl App {
         if self.tool.is_some_and(|(_, current)| current == tool) {
             return self.close_tool();
         }
+        if tool == Tool::ControlCenter {
+            if self.closing_popup.is_some() {
+                return Task::none();
+            }
+            if let Some(id) = self.bar.take_popup() {
+                self.closing_popup = Some(id);
+                return window::close(id);
+            }
+        }
         let close = self.close_tool();
         let id = Id::unique();
-        self.tool = Some((id, tool));
         let (namespace, width, height) = match tool {
             Tool::Launcher => ("cubicle-launcher", 590, 440),
             Tool::Clipboard => ("cubicle-clipboard", 610, 460),
-            Tool::ControlCenter => ("cubicle-control-center", 430, 420),
+            Tool::ControlCenter => {
+                let Some(bar) = self.bar.panel_id() else {
+                    return close;
+                };
+                self.tool = Some((id, tool));
+                return close.chain(Task::done(Message::FocusControlsParent(id, bar)));
+            }
             Tool::Wallpaper => ("cubicle-wallpaper-picker", 700, 510),
         };
+        self.tool = Some((id, tool));
         let gap = 8;
         let margin = self.tool_bar.height as i32 + gap;
         let (anchor, margin) = match self.tool_bar.position {
@@ -588,7 +724,7 @@ impl App {
                 },
             ),
         };
-        let output = if matches!(tool, Tool::ControlCenter | Tool::Wallpaper) {
+        let output = if tool == Tool::Wallpaper {
             self.bar.output()
         } else {
             self.tool_bar.output.as_deref()
@@ -629,12 +765,12 @@ impl App {
                 .wallpaper_picker
                 .opened(self.wallpaper.default_image())
                 .map(Message::WallpaperPicker);
-            return Task::batch([close, open, load]);
+            return close.chain(Task::batch([open, load]));
         }
-        Task::batch([close, open])
+        close.chain(open)
     }
 
-    fn take_tool(&mut self) -> Option<Id> {
+    fn take_tool(&mut self) -> Option<(Id, Task<Message>)> {
         let (id, tool) = self.tool.take()?;
         if tool == Tool::Clipboard
             && let Some(clipboard) = &mut self.clipboard
@@ -646,11 +782,35 @@ impl App {
         {
             launcher.closed();
         }
-        Some(id)
+        let cleanup = if tool == Tool::ControlCenter {
+            self.control_center_popup = ControlCenterPopup::Closed;
+            self.control_center_keyboard(KeyboardInteractivity::None)
+        } else {
+            Task::none()
+        };
+        Some((id, cleanup))
     }
 
     fn close_tool(&mut self) -> Task<Message> {
-        self.take_tool().map_or_else(Task::none, window::close)
+        if let Some((id, Tool::ControlCenter)) = self.tool
+            && self.control_center_popup == ControlCenterPopup::Requested
+        {
+            self.closing_popup = Some(id);
+        }
+        self.take_tool()
+            .map_or_else(Task::none, |(id, cleanup)| window::close(id).chain(cleanup))
+    }
+
+    fn control_center_keyboard(
+        &self,
+        keyboard_interactivity: KeyboardInteractivity,
+    ) -> Task<Message> {
+        self.bar.panel_id().map_or_else(Task::none, |id| {
+            Task::done(Message::KeyboardInteractivityChange {
+                id,
+                keyboard_interactivity,
+            })
+        })
     }
 
     fn view(&self, id: Id) -> Element<'_, Message> {
