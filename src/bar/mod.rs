@@ -1,5 +1,5 @@
 mod clock;
-mod idle;
+pub(crate) mod idle;
 mod osd;
 mod style;
 mod tray_view;

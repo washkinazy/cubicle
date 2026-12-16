@@ -23,6 +23,7 @@ const HEIGHT: u32 = 80;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Event {
     Volume { percent: u16, muted: bool },
+    Microphone { muted: bool },
     Brightness(u16),
     Lock { key: LockKey, enabled: bool },
 }
@@ -50,8 +51,13 @@ pub(super) fn subscribe(config: Osd) -> Subscription<Message> {
     }
 
     let mut subscriptions = Vec::new();
-    if config.volume {
-        subscriptions.push(Subscription::run(audio::subscribe).map(Message::OsdEvent));
+    if config.volume || config.microphone {
+        let sources = audio::Sources {
+            output: config.volume,
+            microphone: config.microphone,
+        };
+        subscriptions
+            .push(Subscription::run_with(sources, audio::subscribe).map(Message::OsdEvent));
     }
     if config.brightness || config.lock_keys {
         let sources = hardware::Sources {
@@ -120,6 +126,11 @@ impl Overlay {
                 },
                 Some((percent, muted)),
             ),
+            Event::Microphone { muted } => (
+                "Microphone",
+                if muted { "Muted" } else { "Unmuted" }.to_owned(),
+                None,
+            ),
             Event::Brightness(percent) => {
                 ("Brightness", format!("{percent}%"), Some((percent, false)))
             }
@@ -132,7 +143,9 @@ impl Overlay {
 
         let status_color = if matches!(
             self.event,
-            Event::Lock { enabled: false, .. } | Event::Volume { muted: true, .. }
+            Event::Lock { enabled: false, .. }
+                | Event::Volume { muted: true, .. }
+                | Event::Microphone { muted: true }
         ) {
             theme.muted
         } else {

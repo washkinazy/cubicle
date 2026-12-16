@@ -4,7 +4,7 @@ Cubicle shows an overlay near the bottom center of the output selected by the co
 
 ## What Cubicle observes
 
-- **Volume and mute.** The current default playback device on a PulseAudio-compatible server. Install `pactl` (the `pulseaudio-utils` package on Fedora and Debian-based systems) for this feature. PipeWire works through `pipewire-pulse`. [pactl reference](https://manpages.ubuntu.com/manpages/focal/man1/pactl.1.html)
+- **Output volume and mute, and microphone mute.** Cubicle watches the default playback and input devices on a PulseAudio-compatible server. Install `pactl` (the `pulseaudio-utils` package on Fedora and Debian-based systems) for these features. PipeWire works through `pipewire-pulse`. [pactl reference](https://manpages.ubuntu.com/manpages/focal/man1/pactl.1.html)
 - **Display brightness.** Brightness changes reported under `/sys/class/backlight`. External monitors controlled exclusively through DDC/CI usually do not expose a device there. [Linux backlight interface](https://kernel.org/doc/html/latest/admin-guide/abi-stable.html)
 - **Caps Lock, Num Lock, and Scroll Lock.** Changes to the keyboard indicators Linux exposes under `/sys/class/leds`. Detection depends on the keyboard and whether the compositor updates its indicators. [Linux LED class](https://kernel.org/doc/html/latest/leds/leds-class.html)
 
@@ -20,6 +20,7 @@ Keep your existing Umbriel or niri media key bindings. A change from the composi
 wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+
 wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-
 wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
+wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle
 ```
 
 For manual checks, run one command at a time while Cubicle is running. [WirePlumber wpctl reference](https://pipewire.pages.freedesktop.org/wireplumber/man/wpctl.html)

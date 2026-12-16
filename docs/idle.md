@@ -10,7 +10,7 @@ On systems with logind, Cubicle also requests an idle inhibitor while Keep awake
 
 ## Idle rules
 
-The default config reports idle status. To run commands at a timeout, add one or more `[[idle.rules]]` entries. Cubicle passes each argument as written, so pipes, variable expansion, and shell syntax require an explicit shell or a script. Within a rule, the resume command runs after the idle command finishes. Resume commands run on activity or Keep awake while Cubicle is running. A locker such as `swaylock -f` can return after locking while keeping the session locked.
+The default config reports idle status. Add one or more `[[idle.rules]]` entries to take action after inactivity. A rule can run a command with literal arguments or use a built-in lock or suspend action. For a command rule, an optional resume command runs after the idle command finishes. Activity or Keep awake can trigger it while Cubicle is running.
 
 This rule powers off displays after ten minutes on **niri** and powers them on when activity resumes:
 
@@ -19,10 +19,32 @@ This rule powers off displays after ten minutes on **niri** and powers them on w
 seconds = 600
 command = ["niri", "msg", "action", "power-off-monitors"]
 resume = ["niri", "msg", "action", "power-on-monitors"]
+inhibit_when = ["media"]
 ```
 
-On **Umbriel**, use `command = ["umbriel", "msg", "dpms-off"]` and `resume = ["umbriel", "msg", "dpms-on"]` for the same rule. Add a separate rule to invoke your session locker if you want inactivity to lock the session. [Umbriel output power controls](https://docs.noctalia.dev/umbriel/outputs/)
+On **Umbriel**, use `command = ["umbriel", "msg", "dpms-off"]` and `resume = ["umbriel", "msg", "dpms-on"]` for the same rule. [Umbriel output power controls](https://docs.noctalia.dev/umbriel/outputs/)
 
-When using Cubicle for both locking and suspending, put those actions in a single command or script that confirms the locker is ready before requesting suspend. Cubicle's rules run on desktop inactivity.
+## Locking and sleep
+
+Configure a systemd user unit whose `Type=notify` service reports readiness only after the screen is locked. Cubicle uses it for `cubicle lock`, `cubicle suspend`, logind lock requests, and logind's sleep-delay lock hook. Cubicle requests suspend after the locker reaches its active state. For sleep requested elsewhere, logind gives the locker a limited window before sleep proceeds. [systemd service readiness](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html) · [logind sleep inhibitors](https://github.com/systemd/systemd/blob/main/docs/INHIBITOR_LOCKS.md)
+
+```toml
+[idle.logind]
+lock_unit = "wm-lock.service"
+
+[[idle.rules]]
+seconds = 1200
+action = "lock"
+inhibit_when = ["media"]
+
+[[idle.rules]]
+seconds = 1800
+action = "suspend"
+inhibit_when = ["playback", "recording", "media"]
+```
+
+Each rule chooses which activity pauses it. `playback` and `recording` use PipeWire activity through `pw-dump`. `media` uses MPRIS players reporting playback. A paused rule starts a fresh timeout when its selected activity clears. [PipeWire state inspection](https://docs.pipewire.org/page_man_pw-dump_1.html) · [MPRIS playback status](https://specifications.freedesktop.org/mpris/latest/Player_Interface.html)
+
+Cubicle checks activity every two seconds. When a configured source is unavailable, the rules that depend on it stay paused until Cubicle can read it again.
 
 See the [config reference](configuration.md) for every setting.

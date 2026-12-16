@@ -1,5 +1,6 @@
 mod actions;
 mod logind;
+mod media;
 mod wayland;
 
 use std::{
@@ -15,9 +16,30 @@ use iced::{
 use tokio::{sync::watch, time::Instant};
 use wayland_client::Connection;
 
-use crate::config::{Idle, Theme};
+use crate::config::{self, Idle, IdleAction, Theme};
 
 use super::{Message, style};
+
+pub(crate) fn run_power_action(config: &Idle, action: IdleAction) -> config::Result<()> {
+    let locker = config
+        .logind
+        .as_ref()
+        .ok_or("configure idle.logind.lock_unit before using Cubicle lock or suspend")?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        logind::lock(locker)
+            .await
+            .map_err(|error| error as Box<dyn std::error::Error>)?;
+        if action == IdleAction::Suspend {
+            logind::request_suspend()
+                .await
+                .map_err(|error| error as Box<dyn std::error::Error>)?;
+        }
+        Ok(())
+    })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Awake {
