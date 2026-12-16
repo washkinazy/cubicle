@@ -36,8 +36,9 @@ The running shell reloads the selected theme, clock formatting, bar padding, and
 | `idle.status_seconds` | `300` | Show Idle after this many inactive seconds, from 1 to 86400. |
 | `idle.keep_awake_minutes` | `30` | Duration of the timed Keep awake preset, from 1 to 1440 minutes. |
 | `idle.timers.blank_seconds` | Unset | Turn displays off after 1–86400 seconds of inactivity on Umbriel or niri. |
-| `idle.timers.lock_after_blank_seconds` | Unset | Lock 0–86400 seconds after display blanking succeeds. `0` locks immediately. Requires `blank_seconds` and a configured locker. |
-| `idle.timers.suspend_seconds` | Unset | Suspend after 1–86400 seconds of inactivity and lock confirmation. When blank and lock are set, this is at least their combined duration. |
+| `idle.timers.lock_seconds` | Unset | Lock after 1–86400 seconds of inactivity. Requires a configured locker. |
+| `idle.timers.suspend_seconds` | Unset | Suspend after 1–86400 seconds of inactivity and lock confirmation. |
+| `idle.timers.lock_after_blank_seconds` | Unset | Compatibility setting for v0.3.0 configs. Lock 0–86400 seconds after blanking succeeds. Requires `blank_seconds` and a locker. Set either this or `lock_seconds`. In this mode, `suspend_seconds` must be at least the sum of the blank deadline and lock delay. |
 | `idle.timers.inhibit_when` | `["fullscreen", "playback", "media", "game"]` | Activity that pauses the whole schedule. Add `"recording"` to protect active audio capture. Use `[]` to clear the automatic safeguards. |
 | `idle.activity.game_app_ids` | `[]` | Up to 64 exact Wayland app IDs. Any open matching window triggers the `"game"` safeguard. |
 | `idle.logind.lock_unit` | Unset | Optional external systemd user locker with `Type=notify`. Overrides the Cubicle lock screen. |

@@ -87,17 +87,6 @@ impl ControlCenter {
                 fonts::Icon::NotificationsMuted,
                 "DND",
             ),
-            (
-                matches!(self.idle.phase, idle::Phase::Awake { .. }),
-                fonts::Icon::KeepAwake,
-                "Awake",
-            ),
-            (
-                self.idle.activity_paused
-                    && matches!(self.idle.phase, idle::Phase::Active | idle::Phase::Idle),
-                fonts::Icon::IdlePaused,
-                "Automatic idle pause",
-            ),
         ] {
             if active {
                 content = content.push(fonts::glyph(icon, fallback, 14));

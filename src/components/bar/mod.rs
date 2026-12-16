@@ -603,6 +603,11 @@ impl Bar {
                 self.night_light_status
                     .and_then(|status| night_light_view::paused(status, &self.theme)),
             )
+            .extend(
+                self.keep_awake_enabled
+                    .then_some(self.idle_status)
+                    .and_then(|status| keep_awake::indicator(status, &self.theme)),
+            )
             .align_y(Alignment::Center)
             .spacing(self.settings.spacing);
         }

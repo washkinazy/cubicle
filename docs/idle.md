@@ -1,6 +1,8 @@
 # Idle management and Keep Awake
 
-Open **Controls** and use **Keep Awake** to stay awake until you turn it off, or choose the timed preset, which defaults to 30 minutes. When `bar.modules.control_center = false`, left-click the bar's **Keep awake** button for indefinite mode and right-click for timed mode. Turn it off to return to automatic idle handling.
+Open **Controls** and use **Keep Awake** to stay awake until you turn it off, or choose the timed preset, which defaults to 30 minutes. With grouped controls, Cubicle shows a separate bar icon while manual, timed, or automatic Keep Awake is active. Click the icon to open **Controls**, where the status is always available.
+
+When `bar.modules.control_center = false`, left-click the bar's **Keep awake** button for indefinite mode and right-click for timed mode. Turn it off to return to automatic idle handling.
 
 The switch pauses Cubicle's rules and holds a Wayland idle inhibitor when the compositor supports it. Cubicle starts fresh inactivity timers when Keep awake ends. Idle tracking follows one Wayland seat and honors idle inhibitors set by other applications. [Wayland idle notification protocol](https://wayland.app/protocols/ext-idle-notify-v1)
 
@@ -15,7 +17,7 @@ The default configuration tracks idle status. To enable a display and power sche
 ```toml
 [idle.timers]
 blank_seconds = 900
-lock_after_blank_seconds = 60
+lock_seconds = 960
 suspend_seconds = 1800
 inhibit_when = ["fullscreen", "playback", "media", "game"]
 
@@ -23,7 +25,7 @@ inhibit_when = ["fullscreen", "playback", "media", "game"]
 game_app_ids = [] # Add the exact Wayland app IDs of games to keep awake.
 ```
 
-This example blanks after 15 minutes of inactivity, locks one minute after the compositor accepts blanking, and suspends after 30 minutes of inactivity. Set `lock_after_blank_seconds = 0` to lock as soon as blanking succeeds. Omit a timer to skip its stage. The lock delay requires blanking. Suspend always waits for lock confirmation, including when the separate lock stage is omitted. When blanking and locking run late, suspend waits for the configured lock stage. Screen power comes back when you return to the session.
+All three timers count from the start of inactivity. This example blanks at 15 minutes, locks at 16 minutes, and suspends at 30 minutes. Set `lock_seconds` below, above, or equal to `blank_seconds` to choose when locking is due. Omit any timer to disable its action. Suspend always waits for lock confirmation, including when the lock timer is omitted. Screen power comes back when you return to the session.
 
 Cubicle uses the native display-power controls on both Umbriel and niri. This follows the timeout and resume model used by swayidle and Hypridle. [swayidle manual](https://github.com/swaywm/swayidle/blob/master/swayidle.1.scd) · [Hypridle configuration examples](https://wiki.hypr.land/hypr-ecosystem/user/hypridle/)
 
@@ -43,7 +45,7 @@ The default schedule sources are `fullscreen`, `playback`, `media`, and `game`. 
 
 ## Independent rules and custom actions
 
-Use `[[idle.rules]]` for independent inactivity deadlines, another action order, or a custom command. A command receives literal arguments. Its optional resume command runs after the idle command finishes and activity returns. Rules can also use Cubicle's built-in lock or suspend action and select their own activity safeguards.
+Use `[[idle.rules]]` for custom commands or per-rule activity safeguards. A command receives literal arguments. Its optional resume command runs after the idle command finishes and activity returns. Rules can also use Cubicle's built-in lock or suspend action and select their own activity safeguards.
 
 This rule powers off displays after ten minutes on **niri** and powers them on when activity resumes:
 

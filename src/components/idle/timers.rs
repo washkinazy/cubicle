@@ -11,7 +11,7 @@ use crate::{compositor::Discovery, config::IdleTimers};
 
 use super::{logind, wayland::State};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Stage {
     Blank,
     Lock,
@@ -51,10 +51,11 @@ impl Schedule {
         q: &QueueHandle<State>,
         blanked: Option<u64>,
     ) {
-        let lock_seconds = self
-            .config
-            .lock_after_blank_seconds
-            .filter(|_| self.desired.blank && blanked == Some(self.desired.revision));
+        let lock_seconds = self.config.lock_seconds.or_else(|| {
+            self.config
+                .lock_after_blank_seconds
+                .filter(|_| self.desired.blank && blanked == Some(self.desired.revision))
+        });
         for (index, (stage, delay)) in [
             (Stage::Blank, self.config.blank_seconds),
             (Stage::Lock, lock_seconds),
@@ -137,27 +138,36 @@ struct Progress {
 
 impl Progress {
     fn next(&self, config: &IdleTimers, desired: Desired) -> Option<Stage> {
-        if desired.blank && self.blanked.is_none() {
-            return Some(Stage::Blank);
+        let blank_due = desired.blank && self.blanked.is_none();
+        let lock_due = desired.lock && !self.lock_attempted;
+        let suspend_due = desired.suspend && !self.suspended;
+
+        if config.lock_after_blank_seconds.is_some() {
+            if blank_due {
+                return Some(Stage::Blank);
+            }
+            self.blanked?;
+            if lock_due {
+                return Some(Stage::Lock);
+            }
+            // Preserve the relative lock delay for existing configurations.
+            // A failed blank cannot start that delay, but suspend can still
+            // acquire a secure lock at its own deadline.
+            return (suspend_due && (self.blanked == Some(false) || self.lock_attempted))
+                .then_some(Stage::Suspend);
         }
-        if config.blank_seconds.is_some() && self.blanked.is_none() {
-            return None;
-        }
-        if desired.lock && !self.lock_attempted {
-            return Some(Stage::Lock);
-        }
-        // Wait for the post-blank delay to expire even if the total idle
-        // timeout arrives first. A failed blank cannot start that delay, but
-        // suspend may still acquire a secure lock at its own deadline.
-        if desired.suspend
-            && !self.suspended
-            && (config.lock_after_blank_seconds.is_none()
-                || self.blanked == Some(false)
-                || self.lock_attempted)
-        {
-            return Some(Stage::Suspend);
-        }
-        None
+
+        // Several notifications can arrive before the worker sees the update.
+        // Run the earliest due stage first, with blanking first on equal deadlines.
+        [
+            (Stage::Blank, config.blank_seconds, blank_due),
+            (Stage::Lock, config.lock_seconds, lock_due),
+            (Stage::Suspend, config.suspend_seconds, suspend_due),
+        ]
+        .into_iter()
+        .filter_map(|(stage, seconds, due)| seconds.filter(|_| due).map(|seconds| (seconds, stage)))
+        .min_by_key(|(seconds, _)| *seconds)
+        .map(|(_, stage)| stage)
     }
 }
 
@@ -332,6 +342,54 @@ mod tests {
                 .unwrap(),
             Some(expected)
         );
+    }
+
+    #[test]
+    fn independent_timers_choose_due_actions_in_deadline_order() {
+        let config = IdleTimers {
+            blank_seconds: Some(8),
+            lock_seconds: Some(5),
+            suspend_seconds: Some(3),
+            ..IdleTimers::default()
+        };
+        let mut progress = Progress::default();
+
+        assert_eq!(
+            progress.next(
+                &config,
+                Desired {
+                    suspend: true,
+                    ..Desired::default()
+                },
+            ),
+            Some(Stage::Suspend)
+        );
+        assert_eq!(
+            progress.next(
+                &config,
+                Desired {
+                    lock: true,
+                    ..Desired::default()
+                },
+            ),
+            Some(Stage::Lock)
+        );
+
+        let all_due = Desired {
+            blank: true,
+            lock: true,
+            suspend: true,
+            ..Desired::default()
+        };
+        assert_eq!(progress.next(&config, all_due), Some(Stage::Suspend));
+        progress.suspended = true;
+        assert_eq!(progress.next(&config, all_due), Some(Stage::Lock));
+
+        let equal_deadlines = IdleTimers {
+            blank_seconds: config.lock_seconds,
+            ..config
+        };
+        assert_eq!(progress.next(&equal_deadlines, all_due), Some(Stage::Blank));
     }
 
     #[tokio::test]
