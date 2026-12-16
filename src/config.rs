@@ -213,12 +213,13 @@ pub struct IdleRule {
     pub inhibit_when: Vec<IdleInhibitor>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct NightLight {
     pub enabled: bool,
     pub temperature: u16,
     pub schedule: Option<NightLightSchedule>,
+    pub solar: Option<NightLightSolar>,
 }
 
 impl Default for NightLight {
@@ -227,6 +228,7 @@ impl Default for NightLight {
             enabled: false,
             temperature: 4500,
             schedule: None,
+            solar: None,
         }
     }
 }
@@ -268,6 +270,13 @@ impl Default for Clipboard {
 pub struct NightLightSchedule {
     pub start: TimeOfDay,
     pub end: TimeOfDay,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct NightLightSolar {
+    pub latitude: f64,
+    pub longitude: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -441,6 +450,17 @@ pub fn parse(source: &str) -> Result<Config> {
     {
         return Err("night_light.schedule start and end must differ".into());
     }
+    if let Some(solar) = config.night_light.solar {
+        if config.night_light.schedule.is_some() {
+            return Err("choose one of night_light.schedule and night_light.solar".into());
+        }
+        if !(-90.0..=90.0).contains(&solar.latitude) {
+            return Err("night_light.solar.latitude must be between -90 and 90".into());
+        }
+        if !(-180.0..=180.0).contains(&solar.longitude) {
+            return Err("night_light.solar.longitude must be between -180 and 180".into());
+        }
+    }
     if config.wallpaper.outputs.len() > 8 {
         return Err("wallpaper.outputs supports up to eight overrides".into());
     }
@@ -579,6 +599,41 @@ mod tests {
     fn example_and_empty_config_resolve_to_built_in_defaults() {
         assert_eq!(parse(EXAMPLE).unwrap(), Config::default());
         assert_eq!(parse("").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn solar_night_light_requires_coordinates_and_excludes_fixed_schedule() {
+        let solar = "[night_light.solar]\nlatitude = -90\nlongitude = 180";
+        let config = parse(solar).unwrap();
+        assert_eq!(
+            config.night_light.solar,
+            Some(NightLightSolar {
+                latitude: -90.0,
+                longitude: 180.0,
+            })
+        );
+        assert!(config.night_light.schedule.is_none());
+
+        let fixed = "[night_light.schedule]\nstart = '21:00'\nend = '07:00'";
+        assert!(parse(fixed).unwrap().night_light.solar.is_none());
+        assert!(parse(&format!("{fixed}\n{solar}")).is_err());
+
+        for coordinates in [
+            "",
+            "latitude = 0",
+            "longitude = 0",
+            "latitude = -90.1\nlongitude = 0",
+            "latitude = 90.1\nlongitude = 0",
+            "latitude = 0\nlongitude = -180.1",
+            "latitude = 0\nlongitude = 180.1",
+            "latitude = nan\nlongitude = 0",
+            "latitude = 0\nlongitude = inf",
+        ] {
+            assert!(
+                parse(&format!("[night_light.solar]\n{coordinates}")).is_err(),
+                "{coordinates}"
+            );
+        }
     }
 
     #[test]

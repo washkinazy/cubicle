@@ -4,7 +4,6 @@ use std::{
     io::{self, Seek, Write},
     os::fd::AsFd,
     task::Poll,
-    time::Duration,
 };
 
 use futures::{SinkExt, channel::mpsc};
@@ -21,7 +20,7 @@ use wayland_protocols_wlr::gamma_control::v1::client::{
 
 use crate::config::NightLight;
 
-use super::{Mode, Status, local_minute};
+use super::{Mode, Status};
 
 const MAX_RAMP_SIZE: u32 = 1 << 16;
 type Result = std::result::Result<(), Box<dyn std::error::Error + Send + Sync>>;
@@ -263,12 +262,7 @@ pub(super) async fn run(
     let mut previous = Status::default();
     loop {
         let mode = *requests.borrow_and_update();
-        let time = (mode == Mode::Automatic && config.schedule.is_some())
-            .then(local_minute)
-            .flatten();
-        let warm = config.temperature < 6500
-            && (mode == Mode::On
-                || time.is_some_and(|(minute, _)| mode.warm(config.schedule.as_ref(), minute)));
+        let (warm, next_check) = mode.evaluate(config);
         state.reconcile(warm, &handle);
 
         if let Err(error) = state.connection.flush()
@@ -298,9 +292,8 @@ pub(super) async fn run(
                 if state.dirty { Poll::Ready(Ok(())) } else { Poll::Pending }
             }) => event?,
             _ = async {
-                if mode == Mode::Automatic && config.schedule.is_some() && config.temperature < 6500 {
-                    let seconds = time.map_or(60, |(_, seconds)| seconds);
-                    sleep(Duration::from_secs(seconds)).await;
+                if let Some(delay) = next_check {
+                    sleep(delay).await;
                 } else {
                     pending::<()>().await;
                 }
