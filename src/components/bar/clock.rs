@@ -38,21 +38,6 @@ fn extra_line_height(size_growth: f32) -> u32 {
     (size_growth.max(0.0) * 1.3).ceil() as u32
 }
 
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Month {
     pub year: i32,
@@ -91,7 +76,7 @@ impl Month {
     }
 
     fn name(self) -> &'static str {
-        MONTHS[(self.month - 1) as usize]
+        crate::local_time::MONTHS[(self.month - 1) as usize]
     }
 }
 

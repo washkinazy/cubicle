@@ -45,7 +45,7 @@ use wayland_client::{
 use super::{
     auth::Password,
     notify_locked,
-    view::{Prompt, Renderer, Size},
+    view::{ClockLabels, Prompt, Renderer, Size},
 };
 use crate::{
     config::{Clock, Config, Result},
@@ -95,7 +95,7 @@ pub(super) fn run(
         auth_tx,
         prompt: Prompt::Password,
         clock: config.bar.clock.clone(),
-        time: String::new(),
+        clock_labels: ClockLabels::default(),
     };
 
     // Collect initial seat capabilities before requesting a secure lock. An
@@ -196,7 +196,7 @@ struct Locker {
     auth_tx: SyncSender<Password>,
     prompt: Prompt,
     clock: Clock,
-    time: String,
+    clock_labels: ClockLabels,
 }
 
 impl Locker {
@@ -220,16 +220,17 @@ impl Locker {
     }
 
     fn update_clock(&mut self) {
-        let time = local_time::now().map_or_else(String::new, |now| {
-            local_time::format_clock(
+        let clock_labels = local_time::now().map_or_else(ClockLabels::default, |now| ClockLabels {
+            time: local_time::format_clock(
                 &self.clock,
                 now.tm_hour as u32,
                 now.tm_min as u32,
                 now.tm_sec as u32,
-            )
+            ),
+            date: local_time::format_date(&now).unwrap_or_default(),
         });
-        if time != self.time {
-            self.time = time;
+        if clock_labels != self.clock_labels {
+            self.clock_labels = clock_labels;
             self.redraw();
         }
     }
@@ -269,7 +270,7 @@ impl Locker {
                 match frame.paint(
                     screen.surface.wl_surface(),
                     &mut self.renderer,
-                    &self.time,
+                    &self.clock_labels,
                     self.prompt,
                     self.password.len(),
                 ) {
@@ -328,7 +329,7 @@ impl Frame {
         &mut self,
         surface: &WlSurface,
         renderer: &mut Renderer,
-        time: &str,
+        clock: &ClockLabels,
         prompt: Prompt,
         password_len: usize,
     ) -> Result<bool> {
@@ -336,7 +337,7 @@ impl Frame {
             if let Some(canvas) = self.pool.canvas(buffer) {
                 let canvas = &mut canvas[..self.background.len()];
                 canvas.copy_from_slice(&self.background);
-                renderer.foreground(canvas, self.size, time, prompt, password_len);
+                renderer.foreground(canvas, self.size, clock, prompt, password_len);
                 buffer.attach_to(surface)?;
                 surface.set_buffer_scale(self.size.scale);
                 surface.damage(

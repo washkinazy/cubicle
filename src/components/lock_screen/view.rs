@@ -54,6 +54,12 @@ impl Size {
     }
 }
 
+#[derive(Default, PartialEq, Eq)]
+pub(super) struct ClockLabels {
+    pub(super) time: String,
+    pub(super) date: String,
+}
+
 pub(super) struct Renderer {
     fonts: FontSystem,
     glyphs: SwashCache,
@@ -115,7 +121,7 @@ impl Renderer {
         &mut self,
         pixels: &mut [u8],
         size: Size,
-        time: &str,
+        clock: &ClockLabels,
         prompt: Prompt,
         password_len: usize,
     ) {
@@ -124,20 +130,37 @@ impl Renderer {
         let middle = size.height / 2;
         let group_scale = f32::from(scale as u8);
         let clock_size = (self.font_size * 4.0 * group_scale)
-            .min(size.width as f32 / (time.chars().count().max(1) as f32 * 0.68))
+            .min(size.width as f32 / (clock.time.chars().count().max(1) as f32 * 0.68))
             .min(size.height as f32 / 5.0)
             .max(1.0);
         let prompt_width = (320 * scale).min((size.width - 16 * scale).max(1));
         let prompt_height = (48 * scale).min((size.height / 5).max(1));
         let prompt_top = middle + (prompt_height / 3);
         let radius = (self.theme.radius as i32 * scale).min(prompt_height / 2);
+        let date_size = (self.font_size * 1.25 * group_scale)
+            .min(clock_size * 0.4)
+            .min(size.width as f32 / (clock.date.chars().count().max(1) as f32 * 0.68))
+            .max(1.0);
+        let gap = (8 * scale).min(size.height / 32);
+        let date_height = line_height(date_size) as i32;
+        let date_center = prompt_top - gap - (date_height + 1) / 2;
+        let clock_center =
+            date_center - date_height / 2 - gap - (line_height(clock_size) as i32 + 1) / 2;
 
         self.text(
             &mut view,
-            time,
+            &clock.time,
             clock_size,
-            middle - (prompt_height * 3 / 4),
+            clock_center,
             Weight::SEMIBOLD,
+            self.theme.foreground,
+        );
+        self.text(
+            &mut view,
+            &clock.date,
+            date_size,
+            date_center,
+            Weight::NORMAL,
             self.theme.foreground,
         );
 
@@ -200,7 +223,7 @@ impl Renderer {
         weight: Weight,
         color: Rgb,
     ) {
-        let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(size, (size * 1.25).ceil()));
+        let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(size, line_height(size)));
         buffer.set_wrap(&mut self.fonts, Wrap::None);
         let family = match self.font.as_str() {
             "sans-serif" => Family::SansSerif,
@@ -225,6 +248,10 @@ impl Renderer {
             },
         );
     }
+}
+
+fn line_height(size: f32) -> f32 {
+    (size * 1.25).ceil()
 }
 
 struct Canvas<'a> {
