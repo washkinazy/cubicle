@@ -12,7 +12,7 @@ target/debug/cubicle --config "$config_dir/config.toml" run
 1. Check that the bar spans the screen and reserves its configured height. Repeat with `position = "bottom"`.
 2. Switch workspaces from the compositor and check that the highlighted workspace updates. Click another workspace button and verify that it activates.
 3. Open the calendar from the centered clock. Compare the highlighted date with the local date, move forward and backward a month, and dismiss the popup.
-4. Launch an app that exports a StatusNotifier item. Check that its icon appears on the right, test its activation and context-menu methods, then exit the app and check that the item disappears.
+4. Launch an app that exports a StatusNotifier item. Check that its icon appears on the right, test its activation and context menu, then exit the app and check that the item disappears. For an item that exports a DBusMenu, open a submenu and activate an enabled row. Verify that a changing icon or status updates even with the clock disabled.
 5. Disable each module in turn and relaunch. Check that the remaining modules are visible and the clock stays centered.
 
 ## OSD smoke test
@@ -29,10 +29,12 @@ Run in a disposable nested session. Give Cubicle a short idle rule whose `comman
 
 Turn on Keep awake before the next timeout. Verify that the rule stays paused. Turn Keep awake off and check that a fresh timeout elapses before the next idle marker. Right-click the control to try the timed preset.
 
-## Isolated tray test
+## Isolated tray and media tests
 
-Run the StatusNotifier registration, activation, and removal test against a private session bus.
+GitHub Actions runs the StatusNotifier and MPRIS integration checks on private session buses. These cover registration, event-driven item updates and removal, menu layout and activation, watcher replacement, and media status and owner changes.
 
 ```sh
 dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo test --locked status_notifier_round_trip -- --ignored
+dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo test --locked event_driven_tray_round_trip -- --ignored
+dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo test --locked mpris_signal_round_trip -- --ignored
 ```

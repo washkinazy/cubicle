@@ -129,7 +129,7 @@ impl App {
             Message::Bar(message) => match self.bar.update(message) {
                 bar::Action::None => {}
                 bar::Action::Task(task) => return task.map(Message::Bar),
-                bar::Action::OpenCalendar { id, settings } => {
+                bar::Action::OpenPopup { id, settings } => {
                     return Task::done(Message::NewPopUp { id, settings });
                 }
                 bar::Action::ToggleAwake(timed) => {

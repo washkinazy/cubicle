@@ -1,8 +1,11 @@
 mod clock;
 mod keep_awake;
+mod tray_menu;
 mod tray_view;
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use iced::futures::{SinkExt, Stream};
 
 use iced::{
     Alignment, Element, Length, Size, Subscription, Task, event,
@@ -24,11 +27,12 @@ use crate::{
 
 use self::{
     clock::{CALENDAR_HEIGHT, CALENDAR_WIDTH, LocalTime, Month},
+    tray_menu::Menu,
     tray_view::TrayItem,
 };
 use super::{
     idle,
-    tray::{Action as TrayAction, Item, Tray},
+    tray::{self, Action as TrayAction, MenuEntry, Tray, Update as TrayUpdate},
 };
 
 pub fn layer_settings(bar: &config::Bar) -> LayerShellSettings {
@@ -60,7 +64,11 @@ pub(crate) enum Message {
     Tick,
     Workspace(compositor::Update),
     Switch(Target),
-    TrayLoaded(Result<(Tray, Vec<Item>), String>),
+    TrayUpdated(TrayUpdate),
+    TrayMenuLoaded(u64, i32, Result<Vec<MenuEntry>, String>),
+    TrayMenuEntry(i32),
+    TrayMenuBack,
+    ClosePopup,
     TrayAction(String, TrayAction),
     OperationDone(Result<(), String>),
     ShowCalendar,
@@ -74,7 +82,7 @@ pub(crate) enum Message {
 pub(crate) enum Action {
     None,
     Task(Task<Message>),
-    OpenCalendar {
+    OpenPopup {
         id: Id,
         settings: IcedNewPopupSettings,
     },
@@ -101,13 +109,14 @@ pub(crate) struct Bar {
     notifications_enabled: bool,
     tray: Option<Tray>,
     tray_items: Vec<TrayItem>,
-    tray_pending: bool,
+    tray_menu: Option<Menu>,
+    tray_menu_revision: u64,
     tray_error: Option<String>,
 }
 
 impl Bar {
     pub fn new(config: Config, compositor: Discovery) -> (Self, Task<Message>) {
-        let mut state = Self {
+        let state = Self {
             panel_output: config.bar.output.clone(),
             settings: config.bar,
             modules: config.modules,
@@ -129,11 +138,11 @@ impl Bar {
             notifications_enabled: config.notifications.enabled,
             tray: None,
             tray_items: Vec::new(),
-            tray_pending: false,
+            tray_menu: None,
+            tray_menu_revision: 0,
             tray_error: None,
         };
-        let task = state.refresh_tray();
-        (state, task)
+        (state, Task::none())
     }
 
     /// Returns true when this layer becomes the panel.
@@ -166,6 +175,13 @@ impl Bar {
         if self.calendar.is_some_and(|(popup, _)| popup == id) {
             self.calendar = None;
         }
+        if self
+            .tray_menu
+            .as_ref()
+            .is_some_and(|menu| menu.popup == Some(id))
+        {
+            self.tray_menu = None;
+        }
         false
     }
 
@@ -173,29 +189,15 @@ impl Bar {
         self.idle_status = status;
     }
 
-    fn refresh_tray(&mut self) -> Task<Message> {
-        if !self.modules.tray || self.tray_pending {
-            return Task::none();
-        }
-        self.tray_pending = true;
-        let tray = self.tray.clone();
-        Task::perform(
-            async move {
-                let tray = match tray {
-                    Some(tray) => tray,
-                    None => Tray::connect().await.map_err(|err| err.to_string())?,
-                };
-                let items = tray.items().await.map_err(|err| err.to_string())?;
-                Ok((tray, items))
-            },
-            Message::TrayLoaded,
-        )
-    }
-
     pub fn subscription(&self) -> Subscription<Message> {
         let mut subscriptions = Vec::new();
-        if self.modules.clock || self.modules.tray {
-            subscriptions.push(iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick));
+        if self.modules.clock {
+            subscriptions.push(
+                Subscription::run_with(self.clock.show_seconds, clock_ticks).map(|_| Message::Tick),
+            );
+        }
+        if self.modules.tray {
+            subscriptions.push(Subscription::run(tray::subscribe).map(Message::TrayUpdated));
         }
         if self.modules.workspaces && self.backend != Backend::None {
             subscriptions.push(
@@ -203,12 +205,12 @@ impl Bar {
                     .map(Message::Workspace),
             );
         }
-        if self.calendar.is_some() {
+        if self.calendar.is_some() || self.tray_menu.is_some() {
             subscriptions.push(event::listen_with(|event, _, _| match event {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {
                     key: Key::Named(Named::Escape),
                     ..
-                }) => Some(Message::CloseCalendar),
+                }) => Some(Message::ClosePopup),
                 _ => None,
             }));
         }
@@ -219,12 +221,7 @@ impl Bar {
         match message {
             Message::ToggleAwake(timed) => return Action::ToggleAwake(timed),
             Message::ToggleNotifications => return Action::ToggleNotifications,
-            Message::Tick => {
-                if self.modules.clock {
-                    self.now = LocalTime::now();
-                }
-                return Action::Task(self.refresh_tray());
-            }
+            Message::Tick => self.now = LocalTime::now(),
             Message::Workspace(compositor::Update::Snapshot(connection, workspaces)) => {
                 self.connection = Some(connection);
                 self.workspaces = workspaces;
@@ -246,21 +243,30 @@ impl Bar {
                     ));
                 }
             }
-            Message::TrayLoaded(result) => self.update_tray(result),
-            Message::TrayAction(address, action) => {
-                if let Some(tray) = self.tray.clone() {
-                    return Action::Task(Task::perform(
-                        async move {
-                            tray.activate(&address, action)
-                                .await
-                                .map_err(|err| err.to_string())
-                        },
-                        Message::OperationDone,
-                    ));
-                }
+            Message::TrayUpdated(update) => return Action::Task(self.update_tray(update)),
+            Message::TrayAction(address, action) => return self.tray_action(&address, action),
+            Message::TrayMenuLoaded(revision, page, result) => {
+                return self.tray_menu_loaded(revision, page, result);
+            }
+            Message::TrayMenuEntry(id) => return self.tray_menu_entry(id),
+            Message::TrayMenuBack => self.tray_menu_back(),
+            Message::ClosePopup => {
+                let popup = self
+                    .calendar
+                    .take()
+                    .map(|(id, _)| id)
+                    .or_else(|| self.take_tray_menu());
+                return Action::Task(popup.map_or_else(Task::none, window::close));
             }
             Message::OperationDone(Err(message)) => eprintln!("cubicle: {message}"),
-            Message::ShowCalendar if self.calendar.is_none() => return self.open_calendar(),
+            Message::ShowCalendar if self.calendar.is_none() => {
+                if let Some(popup) = self.take_tray_menu() {
+                    return Action::Task(
+                        window::close(popup).chain(Task::done(Message::ShowCalendar)),
+                    );
+                }
+                return self.open_calendar();
+            }
             Message::ShowCalendar | Message::CloseCalendar => {
                 if let Some((id, _)) = self.calendar.take() {
                     return Action::Task(window::close(id));
@@ -281,10 +287,9 @@ impl Bar {
         Action::None
     }
 
-    fn update_tray(&mut self, result: Result<(Tray, Vec<Item>), String>) {
-        self.tray_pending = false;
-        match result {
-            Ok((tray, items)) => {
+    fn update_tray(&mut self, update: TrayUpdate) -> Task<Message> {
+        match update {
+            TrayUpdate::Ready(tray, items) => {
                 self.tray = Some(tray);
                 self.tray_error = None;
                 let known_items = self.tray_items.iter().map(|item| &item.metadata);
@@ -292,15 +297,24 @@ impl Bar {
                     self.tray_items = items.into_iter().map(TrayItem::new).collect();
                 }
             }
-            Err(err) => {
-                if self.tray_error.as_ref() != Some(&err) {
-                    eprintln!("cubicle: system tray: {err}");
-                    self.tray_error = Some(err);
+            TrayUpdate::Unavailable(error) => {
+                if self.tray_error.as_ref() != Some(&error) {
+                    eprintln!("cubicle: system tray: {error}");
+                    self.tray_error = Some(error);
                 }
                 self.tray = None;
                 self.tray_items.clear();
             }
         }
+        if self.tray_menu.as_ref().is_some_and(|menu| {
+            !self.tray_items.iter().any(|item| {
+                item.metadata.address == menu.item.address
+                    && item.metadata.same_endpoint(&menu.item)
+            })
+        }) {
+            return self.take_tray_menu().map_or_else(Task::none, window::close);
+        }
+        Task::none()
     }
 
     fn open_calendar(&mut self) -> Action {
@@ -325,10 +339,15 @@ impl Bar {
         .gravity(gravity);
         let id = Id::unique();
         self.calendar = Some((id, now.month));
-        Action::OpenCalendar { id, settings }
+        Action::OpenPopup { id, settings }
     }
 
     pub fn view(&self, id: Id) -> Option<Element<'_, Message>> {
+        if let Some(menu) = &self.tray_menu
+            && menu.popup == Some(id)
+        {
+            return Some(menu.view(&self.theme));
+        }
         if let (Some((popup, month)), Some(now)) = (self.calendar, self.now)
             && id == popup
         {
@@ -417,4 +436,20 @@ impl Bar {
         .align_y(Alignment::Center)
         .spacing(self.settings.spacing)
     }
+}
+
+fn clock_ticks(show_seconds: &bool) -> impl Stream<Item = ()> + use<> {
+    let period = if *show_seconds { 1 } else { 60 };
+    iced::stream::channel::<()>(1, async move |mut output| {
+        loop {
+            let wall_time = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default();
+            let elapsed = Duration::new(wall_time.as_secs() % period, wall_time.subsec_nanos());
+            tokio::time::sleep(Duration::from_secs(period) - elapsed).await;
+            if output.send(()).await.is_err() {
+                return;
+            }
+        }
+    })
 }

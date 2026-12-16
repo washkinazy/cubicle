@@ -1,5 +1,11 @@
 //! StatusNotifier watcher and host for the desktop session bus.
 
+mod dbusmenu;
+mod events;
+
+pub use dbusmenu::{MenuEntry, Toggle};
+pub use events::{Update, subscribe};
+
 use std::{
     collections::{BTreeMap, HashMap},
     env,
@@ -12,15 +18,15 @@ use std::{
 };
 
 use futures::{StreamExt, stream};
-use tokio::task::JoinHandle;
+use tokio::{task::JoinHandle, time::timeout};
 use zbus::{
-    Connection, Proxy,
+    Connection,
     connection::Builder,
     fdo::{self, DBusProxy, NameOwnerChangedStream, RequestNameFlags},
     message::Header,
     names::{BusName, OwnedUniqueName, UniqueName},
     object_server::SignalEmitter,
-    zvariant::{ObjectPath, OwnedValue},
+    zvariant::{ObjectPath, OwnedObjectPath, OwnedValue},
 };
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
@@ -28,6 +34,7 @@ const WATCHER_PATH: &str = "/StatusNotifierWatcher";
 const ITEM: &str = "org.kde.StatusNotifierItem";
 const ITEM_PATH: &str = "/StatusNotifierItem";
 const MAX_ITEMS: usize = 128;
+const ITEM_RPC_TIMEOUT: Duration = Duration::from_millis(650);
 const MAX_ITEM_ADDRESS: usize = 512;
 const MAX_ICON_NAME: usize = 128;
 const MAX_ADDRESSES_BODY: usize = 128 * 1024;
@@ -52,6 +59,21 @@ pub struct Item {
     pub icon_path: Option<PathBuf>,
     pub pixmap: Option<Pixmap>,
     pub menu_only: bool,
+    pub menu: Option<OwnedObjectPath>,
+    target: ItemTarget,
+}
+
+impl Item {
+    pub fn same_endpoint(&self, other: &Self) -> bool {
+        self.target == other.target && self.menu == other.menu
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ItemTarget {
+    service: String,
+    owner: OwnedUniqueName,
+    path: OwnedObjectPath,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -69,6 +91,7 @@ struct Host {
     bus: Connection,
     watcher_owner: OwnedUniqueName,
     owner_monitor: JoinHandle<()>,
+    identities: Arc<Mutex<events::Identities>>,
     icons: Mutex<HashMap<String, Option<PathBuf>>>,
 }
 
@@ -78,8 +101,13 @@ impl Drop for Host {
     }
 }
 
+struct Inventory {
+    items: Vec<Item>,
+    degraded: bool,
+}
+
 impl Tray {
-    pub async fn connect() -> zbus::Result<Self> {
+    async fn connect(identities: Arc<Mutex<events::Identities>>) -> zbus::Result<Self> {
         let bus = Builder::session()?
             .method_timeout(Duration::from_millis(750))
             .serve_at(WATCHER_PATH, Watcher::default())?
@@ -93,8 +121,17 @@ impl Tray {
         bus.request_name_with_flags(host_name.as_str(), RequestNameFlags::DoNotQueue.into())
             .await?;
 
+        // The watcher drains ownership signals on a different connection from
+        // its method calls and the host's item RPCs.
+        let tracking_bus = Builder::session()?
+            .method_timeout(Duration::from_millis(750))
+            .build()
+            .await?;
+        let owner_changes = DBusProxy::new(&tracking_bus)
+            .await?
+            .receive_name_owner_changed()
+            .await?;
         let dbus = DBusProxy::new(&bus).await?;
-        let owner_changes = dbus.receive_name_owner_changed().await?;
         match bus
             .request_name_with_flags(WATCHER, RequestNameFlags::DoNotQueue.into())
             .await
@@ -113,15 +150,17 @@ impl Tray {
         .await?;
 
         let owner_monitor = tokio::spawn(track_owners(bus.clone(), owner_changes));
+        identities.lock().unwrap().watcher = Some(watcher_owner.clone());
         Ok(Self(Arc::new(Host {
             bus,
             watcher_owner,
             owner_monitor,
+            identities,
             icons: Mutex::new(HashMap::new()),
         })))
     }
 
-    pub async fn items(&self) -> zbus::Result<Vec<Item>> {
+    async fn items(&self) -> zbus::Result<Inventory> {
         let bus = &self.0.bus;
         let owner = DBusProxy::new(bus)
             .await?
@@ -141,31 +180,108 @@ impl Tray {
             .await?;
         let addresses: OwnedValue = bounded_body(&reply, MAX_ADDRESSES_BODY)?;
         let addresses = Vec::<String>::try_from(addresses)?;
-        // Bound concurrent calls and preserve watcher order across refreshes.
-        let addresses = addresses
+        let addresses: Vec<_> = addresses
             .into_iter()
             .filter(|address| address.len() <= MAX_ITEM_ADDRESS)
-            .take(MAX_ITEMS);
-        let items = stream::iter(addresses)
-            .map(|address| read_item(&self.0, address))
-            .buffered(4)
-            .filter_map(|item| async { item.ok().flatten() })
-            .collect()
-            .await;
-        Ok(items)
+            .take(MAX_ITEMS)
+            .filter_map(|address| {
+                let (name, path) = parse_address(&address).ok()?;
+                Some((address, name, path))
+            })
+            .collect();
+        // Track even empty names. An external watcher can retain a registration
+        // until its next update, and a name gained in that interval matters.
+        self.0.identities.lock().unwrap().registered =
+            addresses.iter().map(|(_, name, _)| name.clone()).collect();
+
+        let dbus = DBusProxy::new(bus).await?;
+        let mut resolving = stream::iter(addresses)
+            .map(|(address, service, path)| {
+                let dbus = &dbus;
+                async move {
+                    let owner = match BusName::try_from(service.as_str()) {
+                        Ok(name) => timeout(ITEM_RPC_TIMEOUT, dbus.get_name_owner(name)).await,
+                        Err(error) => Ok(Err(zbus::Error::from(error).into())),
+                    };
+                    (address, service, path, owner)
+                }
+            })
+            .buffered(16);
+        let mut degraded = false;
+        let mut targets = Vec::new();
+        while let Some((address, service, path, owner)) = resolving.next().await {
+            match owner {
+                Ok(Ok(owner)) => targets.push((
+                    address,
+                    ItemTarget {
+                        service,
+                        owner,
+                        path,
+                    },
+                )),
+                Ok(Err(error)) => degraded |= retryable(&error.into()),
+                Err(_) => degraded = true,
+            }
+        }
+        // Include passive items so their NewStatus signal can make them visible.
+        // Register targets before GetAll to observe changes racing that query.
+        self.0.identities.lock().unwrap().items =
+            targets.iter().map(|(_, target)| target.clone()).collect();
+        let mut reading = stream::iter(targets)
+            .map(|(address, target)| timeout(ITEM_RPC_TIMEOUT, read_item(&self.0, address, target)))
+            .buffered(16);
+        let mut items = Vec::new();
+        while let Some(result) = reading.next().await {
+            match result {
+                Ok(Ok(Some(item))) => items.push(item),
+                Ok(Ok(None)) => {}
+                Ok(Err(error)) => degraded |= retryable(&error),
+                Err(_) => degraded = true,
+            }
+        }
+        Ok(Inventory { items, degraded })
     }
 
-    pub async fn activate(&self, address: &str, action: Action) -> zbus::Result<()> {
+    async fn verify_target(&self, target: &ItemTarget) -> zbus::Result<()> {
+        let owner = DBusProxy::new(&self.0.bus)
+            .await?
+            .get_name_owner(BusName::try_from(target.service.as_str())?)
+            .await?;
+        if owner != target.owner {
+            return Err(zbus::Error::Failure("tray item changed owner".into()));
+        }
+        Ok(())
+    }
+
+    pub async fn activate(&self, item: &Item, action: Action) -> zbus::Result<()> {
+        self.verify_target(&item.target).await?;
         let method = match action {
             Action::Activate => "Activate",
             Action::ContextMenu => "ContextMenu",
             Action::SecondaryActivate => "SecondaryActivate",
         };
         // Layer-shell clients have no global pointer coordinates.
-        item_proxy(&self.0.bus, address)
-            .await?
-            .call(method, &(0i32, 0i32))
-            .await
+        self.0
+            .bus
+            .call_method(
+                Some(item.target.owner.as_str()),
+                item.target.path.as_str(),
+                Some(ITEM),
+                method,
+                &(0i32, 0i32),
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn menu(&self, item: &Item, parent: i32) -> zbus::Result<Vec<MenuEntry>> {
+        self.verify_target(&item.target).await?;
+        dbusmenu::fetch(&self.0.bus, item, parent).await
+    }
+
+    pub async fn menu_click(&self, item: &Item, id: i32) -> zbus::Result<()> {
+        self.verify_target(&item.target).await?;
+        dbusmenu::click(&self.0.bus, item, id).await
     }
 }
 
@@ -182,23 +298,49 @@ where
     body.deserialize()
 }
 
-async fn item_proxy<'a>(bus: &'a Connection, address: &'a str) -> zbus::Result<Proxy<'a>> {
-    let (name, suffix) = address.split_once('/').unwrap_or((address, ""));
+fn parse_address(address: &str) -> zbus::Result<(String, OwnedObjectPath)> {
+    let (service, suffix) = address.split_once('/').unwrap_or((address, ""));
     let path = if address.contains('/') {
         format!("/{suffix}")
     } else {
         ITEM_PATH.to_owned()
     };
-    Proxy::new(bus, name, path, ITEM).await
+    BusName::try_from(service)?;
+    Ok((service.to_owned(), OwnedObjectPath::try_from(path)?))
 }
 
-async fn read_item(host: &Host, address: String) -> zbus::Result<Option<Item>> {
+fn retryable(error: &zbus::Error) -> bool {
+    match error {
+        zbus::Error::InputOutput(_) => true,
+        zbus::Error::FDO(error) => match error.as_ref() {
+            fdo::Error::ZBus(error) => retryable(error),
+            fdo::Error::NoReply(_)
+            | fdo::Error::Timeout(_)
+            | fdo::Error::TimedOut(_)
+            | fdo::Error::IOError(_)
+            | fdo::Error::LimitsExceeded(_)
+            | fdo::Error::Disconnected(_) => true,
+            _ => false,
+        },
+        zbus::Error::MethodError(name, _, _) => matches!(
+            name.as_str(),
+            "org.freedesktop.DBus.Error.NoReply"
+                | "org.freedesktop.DBus.Error.Timeout"
+                | "org.freedesktop.DBus.Error.TimedOut"
+                | "org.freedesktop.DBus.Error.IOError"
+                | "org.freedesktop.DBus.Error.LimitsExceeded"
+                | "org.freedesktop.DBus.Error.Disconnected"
+        ),
+        _ => false,
+    }
+}
+
+async fn read_item(host: &Host, address: String, target: ItemTarget) -> zbus::Result<Option<Item>> {
     let bus = &host.bus;
-    let proxy = item_proxy(bus, &address).await?;
     let reply = bus
         .call_method(
-            Some(proxy.destination()),
-            proxy.path(),
+            Some(target.owner.as_str()),
+            target.path.as_str(),
             Some("org.freedesktop.DBus.Properties"),
             "GetAll",
             &ITEM,
@@ -254,6 +396,9 @@ async fn read_item(host: &Host, address: String) -> zbus::Result<Option<Item>> {
         icon_path,
         pixmap,
         menu_only: property(&mut props, "ItemIsMenu").unwrap_or(false),
+        menu: property::<OwnedObjectPath>(&mut props, "Menu")
+            .filter(|path| path.as_str() != "/" && path.as_str().len() <= MAX_ITEM_ADDRESS),
+        target,
     }))
 }
 
@@ -555,9 +700,10 @@ async fn check_owner(bus: &Connection, service: &str, sender: &UniqueName<'_>) -
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
 
     use super::*;
+    use zbus::{Proxy, zvariant::Value};
 
     #[test]
     fn pixmap_conversion_rejects_invalid_dimensions_and_payloads() {
@@ -617,8 +763,8 @@ mod tests {
     #[ignore = "run on a private D-Bus session"]
     async fn status_notifier_round_trip() {
         assert!(env::var_os("CUBICLE_TEST_PRIVATE_BUS").is_some());
-        let tray = Tray::connect().await.unwrap();
-        assert!(tray.items().await.unwrap().is_empty());
+        let tray = Tray::connect(Arc::default()).await.unwrap();
+        assert!(tray.items().await.unwrap().items.is_empty());
 
         let activations = Arc::new(AtomicUsize::new(0));
         let registered_path = "/CubicleTestItem";
@@ -649,7 +795,7 @@ mod tests {
             .await
             .unwrap();
 
-        let items = tray.items().await.unwrap();
+        let items = tray.items().await.unwrap().items;
         assert_eq!(items.len(), 1);
         assert_eq!(
             items[0].address,
@@ -664,9 +810,7 @@ mod tests {
                 rgba: vec![1, 2, 3, 255]
             })
         );
-        tray.activate(&items[0].address, Action::Activate)
-            .await
-            .unwrap();
+        tray.activate(&items[0], Action::Activate).await.unwrap();
         assert_eq!(activations.load(Ordering::Relaxed), 1);
 
         drop(watcher);
@@ -707,12 +851,228 @@ mod tests {
                 .await
                 .unwrap()
         );
-        let _new_host = Tray::connect().await.unwrap();
+        let _new_host = Tray::connect(Arc::default()).await.unwrap();
         assert!(
             replacement_proxy
                 .get_property::<bool>("IsStatusNotifierHostRegistered")
                 .await
                 .unwrap()
         );
+    }
+
+    const EVENT_ITEM_PATH: &str = "/CubicleEventItem";
+    const EVENT_MENU_PATH: &str = "/CubicleEventMenu";
+
+    #[derive(Default)]
+    struct ItemState {
+        delay_properties: AtomicBool,
+        active: AtomicBool,
+        renamed: AtomicBool,
+        menu_requested: AtomicI32,
+        clicked: AtomicI32,
+    }
+
+    struct EventItem(Arc<ItemState>);
+
+    #[zbus::interface(name = "org.kde.StatusNotifierItem")]
+    impl EventItem {
+        #[zbus(property)]
+        async fn title(&self) -> &str {
+            if self.0.delay_properties.swap(false, Ordering::Relaxed) {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            if self.0.renamed.load(Ordering::Relaxed) {
+                "Renamed"
+            } else {
+                "Event fixture"
+            }
+        }
+
+        #[zbus(property)]
+        fn status(&self) -> &str {
+            if self.0.active.load(Ordering::Relaxed) {
+                "Active"
+            } else {
+                "Passive"
+            }
+        }
+
+        #[zbus(property)]
+        fn menu(&self) -> OwnedObjectPath {
+            EVENT_MENU_PATH.try_into().unwrap()
+        }
+
+        #[zbus(signal)]
+        async fn new_status(emitter: &SignalEmitter<'_>, status: &str) -> zbus::Result<()>;
+
+        #[zbus(signal)]
+        async fn new_title(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+    }
+
+    struct EventMenu(Arc<ItemState>);
+
+    type FixtureLayout = (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>);
+
+    #[zbus::interface(name = "com.canonical.dbusmenu")]
+    impl EventMenu {
+        fn about_to_show(&self, parent: i32) -> bool {
+            self.0.menu_requested.store(parent + 1, Ordering::Relaxed);
+            true
+        }
+
+        fn get_layout(
+            &self,
+            parent: i32,
+            depth: i32,
+            properties: Vec<String>,
+        ) -> zbus::fdo::Result<(u32, FixtureLayout)> {
+            if depth != 1 || !properties.iter().any(|name| name == "label") {
+                return Err(zbus::fdo::Error::InvalidArgs(
+                    "expected a one-level request for labels".into(),
+                ));
+            }
+            let (id, label) = match parent {
+                0 => (11_i32, "_Options"),
+                11 => (12, "_Mute"),
+                _ => return Err(zbus::fdo::Error::InvalidArgs("unknown parent".into())),
+            };
+            let mut props = HashMap::from([("label", Value::from(label))]);
+            if parent == 0 {
+                props.insert("children-display", Value::from("submenu"));
+            } else {
+                props.insert("toggle-type", Value::from("checkmark"));
+                props.insert("toggle-state", Value::from(1_i32));
+            }
+            let child = Value::new((id, props, Vec::<OwnedValue>::new()))
+                .try_to_owned()
+                .unwrap();
+            Ok((1, (parent, HashMap::new(), vec![child])))
+        }
+
+        fn event(&self, id: i32, event_id: &str, data: Value<'_>, timestamp: u32) {
+            if event_id == "clicked" && i32::try_from(data) == Ok(0) && timestamp == 0 {
+                self.0.clicked.store(id, Ordering::Relaxed);
+            }
+        }
+    }
+
+    async fn wait_tray(
+        updates: &mut (impl futures::Stream<Item = Update> + Unpin),
+        matches: impl Fn(&Tray, &[Item]) -> bool,
+    ) -> (Tray, Vec<Item>) {
+        tokio::time::timeout(Duration::from_secs(8), async {
+            while let Some(update) = updates.next().await {
+                if let Update::Ready(tray, items) = update
+                    && matches(&tray, &items)
+                {
+                    return (tray, items);
+                }
+            }
+            panic!("tray update stream ended");
+        })
+        .await
+        .expect("timed out waiting for tray update")
+    }
+
+    #[tokio::test]
+    #[ignore = "run on a private D-Bus session"]
+    async fn event_driven_tray_round_trip() {
+        assert_eq!(env::var("CUBICLE_TEST_PRIVATE_BUS").as_deref(), Ok("1"));
+        let mut updates = Box::pin(subscribe());
+        wait_tray(&mut updates, |_, items| items.is_empty()).await;
+
+        let state = Arc::new(ItemState::default());
+        state.delay_properties.store(true, Ordering::Relaxed);
+        state.active.store(true, Ordering::Relaxed);
+        let producer = Builder::session()
+            .unwrap()
+            .serve_at(EVENT_ITEM_PATH, EventItem(state.clone()))
+            .unwrap()
+            .serve_at(EVENT_MENU_PATH, EventMenu(state.clone()))
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        {
+            let watcher = watcher(&producer).await;
+            watcher
+                .call::<_, _, ()>("RegisterStatusNotifierItem", &EVENT_ITEM_PATH)
+                .await
+                .unwrap();
+        }
+
+        let address = format!("{}{EVENT_ITEM_PATH}", producer.unique_name().unwrap());
+        wait_tray(&mut updates, |tray, items| {
+            items.is_empty()
+                && tray
+                    .0
+                    .identities
+                    .lock()
+                    .unwrap()
+                    .items
+                    .iter()
+                    .any(|target| target.path.as_str() == EVENT_ITEM_PATH)
+        })
+        .await;
+
+        // The first GetAll times out. The registered item must appear on a
+        // bounded retry without requiring the producer to emit another signal.
+        wait_tray(&mut updates, |_, items| {
+            items.first().is_some_and(|item| item.address == address)
+        })
+        .await;
+
+        let emitter = SignalEmitter::new(&producer, EVENT_ITEM_PATH).unwrap();
+        state.active.store(false, Ordering::Relaxed);
+        EventItem::new_status(&emitter, "Passive").await.unwrap();
+        wait_tray(&mut updates, |_, items| items.is_empty()).await;
+
+        state.active.store(true, Ordering::Relaxed);
+        EventItem::new_status(&emitter, "Active").await.unwrap();
+        let (tray, _) = wait_tray(&mut updates, |_, items| {
+            items
+                .first()
+                .is_some_and(|item| item.address == address && item.title == "Event fixture")
+        })
+        .await;
+
+        state.renamed.store(true, Ordering::Relaxed);
+        EventItem::new_title(&emitter).await.unwrap();
+        let (_, items) = wait_tray(&mut updates, |_, items| {
+            items.first().is_some_and(|item| item.title == "Renamed")
+        })
+        .await;
+        let item = &items[0];
+        assert_eq!(item.menu.as_ref().unwrap().as_str(), EVENT_MENU_PATH);
+        let entries = tray.menu(item, 0).await.unwrap();
+        assert_eq!(state.menu_requested.load(Ordering::Relaxed), 1);
+        assert_eq!(entries[0].label, "Options");
+        assert!(entries[0].submenu);
+        let children = tray.menu(item, entries[0].id).await.unwrap();
+        assert_eq!(state.menu_requested.load(Ordering::Relaxed), 12);
+        assert_eq!(children[0].label, "Mute");
+        assert_eq!(children[0].toggle, Some(Toggle::Check(1)));
+        tray.menu_click(item, children[0].id).await.unwrap();
+        assert_eq!(state.clicked.load(Ordering::Relaxed), 12);
+
+        drop(emitter);
+        producer.close().await.unwrap();
+        wait_tray(&mut updates, |_, items| items.is_empty()).await;
+
+        tray.0.bus.release_name(WATCHER).await.unwrap();
+        let successor = Builder::session()
+            .unwrap()
+            .serve_at(WATCHER_PATH, Watcher::default())
+            .unwrap()
+            .name(WATCHER)
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        wait_tray(&mut updates, |tray, items| {
+            items.is_empty()
+                && tray.0.watcher_owner.as_str() == successor.unique_name().unwrap().as_str()
+        })
+        .await;
     }
 }

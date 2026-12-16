@@ -47,3 +47,9 @@ jobs:
 
       - name: Test notifications on a private D-Bus session
         run: dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo +stable test --locked notification_service_round_trip -- --ignored
+
+      - name: Test tray updates and menus on a private D-Bus session
+        run: dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo +stable test --locked event_driven_tray_round_trip -- --ignored
+
+      - name: Test MPRIS updates on a private D-Bus session
+        run: dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo +stable test --locked mpris_signal_round_trip -- --ignored
