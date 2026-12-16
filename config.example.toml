@@ -106,3 +106,7 @@ file = "nord.toml"
 standard = "sans-serif"
 monospace = "monospace"
 nerd = "Symbols Nerd Font Mono"
+# Base sizes in logical pixels (8–24). Smaller labels and larger headings scale with the base.
+standard_size = 16
+monospace_size = 16
+nerd_size = 16

@@ -11,7 +11,32 @@ use crate::{
 use super::Message;
 
 pub const CALENDAR_WIDTH: u32 = 280;
-pub const CALENDAR_HEIGHT: u32 = 284;
+const CALENDAR_HEIGHT: u32 = 284;
+const DAY_HEIGHT: u32 = 24;
+const WEEK_ROWS: u32 = 6;
+
+pub fn popup_height() -> u32 {
+    let title_growth = fonts::standard_size(16).0 - 16.0;
+    let navigation_growth = fonts::glyph_size(fonts::Icon::Previous, 15)
+        .0
+        .max(fonts::glyph_size(fonts::Icon::Next, 15).0)
+        - 15.0;
+    let footer_growth = fonts::standard_size(15).0 - 15.0;
+    CALENDAR_HEIGHT
+        + (WEEK_ROWS + 1) * (day_height() - DAY_HEIGHT)
+        + extra_line_height(title_growth.max(navigation_growth))
+        + extra_line_height(footer_growth)
+}
+
+fn day_height() -> u32 {
+    let size = fonts::standard_size(13).0.max(fonts::monospace_size(13).0);
+    DAY_HEIGHT + extra_line_height(size - 13.0)
+}
+
+fn extra_line_height(size_growth: f32) -> u32 {
+    // Match Iced's default relative text line height.
+    (size_growth.max(0.0) * 1.3).ceil() as u32
+}
 
 const MONTHS: [&str; 12] = [
     "January",
@@ -128,13 +153,14 @@ impl LocalTime {
 
 pub fn view(month: Month, now: LocalTime, theme: &Theme) -> Element<'_, Message> {
     let button = |label, action| {
-        button(text(label).size(15))
+        button(text(label).size(fonts::standard_size(15)))
             .style(style::control(theme, false))
             .on_press(action)
     };
     let title = row![
         month_button(fonts::Icon::Previous, "‹", -1, theme),
-        container(text(format!("{} {}", month.name(), month.year)).size(16)).center_x(Length::Fill),
+        container(text(format!("{} {}", month.name(), month.year)).size(fonts::standard_size(16)))
+            .center_x(Length::Fill),
         month_button(fonts::Icon::Next, "›", 1, theme),
     ]
     .align_y(Alignment::Center);
@@ -145,7 +171,7 @@ pub fn view(month: Month, now: LocalTime, theme: &Theme) -> Element<'_, Message>
     let offset = month.first_weekday();
     let days = month.days();
     let mut body = Column::new().spacing(3).push(title).push(weekdays);
-    for week in 0..6 {
+    for week in 0..WEEK_ROWS {
         let cells = (0..7).map(|weekday| {
             let date: u32 = week * 7 + weekday + 1;
             let day = date
@@ -182,7 +208,7 @@ fn month_button<'a>(
     offset: i32,
     theme: &'a Theme,
 ) -> Element<'a, Message> {
-    button(fonts::glyph(icon, fallback).size(15))
+    button(fonts::glyph(icon, fallback, 15))
         .style(style::control(theme, false))
         .on_press(Message::ShiftMonth(offset))
         .into()
@@ -196,15 +222,16 @@ fn cell(value: String, theme: &Theme, today: bool, weekday: bool) -> Element<'_,
     } else {
         theme.foreground
     };
-    let day = text(value).size(13).color(style::color(text_color));
     let day = if weekday {
-        day
+        text(value).size(fonts::standard_size(13))
     } else {
-        day.font(fonts::monospace())
+        text(value)
+            .font(fonts::monospace())
+            .size(fonts::monospace_size(13))
     };
-    container(day)
+    container(day.color(style::color(text_color)))
         .center_x(Length::Fill)
-        .center_y(24)
+        .center_y(day_height())
         .style(move |_| {
             if today {
                 container::Style::default()

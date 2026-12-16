@@ -4,7 +4,10 @@ use iced::{
     widget::{button, image, mouse_area, svg, text, tooltip},
 }; // Enable PNG decoding for the image widget without the other codecs.
 
-use crate::{config::Theme, ui::style};
+use crate::{
+    config::Theme,
+    ui::{fonts, style},
+};
 
 use super::{
     super::tray::{Action, Item},
@@ -60,7 +63,7 @@ impl TrayItem {
                     .unwrap_or('•')
                     .to_string(),
             )
-            .size(14)
+            .size(fonts::standard_size(14))
             .into(),
         };
 

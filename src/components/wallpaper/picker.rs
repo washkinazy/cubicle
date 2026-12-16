@@ -12,7 +12,7 @@ use iced::{
 };
 
 use crate::{
-    config::{Theme, wallpaper},
+    config::{Fonts, Theme, wallpaper},
     ui::{fonts, style},
 };
 
@@ -252,7 +252,7 @@ impl Picker {
             .filter(|_| !self.browsing)
             .map(|parent| Message::Browse(parent.to_path_buf()));
         let header = row![
-            text("Wallpaper").size(23),
+            text("Wallpaper").size(fonts::standard_size(23)),
             space::horizontal(),
             button("Close")
                 .on_press(Message::Close)
@@ -265,6 +265,7 @@ impl Picker {
                 .style(style::control(theme, false)),
             text_input("Folder path", &self.folder)
                 .font(fonts::monospace())
+                .size(fonts::monospace_size(Fonts::BASE_SIZE))
                 .on_input(Message::Folder)
                 .on_submit_maybe((!self.browsing).then_some(Message::Go)),
             button("Go")
@@ -306,14 +307,16 @@ impl Picker {
             .as_ref()
             .is_some_and(|listing| listing.entries.is_empty())
         {
-            files = files.push(text("No supported images or folders here.").size(13));
+            files = files
+                .push(text("No supported images or folders here.").size(fonts::standard_size(13)));
         }
         if self
             .listing
             .as_ref()
             .is_some_and(|listing| listing.truncated)
         {
-            files = files.push(text("Folder listing limit reached.").size(13));
+            files =
+                files.push(text("Folder listing limit reached.").size(fonts::standard_size(13)));
         }
         let preview: Element<'_, _> = match &self.preview {
             Some(image) => widget_image(image.clone())
@@ -326,7 +329,7 @@ impl Picker {
             } else {
                 "Choose a PNG or JPEG image."
             })
-            .size(14)
+            .size(fonts::standard_size(14))
             .into(),
         };
         let preview = container(preview)
@@ -341,7 +344,7 @@ impl Picker {
                     .or(self.config_error.as_deref())
                     .unwrap_or_default()
             )
-            .size(13)
+            .size(fonts::standard_size(13))
             .width(Length::Fill),
             button(if self.saving { "Applying…" } else { "Apply" })
                 .on_press_maybe(can_apply.then_some(Message::Apply))

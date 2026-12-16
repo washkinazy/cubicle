@@ -26,7 +26,7 @@ use crate::{
         wallpaper,
     },
     compositor::Discovery,
-    config::{self, Config},
+    config::{self, Config, Fonts},
     ui::{accent, fonts, style},
 };
 
@@ -71,6 +71,7 @@ pub fn run(config: Config, config_path: PathBuf, wallpaper_path: PathBuf) -> con
     )
     .wl_settings(settings)
     .default_font(standard_font)
+    .default_text_size(fonts::standard_size(Fonts::BASE_SIZE))
     .style(|state, _: &Theme| iced::theme::Style {
         background_color: Color::TRANSPARENT,
         text_color: style::color(state.theme.foreground),

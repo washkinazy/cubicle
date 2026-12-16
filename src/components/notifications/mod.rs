@@ -15,7 +15,10 @@ use iced_exwlshell::reexport::{
 };
 use tokio::time::timeout;
 
-use crate::{config, ui::style};
+use crate::{
+    config,
+    ui::{fonts, style},
+};
 
 use self::{
     model::{Availability, Notice, Snapshot, UiCommand},
@@ -190,21 +193,21 @@ impl Notifications {
     fn history_view<'a>(&'a self, theme: &'a config::Theme) -> Element<'a, Message> {
         let ready = self.snapshot.availability == Availability::Ready;
         let header = row![
-            text("Notifications").size(21),
+            text("Notifications").size(fonts::standard_size(21)),
             space::horizontal(),
-            button(text("Close").size(13))
+            button(text("Close").size(fonts::standard_size(13)))
                 .style(style::control(theme, false))
                 .on_press(Message(Event::CloseHistory)),
         ]
         .align_y(Alignment::Center);
         let controls = row![
-            button(text("Do Not Disturb").size(13))
+            button(text("Do Not Disturb").size(fonts::standard_size(13)))
                 .style(style::control(theme, self.snapshot.do_not_disturb))
                 .on_press_maybe(
                     ready.then_some(Message(Event::Command(UiCommand::ToggleDoNotDisturb)))
                 ),
             space::horizontal(),
-            button(text("Clear history").size(13))
+            button(text("Clear history").size(fonts::standard_size(13)))
                 .style(style::control(theme, false))
                 .on_press_maybe(
                     (ready && !self.snapshot.history.is_empty())
@@ -223,7 +226,11 @@ impl Notifications {
             Availability::Ready => None,
         };
         if let Some(status) = status {
-            entries = entries.push(text(status).size(14).color(style::color(theme.muted)));
+            entries = entries.push(
+                text(status)
+                    .size(fonts::standard_size(14))
+                    .color(style::color(theme.muted)),
+            );
         }
         for entry in &self.snapshot.history {
             let notice = &entry.notice;
@@ -335,15 +342,17 @@ fn layout(
 fn toast_view<'a>(notice: &'a Notice, theme: &'a config::Theme) -> Element<'a, Message> {
     let origin = row![
         text(app_label(notice))
-            .size(13)
+            .size(fonts::standard_size(13))
+            .width(Length::Fill)
+            .wrapping(text::Wrapping::WordOrGlyph)
             .color(style::color(if notice.critical {
                 theme.accent
             } else {
                 theme.muted
             })),
-        space::horizontal(),
         notice_button("Dismiss", UiCommand::Dismiss(notice.token), theme),
     ]
+    .spacing(8)
     .align_y(Alignment::Center);
     let mut details = column![notice_text(notice)].spacing(6);
     if !notice.actions.is_empty() {
@@ -371,7 +380,7 @@ fn app_label(notice: &Notice) -> String {
 fn summary<'a>(notice: &'a Notice, theme: &'a config::Theme) -> Element<'a, Message> {
     column![
         text(app_label(notice))
-            .size(12)
+            .size(fonts::standard_size(12))
             .color(style::color(if notice.critical {
                 theme.accent
             } else {
@@ -384,11 +393,13 @@ fn summary<'a>(notice: &'a Notice, theme: &'a config::Theme) -> Element<'a, Mess
 }
 
 fn notice_text(notice: &Notice) -> Element<'_, Message> {
-    let content = column![text(&notice.summary).size(16)].spacing(4);
+    let content = column![text(&notice.summary).size(fonts::standard_size(16))].spacing(4);
     if notice.body.is_empty() {
         content.into()
     } else {
-        content.push(text(&notice.body).size(14)).into()
+        content
+            .push(text(&notice.body).size(fonts::standard_size(14)))
+            .into()
     }
 }
 
@@ -408,7 +419,7 @@ fn notice_button<'a>(
     // A newer notice can reuse this position before the pointer is released.
     // Capture its token on press, with no armed button state to transfer.
     mouse_area(
-        container(text(label).size(13))
+        container(text(label).size(fonts::standard_size(13)))
             .padding([5, 10])
             .style(move |_| {
                 let mut appearance = style::card(theme);

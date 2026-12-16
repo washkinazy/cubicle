@@ -32,7 +32,7 @@ use crate::{
 };
 
 use self::{
-    clock::{CALENDAR_HEIGHT, CALENDAR_WIDTH, LocalTime, Month},
+    clock::{CALENDAR_WIDTH, LocalTime, Month},
     tray_menu::Menu,
     tray_view::TrayItem,
 };
@@ -450,7 +450,7 @@ impl Bar {
         };
         let settings = IcedNewPopupSettings::new(
             parent,
-            PixelSize::px(CALENDAR_WIDTH, CALENDAR_HEIGHT),
+            PixelSize::px(CALENDAR_WIDTH, clock::popup_height()),
             PopupPosition::new((self.panel_width / 2.0).round() as i32, y),
             PixelSize::px(1, 1),
         )
@@ -519,12 +519,16 @@ impl Bar {
             ))
             .width(Length::Fill);
         let clock: Element<'_, _> = match (self.settings.modules.clock, self.now) {
-            (true, Some(now)) => button(text(now.label(&self.settings.clock)).size(14))
-                .style(style::control(theme, self.calendar.is_some()))
-                .padding([4, 10])
-                .on_press(Message::ShowCalendar)
+            (true, Some(now)) => {
+                button(text(now.label(&self.settings.clock)).size(fonts::standard_size(14)))
+                    .style(style::control(theme, self.calendar.is_some()))
+                    .padding([4, 10])
+                    .on_press(Message::ShowCalendar)
+                    .into()
+            }
+            (true, None) => text("Clock unavailable")
+                .size(fonts::standard_size(14))
                 .into(),
-            (true, None) => text("Clock unavailable").size(14).into(),
             _ => space::Space::new().into(),
         };
         let tray = container(
@@ -562,7 +566,7 @@ impl Bar {
                     .is_none_or(|output| workspace.output.as_ref() == Some(output))
             })
             .map(|workspace| {
-                button(text(&workspace.label).size(13))
+                button(text(&workspace.label).size(fonts::standard_size(13)))
                     .on_press(Message::Switch(workspace.target.clone()))
                     .style(style::control(theme, workspace.active))
                     .padding([4, 8])

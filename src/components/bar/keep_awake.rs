@@ -6,7 +6,7 @@ use iced::{
 use crate::{
     components::idle::{Phase, Status},
     config::Theme,
-    ui::style,
+    ui::{fonts, style},
 };
 
 use super::Message;
@@ -42,7 +42,7 @@ pub(super) fn view(status: Status, minutes: u32, theme: &Theme) -> Element<'_, M
         ),
     };
     let enabled = !matches!(status.phase, Phase::Connecting | Phase::Unavailable);
-    let control = button(text(label).size(13))
+    let control = button(text(label).size(fonts::standard_size(13)))
         .padding([4, 8])
         .style(style::control(
             theme,
@@ -56,7 +56,7 @@ pub(super) fn view(status: Status, minutes: u32, theme: &Theme) -> Element<'_, M
     };
     tooltip(
         control,
-        text(description).size(13),
+        text(description).size(fonts::standard_size(13)),
         tooltip::Position::FollowCursor,
     )
     .style(move |_| style::card(theme))

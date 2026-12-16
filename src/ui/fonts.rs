@@ -12,11 +12,13 @@ use crate::config::Fonts;
 // Iced requires process-lifetime family names. Resolve them once at startup.
 static FONTS: OnceLock<ResolvedFonts> = OnceLock::new();
 
-#[derive(Default)]
 struct ResolvedFonts {
     standard: Option<String>,
     monospace: Option<String>,
     icons: Option<IconFont>,
+    standard_size: u16,
+    monospace_size: u16,
+    nerd_size: u16,
 }
 
 struct IconFont {
@@ -74,13 +76,21 @@ impl Icon {
 
 pub(crate) fn initialize(config: &Fonts) -> Font {
     let fonts = FONTS.get_or_init(|| {
+        let mut resolved = ResolvedFonts {
+            standard: None,
+            monospace: None,
+            icons: None,
+            standard_size: config.standard_size,
+            monospace_size: config.monospace_size,
+            nerd_size: config.nerd_size,
+        };
         let Ok(mut system) = font_system().write() else {
-            return ResolvedFonts::default();
+            return resolved;
         };
         let raw = system.raw();
-        let standard = installed_family(raw.db(), &config.standard);
-        let monospace = installed_family(raw.db(), &config.monospace);
-        let icons = installed_family(raw.db(), &config.nerd).and_then(|family| {
+        resolved.standard = installed_family(raw.db(), &config.standard);
+        resolved.monospace = installed_family(raw.db(), &config.monospace);
+        resolved.icons = installed_family(raw.db(), &config.nerd).and_then(|family| {
             let id = raw.db().query(&fontdb::Query {
                 families: &[fontdb::Family::Name(&family)],
                 ..Default::default()
@@ -93,11 +103,7 @@ pub(crate) fn initialize(config: &Fonts) -> Font {
                 .collect();
             Some(IconFont { family, supported })
         });
-        ResolvedFonts {
-            standard,
-            monospace,
-            icons,
-        }
+        resolved
     });
     text_font(fonts.standard.as_deref(), Font::DEFAULT)
 }
@@ -109,25 +115,49 @@ pub(crate) fn monospace() -> Font {
     )
 }
 
+pub(crate) fn standard_size(size: u16) -> Pixels {
+    scaled_size(size, |fonts| fonts.standard_size)
+}
+
+pub(crate) fn monospace_size(size: u16) -> Pixels {
+    scaled_size(size, |fonts| fonts.monospace_size)
+}
+
+fn nerd_size(size: u16) -> Pixels {
+    scaled_size(size, |fonts| fonts.nerd_size)
+}
+
+fn scaled_size(size: u16, role_size: impl FnOnce(&ResolvedFonts) -> u16) -> Pixels {
+    let configured_size = FONTS.get().map_or(Fonts::BASE_SIZE, role_size);
+    Pixels(f32::from(size) * f32::from(configured_size) / f32::from(Fonts::BASE_SIZE))
+}
+
 pub(crate) fn label<'a, Message: 'a>(
     icon: Icon,
     label: impl IntoFragment<'a>,
-    size: impl Into<Pixels>,
+    size: u16,
 ) -> Row<'a, Message> {
-    let size = size.into();
     let row = Row::new().align_y(Alignment::Center).spacing(5);
     let row = if let Some(font) = icon_font(icon) {
-        row.push(text(icon.glyph()).font(font).size(size))
+        row.push(text(icon.glyph()).font(font).size(nerd_size(size)))
     } else {
         row
     };
-    row.push(text(label).size(size))
+    row.push(text(label).size(standard_size(size)))
 }
 
-pub(crate) fn glyph(icon: Icon, fallback: &str) -> Text<'_> {
+pub(crate) fn glyph(icon: Icon, fallback: &str, size: u16) -> Text<'_> {
     match icon_font(icon) {
-        Some(font) => text(icon.glyph()).font(font),
-        None => text(fallback),
+        Some(font) => text(icon.glyph()).font(font).size(nerd_size(size)),
+        None => text(fallback).size(standard_size(size)),
+    }
+}
+
+pub(crate) fn glyph_size(icon: Icon, size: u16) -> Pixels {
+    if icon_font(icon).is_some() {
+        nerd_size(size)
+    } else {
+        standard_size(size)
     }
 }
 

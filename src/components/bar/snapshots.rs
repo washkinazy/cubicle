@@ -141,7 +141,7 @@ fn narrow_bar_and_calendar_render_at_mixed_output_scales() {
         let calendar = snapshot(
             bar.view(id, &controls, false).unwrap(),
             CALENDAR_WIDTH,
-            CALENDAR_HEIGHT,
+            clock::popup_height(),
             scale,
             |_| {},
         );

@@ -135,7 +135,7 @@ impl ControlCenter {
                 Some(Message::Notifications),
             ));
         }
-        contents = contents.push(links);
+        contents = contents.push(links.wrap());
 
         container(column![header, scrollable(contents).height(Length::Fill)].spacing(14))
             .width(Length::Fill)
@@ -146,7 +146,7 @@ impl ControlCenter {
     }
 
     fn audio_controls<'a>(&self, theme: &'a config::Theme) -> Element<'a, Message> {
-        let mut output = column![text("Output").size(16)].spacing(8);
+        let mut output = column![text("Output").size(fonts::standard_size(16))].spacing(8);
         output = if let Some(device) = &self.audio.output {
             let volume = &device.state;
             let target = |percent| {
@@ -178,7 +178,9 @@ impl ControlCenter {
                     },
                 ),
                 space::horizontal(),
-                text(format!("{}%", volume.percent)).font(fonts::monospace()),
+                text(format!("{}%", volume.percent))
+                    .font(fonts::monospace())
+                    .size(fonts::monospace_size(config::Fonts::BASE_SIZE)),
                 audio_control(
                     if volume.muted { "Unmute" } else { "Mute" },
                     theme,
@@ -214,8 +216,12 @@ impl ControlCenter {
         };
         let mic_muted = self.audio.microphone.as_ref().is_some_and(|mic| mic.state);
         let microphone = row![
-            column![text("Microphone").size(16), detail(mic_label, theme)].spacing(2),
-            space::horizontal(),
+            column![
+                text("Microphone").size(fonts::standard_size(16)),
+                detail(mic_label, theme)
+            ]
+            .spacing(2)
+            .width(Length::Fill),
             audio_control(
                 if mic_muted { "Unmute mic" } else { "Mute mic" },
                 theme,
@@ -228,6 +234,7 @@ impl ControlCenter {
                     .map(audio::Action::MicrophoneMute),
             ),
         ]
+        .spacing(8)
         .align_y(Alignment::Center);
         let mut audio = column![output, microphone].spacing(12);
         if self.audio_failed {
@@ -246,8 +253,12 @@ impl ControlCenter {
             };
             session = session.push(
                 row![
-                    column![text("Do Not Disturb").size(16), detail(label, theme)].spacing(2),
-                    space::horizontal(),
+                    column![
+                        text("Do Not Disturb").size(fonts::standard_size(16)),
+                        detail(label, theme)
+                    ]
+                    .spacing(2)
+                    .width(Length::Fill),
                     control(
                         if self.do_not_disturb == Some(true) {
                             "Turn off"
@@ -259,6 +270,7 @@ impl ControlCenter {
                         self.do_not_disturb.map(|_| Message::DoNotDisturb),
                     ),
                 ]
+                .spacing(8)
                 .align_y(Alignment::Center),
             );
         }
@@ -275,8 +287,12 @@ impl ControlCenter {
             };
             session = session.push(
                 row![
-                    column![text("Keep Awake").size(16), detail(label, theme)].spacing(2),
-                    space::horizontal(),
+                    column![
+                        text("Keep Awake").size(fonts::standard_size(16)),
+                        detail(label, theme)
+                    ]
+                    .spacing(2)
+                    .width(Length::Fill),
                     control(
                         format!("{minutes} min"),
                         theme,
@@ -316,8 +332,12 @@ impl ControlCenter {
         };
         session = session.push(
             row![
-                column![text("Night Light").size(16), detail(label, theme)].spacing(2),
-                space::horizontal(),
+                column![
+                    text("Night Light").size(fonts::standard_size(16)),
+                    detail(label, theme)
+                ]
+                .spacing(2)
+                .width(Length::Fill),
                 control(
                     "Automatic",
                     theme,
@@ -355,7 +375,7 @@ fn card<'a>(content: Element<'a, Message>, theme: &'a config::Theme) -> Element<
 
 fn detail<'a>(label: impl Into<String>, theme: &config::Theme) -> Element<'a, Message> {
     text(label.into())
-        .size(13)
+        .size(fonts::standard_size(13))
         .color(style::color(theme.muted))
         .into()
 }
@@ -366,7 +386,7 @@ fn control<'a>(
     active: bool,
     message: Option<Message>,
 ) -> Element<'a, Message> {
-    button(text(label.into()).size(13))
+    button(text(label.into()).size(fonts::standard_size(13)))
         .padding([5, 8])
         .style(move |iced_theme, status| {
             let mut appearance = style::control(theme, active)(iced_theme, status);
@@ -400,7 +420,7 @@ fn audio_control<'a>(
         }
     };
     mouse_area(
-        container(text(label).size(13))
+        container(text(label).size(fonts::standard_size(13)))
             .padding([5, 8])
             .style(appearance),
     )

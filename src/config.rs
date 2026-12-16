@@ -167,6 +167,13 @@ pub struct Fonts {
     pub standard: String,
     pub monospace: String,
     pub nerd: String,
+    pub standard_size: u16,
+    pub monospace_size: u16,
+    pub nerd_size: u16,
+}
+
+impl Fonts {
+    pub(crate) const BASE_SIZE: u16 = 16;
 }
 
 impl Default for Fonts {
@@ -175,6 +182,9 @@ impl Default for Fonts {
             standard: "sans-serif".into(),
             monospace: "monospace".into(),
             nerd: "Symbols Nerd Font Mono".into(),
+            standard_size: Self::BASE_SIZE,
+            monospace_size: Self::BASE_SIZE,
+            nerd_size: Self::BASE_SIZE,
         }
     }
 }
@@ -573,6 +583,15 @@ pub fn parse(source: &str) -> Result<Config> {
             );
         }
     }
+    for (key, size) in [
+        ("fonts.standard_size", config.fonts.standard_size),
+        ("fonts.monospace_size", config.fonts.monospace_size),
+        ("fonts.nerd_size", config.fonts.nerd_size),
+    ] {
+        if !(8..=24).contains(&size) {
+            return Err(format!("{key} must be 8–24 logical pixels").into());
+        }
+    }
     if config.launcher.file_roots.len() > 8
         || config
             .launcher
@@ -724,6 +743,44 @@ mod tests {
         assert!(example.theme_file.take().is_some());
         assert_eq!(example, Config::default());
         assert_eq!(parse("").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn font_sizes_default_independently_and_validate_each_role() {
+        let families = "[fonts]\nstandard = 'Cantarell'\nmonospace = 'DejaVu Sans Mono'\n\
+                        nerd = 'Symbols Nerd Font Mono'";
+        let legacy = parse(families).unwrap().fonts;
+        assert_eq!(legacy.standard, "Cantarell");
+        assert_eq!(legacy.monospace, "DejaVu Sans Mono");
+        assert_eq!(legacy.nerd, "Symbols Nerd Font Mono");
+        assert_eq!(
+            (
+                legacy.standard_size,
+                legacy.monospace_size,
+                legacy.nerd_size
+            ),
+            (16, 16, 16)
+        );
+
+        let sized = parse(&format!("{families}\nstandard_size = 8\nnerd_size = 24"))
+            .unwrap()
+            .fonts;
+        assert_eq!(
+            (sized.standard_size, sized.monospace_size, sized.nerd_size),
+            (8, 16, 24)
+        );
+
+        for key in ["standard_size", "monospace_size", "nerd_size"] {
+            for size in [7, 25] {
+                let error = parse(&format!("{families}\n{key} = {size}"))
+                    .unwrap_err()
+                    .to_string();
+                assert!(
+                    error.contains(&format!("fonts.{key} must be 8–24")),
+                    "{error}"
+                );
+            }
+        }
     }
 
     #[test]
