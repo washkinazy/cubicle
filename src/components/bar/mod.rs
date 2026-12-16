@@ -136,7 +136,7 @@ pub(crate) struct Bar {
     connection: Option<Connection>,
     now: Option<LocalTime>,
     calendar: Option<(Id, Month)>,
-    keep_awake_minutes: Option<u32>,
+    keep_awake_enabled: bool,
     clipboard_enabled: bool,
     launcher_enabled: bool,
     idle_status: idle::Status,
@@ -164,10 +164,7 @@ impl Bar {
             connection: None,
             now: LocalTime::now(),
             calendar: None,
-            keep_awake_minutes: config
-                .idle
-                .enabled
-                .then_some(config.idle.keep_awake_minutes),
+            keep_awake_enabled: config.idle.enabled,
             clipboard_enabled: config.clipboard.enabled,
             launcher_enabled: config.launcher.enabled,
             idle_status: idle::Status::default(),
@@ -573,7 +570,7 @@ impl Bar {
                     .into()
             });
         let launcher = self.launcher_enabled.then(|| {
-            button(fonts::label(fonts::Icon::Launcher, "Launcher", 13))
+            button(fonts::glyph(fonts::Icon::Launcher, "Launcher", 14))
                 .on_press(Message::OpenLauncher)
                 .style(style::control(theme, false))
                 .padding([4, 8])
@@ -587,28 +584,24 @@ impl Bar {
     fn tray_view(&self, controls: &ControlCenter, control_center_open: bool) -> Row<'_, Message> {
         if self.settings.modules.control_center {
             return row![
-                button(fonts::label(
-                    fonts::Icon::Controls,
-                    controls.bar_label(),
-                    13
-                ))
-                .on_press(Message::OpenControlCenter)
-                .style(style::control(&self.theme, control_center_open))
-                .padding([4, 8]),
+                button(controls.bar_indicator())
+                    .on_press(Message::OpenControlCenter)
+                    .style(style::control(&self.theme, control_center_open))
+                    .padding([4, 8]),
             ]
             .extend(self.tray_items.iter().map(|item| item.view(&self.theme)))
             .align_y(Alignment::Center)
             .spacing(self.settings.spacing);
         }
         let mut controls = row![
-            button(fonts::label(fonts::Icon::Wallpaper, "Wallpaper", 13))
+            button(fonts::glyph(fonts::Icon::Wallpaper, "Wallpaper", 14))
                 .on_press(Message::OpenWallpaper)
                 .style(style::control(&self.theme, false))
                 .padding([4, 8])
         ];
         if self.clipboard_enabled {
             controls = controls.push(
-                button(fonts::label(fonts::Icon::Clipboard, "Clipboard", 13))
+                button(fonts::glyph(fonts::Icon::Clipboard, "Clipboard", 14))
                     .on_press(Message::OpenClipboard)
                     .style(style::control(&self.theme, false))
                     .padding([4, 8]),
@@ -620,10 +613,10 @@ impl Bar {
                     .into_iter()
                     .map(|status| night_light_view::view(status, &self.theme))
                     .chain(self.notifications_enabled.then(|| {
-                        button(fonts::label(
+                        button(fonts::glyph(
                             fonts::Icon::Notifications,
                             "Notifications",
-                            13,
+                            14,
                         ))
                         .style(style::control(&self.theme, false))
                         .padding([4, 8])
@@ -631,9 +624,8 @@ impl Bar {
                         .into()
                     }))
                     .chain(
-                        self.keep_awake_minutes.into_iter().map(|minutes| {
-                            keep_awake::view(self.idle_status, minutes, &self.theme)
-                        }),
+                        self.keep_awake_enabled
+                            .then(|| keep_awake::view(self.idle_status, &self.theme)),
                     )
                     .chain(self.tray_items.iter().map(|item| item.view(&self.theme))),
             )

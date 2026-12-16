@@ -24,7 +24,7 @@ Run Cubicle with a temporary config in a nested session. Edit a theme color and 
 ## OSD smoke test
 
 1. Start Cubicle and check that no OSD appears until an observed value changes.
-2. Raise, lower, and mute the default playback device using your existing shortcuts. Check the percentage and mute label. With supported hardware, change display brightness and toggle the keyboard locks.
+2. Raise, lower, and mute the default playback device using your existing shortcuts. Check the speaker icon and level bar, and confirm mute clears the bar. Toggle microphone mute and check its icon. With supported hardware, change display brightness and toggle the keyboard locks.
 3. Make several changes in quick succession. Check that one overlay updates and dismisses after the configured timeout from the last change.
 4. Click where the overlay overlaps a window. The underlying window should receive the click. Check that the panel still responds and the overlay never reserves screen space.
 5. Set `osd.enabled = false` and restart. Check that volume and brightness changes no longer open the overlay.

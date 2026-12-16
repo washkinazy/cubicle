@@ -1,6 +1,8 @@
 use iced::{
     Alignment, Element, Length, border, mouse,
-    widget::{button, column, container, mouse_area, progress_bar, row, scrollable, space, text},
+    widget::{
+        Row, button, column, container, mouse_area, progress_bar, row, scrollable, space, text,
+    },
 };
 
 use crate::{
@@ -56,36 +58,51 @@ impl ControlCenter {
         }
     }
 
-    pub fn bar_label(&self) -> String {
-        let mut label = "Controls".to_owned();
-        if let Some(output) = &self.audio.output {
-            let volume = &output.state;
-            let status = if volume.muted {
-                "Muted".to_owned()
-            } else {
-                format!("{}%", volume.percent)
-            };
-            label.push_str(" · ");
-            label.push_str(&status);
-        }
-        for (active, name) in [
+    pub fn bar_indicator<'a, Message: 'a>(&self) -> Row<'a, Message> {
+        let mut content = match self.audio.output.as_ref().map(|device| &device.state) {
+            Some(volume) => {
+                let icon = fonts::Icon::speaker(volume.percent, volume.muted);
+                let fallback = if volume.muted { "Muted" } else { "Vol" };
+                let content = row![fonts::glyph(icon, fallback, 14)];
+                if volume.muted {
+                    content
+                } else {
+                    content.push(
+                        text(format!("{}%", volume.percent))
+                            .font(fonts::monospace())
+                            .size(fonts::monospace_size(13)),
+                    )
+                }
+            }
+            None => row![fonts::glyph(fonts::Icon::Controls, "Controls", 14)],
+        };
+        for (active, icon, fallback) in [
             (
                 self.audio.microphone.as_ref().is_some_and(|mic| mic.state),
+                fonts::Icon::MicrophoneMuted,
                 "Mic muted",
             ),
-            (self.do_not_disturb == Some(true), "DND"),
+            (
+                self.do_not_disturb == Some(true),
+                fonts::Icon::NotificationsMuted,
+                "DND",
+            ),
             (
                 matches!(self.idle.phase, idle::Phase::Awake { .. }),
+                fonts::Icon::KeepAwake,
                 "Awake",
             ),
-            (self.night_light.applied > 0, "Warm"),
+            (
+                self.night_light.applied > 0,
+                fonts::Icon::NightLight,
+                "Warm",
+            ),
         ] {
             if active {
-                label.push_str(" · ");
-                label.push_str(name);
+                content = content.push(fonts::glyph(icon, fallback, 14));
             }
         }
-        label
+        content.spacing(5).align_y(Alignment::Center)
     }
 
     pub fn begin_audio_change(&mut self, action: &audio::Action) -> Option<u64> {
