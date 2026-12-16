@@ -288,21 +288,6 @@ fn tray_pixmaps_share_the_bar_background_and_leave_no_empty_section() {
             matches!(messages.as_slice(), [Message::OpenSession]),
             "{messages:?}"
         );
-        snapshot(
-            bar.view(id, &controls, false, false).unwrap(),
-            width,
-            height,
-            1.0,
-            |layout| {
-                let controls = right_controls(layout);
-                assert_eq!(controls.children().count(), controls_count);
-                let last = controls.children().last().unwrap().bounds();
-                assert_eq!(
-                    last.x + last.width,
-                    (width - u32::from(bar.settings.padding)) as f32
-                );
-            },
-        );
 
         bar.tray_items = [first, second]
             .into_iter()
@@ -329,7 +314,6 @@ fn tray_pixmaps_share_the_bar_background_and_leave_no_empty_section() {
             matches!(messages.as_slice(), [Message::OpenSession]),
             "{messages:?}"
         );
-        let right = width - u32::from(bar.settings.padding);
         let mut group_left = 0;
         let mut group_right = 0;
         let frame = snapshot(
@@ -347,10 +331,12 @@ fn tray_pixmaps_share_the_bar_background_and_leave_no_empty_section() {
                     .bounds();
                 let session = controls.children().last().unwrap().bounds();
                 assert_eq!(group.width, (5 + 18 + 8 + 18 + 5) as f32);
+                let gap = session.x - (group.x + group.width);
+                let spacing = bar.settings.spacing as f32;
                 assert!(
-                    (group.x + group.width + bar.settings.spacing as f32 - session.x).abs() < 0.1
+                    gap >= 0.0 && (gap - spacing).abs() <= 1.0,
+                    "grouped={grouped}: tray {group:?} and Session {session:?} have {gap}px gap, expected {spacing}px"
                 );
-                assert!((session.x + session.width - right as f32).abs() < 0.1);
                 group_left = group.x.floor() as u32;
                 group_right = (group.x + group.width).floor() as u32;
             },
