@@ -6,22 +6,20 @@ use std::time::Duration;
 use iced::{
     Alignment, Element, Length, Subscription, Task, border,
     widget::{column, container, progress_bar, row, space, text},
-    window::Id,
+    window::{self, Id},
 };
 use iced_exwlshell::reexport::{
     Anchor, KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings,
 };
 use tokio::time::{Instant, sleep_until};
 
-use crate::config::{Osd, Theme};
-
-use super::{Message, style};
+use crate::{config, config::Theme, ui::style};
 
 const WIDTH: u32 = 288;
 const HEIGHT: u32 = 80;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Event {
+pub(crate) enum Event {
     Volume { percent: u16, muted: bool },
     Microphone { muted: bool },
     Brightness(u16),
@@ -29,7 +27,7 @@ pub(super) enum Event {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum LockKey {
+pub(crate) enum LockKey {
     Caps,
     Num,
     Scroll,
@@ -45,7 +43,7 @@ impl LockKey {
     }
 }
 
-pub(super) fn subscribe(config: Osd) -> Subscription<Message> {
+fn subscribe(config: config::Osd) -> Subscription<Message> {
     if !config.enabled {
         return Subscription::none();
     }
@@ -56,8 +54,7 @@ pub(super) fn subscribe(config: Osd) -> Subscription<Message> {
             output: config.volume,
             microphone: config.microphone,
         };
-        subscriptions
-            .push(Subscription::run_with(sources, audio::subscribe).map(Message::OsdEvent));
+        subscriptions.push(Subscription::run_with(sources, audio::subscribe).map(Message::Event));
     }
     if config.brightness || config.lock_keys {
         let sources = hardware::Sources {
@@ -65,20 +62,104 @@ pub(super) fn subscribe(config: Osd) -> Subscription<Message> {
             lock_keys: config.lock_keys,
         };
         subscriptions
-            .push(Subscription::run_with(sources, hardware::subscribe).map(Message::OsdEvent));
+            .push(Subscription::run_with(sources, hardware::subscribe).map(Message::Event));
     }
     Subscription::batch(subscriptions)
 }
 
-pub(super) struct Overlay {
-    pub id: Id,
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Message {
+    Event(Event),
+    Elapsed(Id),
+}
+
+pub(crate) enum Action {
+    Task(Task<Message>),
+    Open {
+        id: Id,
+        settings: NewLayerShellSettings,
+        timer: Task<Message>,
+    },
+}
+
+pub(crate) struct Osd {
+    config: config::Osd,
+    overlay: Option<Overlay>,
+}
+
+impl Osd {
+    pub fn new(config: config::Osd) -> Self {
+        Self {
+            config,
+            overlay: None,
+        }
+    }
+
+    pub fn subscription(&self) -> Subscription<Message> {
+        subscribe(self.config)
+    }
+
+    pub fn update(&mut self, message: Message) -> Action {
+        match message {
+            Message::Event(event) => {
+                if let Some(overlay) = &mut self.overlay {
+                    overlay.refresh(event, self.config);
+                } else {
+                    let (overlay, settings) = Overlay::open(event, self.config);
+                    let id = overlay.id;
+                    let timer = overlay.timer();
+                    self.overlay = Some(overlay);
+                    return Action::Open {
+                        id,
+                        settings,
+                        timer,
+                    };
+                }
+            }
+            Message::Elapsed(id) => {
+                if let Some(overlay) = &self.overlay
+                    && overlay.id == id
+                {
+                    if !overlay.expired() {
+                        return Action::Task(overlay.timer());
+                    }
+                    self.overlay = None;
+                    return Action::Task(window::close(id));
+                }
+            }
+        }
+        Action::Task(Task::none())
+    }
+
+    pub fn owns(&self, id: Id) -> bool {
+        self.overlay
+            .as_ref()
+            .is_some_and(|overlay| overlay.id == id)
+    }
+
+    pub fn window_closed(&mut self, id: Id) {
+        if self.owns(id) {
+            self.overlay = None;
+        }
+    }
+
+    pub fn view<'a>(&'a self, id: Id, theme: &'a Theme) -> Option<Element<'a, Message>> {
+        self.overlay
+            .as_ref()
+            .filter(|overlay| overlay.id == id)
+            .map(|overlay| overlay.view(theme))
+    }
+}
+
+struct Overlay {
+    id: Id,
     event: Event,
     deadline: Instant,
 }
 
 impl Overlay {
-    pub fn open(event: Event, config: Osd) -> (Self, Task<Message>) {
-        let (id, open) = Message::layershell_open(NewLayerShellSettings {
+    fn open(event: Event, config: config::Osd) -> (Self, NewLayerShellSettings) {
+        let settings = NewLayerShellSettings {
             size: LayerSize::px(WIDTH, HEIGHT),
             layer: Layer::Overlay,
             anchor: Anchor::Bottom,
@@ -89,33 +170,30 @@ impl Overlay {
             events_transparent: true,
             namespace: Some("cubicle-osd".to_string()),
             blur_option: Default::default(),
-        });
+        };
         let overlay = Self {
-            id,
+            id: Id::unique(),
             event,
             deadline: deadline(config),
         };
-        let task = Task::batch([open, overlay.timer()]);
-        (overlay, task)
+        (overlay, settings)
     }
 
-    pub fn refresh(&mut self, event: Event, config: Osd) {
+    fn refresh(&mut self, event: Event, config: config::Osd) {
         self.event = event;
         self.deadline = deadline(config);
     }
 
-    pub fn timer(&self) -> Task<Message> {
+    fn timer(&self) -> Task<Message> {
         let id = self.id;
-        Task::perform(sleep_until(self.deadline), move |()| {
-            Message::OsdElapsed(id)
-        })
+        Task::perform(sleep_until(self.deadline), move |()| Message::Elapsed(id))
     }
 
-    pub fn expired(&self) -> bool {
+    fn expired(&self) -> bool {
         Instant::now() >= self.deadline
     }
 
-    pub fn view<'a>(&self, theme: &'a Theme) -> Element<'a, Message> {
+    fn view<'a>(&self, theme: &'a Theme) -> Element<'a, Message> {
         let (label, status, meter) = match self.event {
             Event::Volume { percent, muted } => (
                 "Volume",
@@ -180,7 +258,7 @@ impl Overlay {
     }
 }
 
-fn deadline(config: Osd) -> Instant {
+fn deadline(config: config::Osd) -> Instant {
     Instant::now() + Duration::from_millis(config.timeout_ms)
 }
 
@@ -190,7 +268,7 @@ mod tests {
 
     #[tokio::test]
     async fn refreshing_overlay_reuses_surface_and_replaces_expired_deadline() {
-        let config = Osd::default();
+        let config = config::Osd::default();
         let (mut overlay, _open) = Overlay::open(Event::Brightness(50), config);
         let id = overlay.id;
 

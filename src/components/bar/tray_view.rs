@@ -4,12 +4,12 @@ use iced::{
     widget::{button, image, mouse_area, svg, text, tooltip},
 }; // Enable PNG decoding for the image widget without the other codecs.
 
-use crate::{
-    config::Theme,
-    tray::{Action, Item},
-};
+use crate::{config::Theme, ui::style};
 
-use super::{Message, style};
+use super::{
+    super::tray::{Action, Item},
+    Message,
+};
 
 pub struct TrayItem {
     pub metadata: Item,
