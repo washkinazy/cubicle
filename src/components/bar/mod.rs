@@ -531,18 +531,21 @@ impl Bar {
                 .into(),
             _ => space::Space::new().into(),
         };
-        let tray = container(
-            scrollable(self.tray_view(controls, control_center_open))
-                .direction(scrollable::Direction::Horizontal(
-                    scrollable::Scrollbar::hidden(),
-                ))
-                .anchor_right(),
+        let right = container(
+            scrollable(
+                self.controls_view(controls, control_center_open)
+                    .extend(tray_view::section(&self.tray_items, theme)),
+            )
+            .direction(scrollable::Direction::Horizontal(
+                scrollable::Scrollbar::hidden(),
+            ))
+            .anchor_right(),
         )
         .align_right(Length::Fill);
 
         Some(
             container(
-                row![workspaces, clock, tray]
+                row![workspaces, clock, right]
                     .align_y(Alignment::Center)
                     .spacing(bar.spacing),
             )
@@ -584,7 +587,11 @@ impl Bar {
             .spacing(self.settings.spacing)
     }
 
-    fn tray_view(&self, controls: &ControlCenter, control_center_open: bool) -> Row<'_, Message> {
+    fn controls_view(
+        &self,
+        controls: &ControlCenter,
+        control_center_open: bool,
+    ) -> Row<'_, Message> {
         if self.settings.modules.control_center {
             return row![
                 button(controls.bar_indicator())
@@ -594,9 +601,7 @@ impl Bar {
             ]
             .extend(
                 self.night_light_status
-                    .and_then(|status| night_light_view::paused(status, &self.theme))
-                    .into_iter()
-                    .chain(self.tray_items.iter().map(|item| item.view(&self.theme))),
+                    .and_then(|status| night_light_view::paused(status, &self.theme)),
             )
             .align_y(Alignment::Center)
             .spacing(self.settings.spacing);
@@ -634,8 +639,7 @@ impl Bar {
                     .chain(
                         self.keep_awake_enabled
                             .then(|| keep_awake::view(self.idle_status, &self.theme)),
-                    )
-                    .chain(self.tray_items.iter().map(|item| item.view(&self.theme))),
+                    ),
             )
             .align_y(Alignment::Center)
             .spacing(self.settings.spacing)
