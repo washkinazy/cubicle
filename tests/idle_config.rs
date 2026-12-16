@@ -22,6 +22,17 @@ fn validates_independent_stages_and_existing_rules() {
         legacy.to_owned(),
         "[idle.timers]\nblank_seconds = 900\n".to_owned(),
         format!("{LOCKER}[idle.timers]\nsuspend_seconds = 1800\n"),
+        format!("{LOCKER}[idle.timers]\nlock_seconds = 60\n"),
+        format!("{LOCKER}[idle.timers]\nlock_seconds = 60\nblank_seconds = 90\n"),
+        format!("{LOCKER}[idle.timers]\nlock_seconds = 90\nblank_seconds = 60\n"),
+        format!(
+            "{LOCKER}[idle.timers]\nlock_seconds = 90\nblank_seconds = 90\nsuspend_seconds = 90\n"
+        ),
+        format!("{LOCKER}[idle.timers]\nblank_seconds = 180\nsuspend_seconds = 60\n"),
+        format!(
+            "{LOCKER}[idle.timers]\nlock_seconds = 90\nblank_seconds = 180\nsuspend_seconds = 60\n"
+        ),
+        "[lock_screen]\nenabled = true\n[idle.timers]\nlock_seconds = 60\n".to_owned(),
         format!(
             "{LOCKER}[idle.timers]\nblank_seconds = 900\nlock_after_blank_seconds = 0\nsuspend_seconds = 900\n"
         ),
@@ -43,11 +54,29 @@ fn validates_independent_stages_and_existing_rules() {
 }
 
 #[test]
-fn rejects_missing_lock_or_blank_and_out_of_order_suspend() {
+fn rejects_unavailable_locker_conflicting_lock_modes_and_invalid_deadlines() {
     for (config, message) in [
         (
             "[idle.timers]\nsuspend_seconds = 5\n".to_owned(),
             "lock_screen.enabled",
+        ),
+        (
+            "[idle.timers]\nlock_seconds = 5\n".to_owned(),
+            "lock_screen.enabled",
+        ),
+        (
+            format!("{LOCKER}[idle.timers]\nlock_seconds = 0\n"),
+            "lock_seconds must be in",
+        ),
+        (
+            format!("{LOCKER}[idle.timers]\nlock_seconds = 86401\n"),
+            "lock_seconds must be in",
+        ),
+        (
+            format!(
+                "{LOCKER}[idle.timers]\nblank_seconds = 60\nlock_seconds = 90\nlock_after_blank_seconds = 30\n"
+            ),
+            "cannot be used together",
         ),
         (
             format!("{LOCKER}[idle.timers]\nlock_after_blank_seconds = 0\n"),

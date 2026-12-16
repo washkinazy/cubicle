@@ -611,8 +611,7 @@ pub(super) async fn run(
             .iter()
             .any(|rule| activity_snapshot.blocks(&rule.inhibit_when))
             || config.timers.as_ref().is_some_and(|timers| {
-                (timers.blank_seconds.is_some() || timers.suspend_seconds.is_some())
-                    && activity_snapshot.blocks(&timers.inhibit_when)
+                timers.is_active() && activity_snapshot.blocks(&timers.inhibit_when)
             });
         let status = state.status(awake, activity_paused);
         if status != previous_status {

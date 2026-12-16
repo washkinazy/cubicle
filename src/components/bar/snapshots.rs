@@ -1,7 +1,7 @@
 use iced::{
-    Color, Element, Font, Pixels, Rectangle, Size, Theme,
+    Color, Element, Event, Font, Pixels, Rectangle, Size, Theme,
     advanced::{
-        Layout, layout, mouse,
+        Layout, Shell, clipboard, layout, mouse,
         renderer::{Headless, Style},
         widget::Tree,
     },
@@ -163,6 +163,102 @@ fn right_controls(layout: Layout<'_>) -> Layout<'_> {
     let right = row.children().nth(2).unwrap();
     let scrollable = right.children().next().unwrap();
     scrollable.children().next().unwrap()
+}
+
+fn inspect_idle_control(
+    mut element: Element<'_, Message>,
+    logical: Size,
+    expected_controls: usize,
+    click_last: bool,
+) -> (f32, Vec<Message>) {
+    let renderer = iced::Renderer::new(Font::DEFAULT, Pixels(15.0));
+    let mut tree = Tree::new(element.as_widget());
+    let node = element.as_widget_mut().layout(
+        &mut tree,
+        &renderer,
+        &layout::Limits::new(logical, logical),
+    );
+    let controls: Vec<_> = right_controls(Layout::new(&node)).children().collect();
+    assert_eq!(controls.len(), expected_controls);
+    let controls_width = controls[0].bounds().width;
+    let mut messages = Vec::new();
+    if click_last {
+        let cursor = mouse::Cursor::Available(controls.last().unwrap().bounds().center());
+        let viewport = Rectangle::with_size(logical);
+        for button_event in [
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ] {
+            let mut shell = Shell::new(&mut messages);
+            element.as_widget_mut().update(
+                &mut tree,
+                &Event::Mouse(button_event),
+                Layout::new(&node),
+                cursor,
+                &renderer,
+                &mut clipboard::Null,
+                &mut shell,
+                &viewport,
+            );
+        }
+    }
+    (controls_width, messages)
+}
+
+#[test]
+fn grouped_idle_indicator_only_shows_active_inhibition_and_opens_controls() {
+    use idle::Phase;
+
+    let width = 1200;
+    let logical = Size::new(width as f32, 36.0);
+    let (mut bar, id) = fixture(Position::Top, width);
+    let mut controls = ControlCenter::new(&Config::default());
+    let mut plain_controls_width = None;
+    for (phase, activity_paused, indicated) in [
+        (Phase::Connecting, true, false),
+        (Phase::Unavailable, true, false),
+        (Phase::Active, false, false),
+        (Phase::Idle, false, false),
+        (Phase::Active, true, true),
+        (Phase::Idle, true, true),
+        (Phase::Awake { timed: false }, false, true),
+        (Phase::Awake { timed: true }, false, true),
+        (Phase::Awake { timed: true }, true, true),
+    ] {
+        let status = idle::Status {
+            phase,
+            activity_paused,
+            ..Default::default()
+        };
+        bar.set_idle_status(status);
+        controls.idle = status;
+        let (width, messages) = inspect_idle_control(
+            bar.view(id, &controls, false).unwrap(),
+            logical,
+            1 + usize::from(indicated),
+            indicated,
+        );
+        assert_eq!(width, *plain_controls_width.get_or_insert(width));
+        if indicated {
+            assert!(
+                matches!(messages.as_slice(), [Message::OpenControlCenter]),
+                "{phase:?}: {messages:?}"
+            );
+        }
+    }
+
+    // The ungrouped bar still provides the direct toggle when no inhibitor is active.
+    bar.settings.modules.control_center = false;
+    bar.set_idle_status(idle::Status {
+        phase: Phase::Active,
+        ..Default::default()
+    });
+    let (_, messages) =
+        inspect_idle_control(bar.view(id, &controls, false).unwrap(), logical, 4, true);
+    assert!(
+        matches!(messages.as_slice(), [Message::ToggleAwake(false)]),
+        "{messages:?}"
+    );
 }
 
 #[test]

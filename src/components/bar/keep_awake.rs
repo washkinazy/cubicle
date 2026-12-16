@@ -11,16 +11,33 @@ use crate::{
 
 use super::Message;
 
-pub(super) fn view(status: Status, theme: &Theme) -> Element<'_, Message> {
-    let (icon, label) = match status.phase {
+fn inhibited_icon(status: Status) -> Option<(fonts::Icon, &'static str)> {
+    match status.phase {
+        Phase::Awake { timed: true } => Some((fonts::Icon::KeepAwakeTimed, "Awake · timed")),
+        Phase::Awake { timed: false } => Some((fonts::Icon::KeepAwake, "Awake")),
         Phase::Idle | Phase::Active if status.activity_paused => {
-            (fonts::Icon::IdlePaused, "Automatic idle pause")
+            Some((fonts::Icon::IdlePaused, "Automatic idle pause"))
         }
+        _ => None,
+    }
+}
+
+pub(super) fn indicator(status: Status, theme: &Theme) -> Option<Element<'_, Message>> {
+    let (icon, label) = inhibited_icon(status)?;
+    Some(
+        button(fonts::glyph(icon, label, 14))
+            .style(style::control(theme, false))
+            .padding([4, 8])
+            .on_press(Message::OpenControlCenter)
+            .into(),
+    )
+}
+
+pub(super) fn view(status: Status, theme: &Theme) -> Element<'_, Message> {
+    let (icon, label) = inhibited_icon(status).unwrap_or(match status.phase {
         Phase::Idle => (fonts::Icon::Idle, "Idle"),
-        Phase::Awake { timed: true } => (fonts::Icon::KeepAwakeTimed, "Awake · timed"),
-        Phase::Awake { timed: false } => (fonts::Icon::KeepAwake, "Awake"),
         _ => (fonts::Icon::KeepAwake, "Keep awake"),
-    };
+    });
     let enabled = !matches!(status.phase, Phase::Connecting | Phase::Unavailable);
     let control = button(fonts::glyph(icon, label, 14))
         .padding([4, 8])

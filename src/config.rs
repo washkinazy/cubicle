@@ -272,9 +272,7 @@ impl Idle {
             .chain(
                 self.timers
                     .iter()
-                    .filter(|timers| {
-                        timers.blank_seconds.is_some() || timers.suspend_seconds.is_some()
-                    })
+                    .filter(|timers| timers.is_active())
                     .flat_map(|timers| &timers.inhibit_when),
             )
             .copied()
@@ -285,6 +283,7 @@ impl Idle {
 #[serde(default, deny_unknown_fields)]
 pub struct IdleTimers {
     pub blank_seconds: Option<u32>,
+    pub lock_seconds: Option<u32>,
     pub lock_after_blank_seconds: Option<u32>,
     pub suspend_seconds: Option<u32>,
     pub inhibit_when: Vec<IdleInhibitor>,
@@ -294,6 +293,7 @@ impl Default for IdleTimers {
     fn default() -> Self {
         Self {
             blank_seconds: None,
+            lock_seconds: None,
             lock_after_blank_seconds: None,
             suspend_seconds: None,
             inhibit_when: vec![
@@ -303,6 +303,15 @@ impl Default for IdleTimers {
                 IdleInhibitor::Game,
             ],
         }
+    }
+}
+
+impl IdleTimers {
+    pub(crate) fn is_active(&self) -> bool {
+        self.blank_seconds.is_some()
+            || self.lock_seconds.is_some()
+            || self.lock_after_blank_seconds.is_some()
+            || self.suspend_seconds.is_some()
     }
 }
 
@@ -838,6 +847,7 @@ fn validate_idle_timers(config: &Config) -> Result<()> {
     };
     for (name, seconds, minimum) in [
         ("blank_seconds", timers.blank_seconds, 1),
+        ("lock_seconds", timers.lock_seconds, 1),
         (
             "lock_after_blank_seconds",
             timers.lock_after_blank_seconds,
@@ -849,12 +859,20 @@ fn validate_idle_timers(config: &Config) -> Result<()> {
             return Err(format!("idle.timers.{name} must be in {minimum}–86400").into());
         }
     }
+    if timers.lock_seconds.is_some() && timers.lock_after_blank_seconds.is_some() {
+        return Err(
+            "idle.timers.lock_seconds and idle.timers.lock_after_blank_seconds cannot be used together"
+                .into(),
+        );
+    }
     if timers.blank_seconds.is_none() && timers.lock_after_blank_seconds.is_some() {
         return Err(
             "idle.timers.lock_after_blank_seconds requires idle.timers.blank_seconds".into(),
         );
     }
-    if (timers.lock_after_blank_seconds.is_some() || timers.suspend_seconds.is_some())
+    if (timers.lock_seconds.is_some()
+        || timers.lock_after_blank_seconds.is_some()
+        || timers.suspend_seconds.is_some())
         && config.idle.logind.is_none()
         && !config.lock_screen.enabled
     {
@@ -863,8 +881,11 @@ fn validate_idle_timers(config: &Config) -> Result<()> {
                 .into(),
         );
     }
-    if let (Some(blank), Some(suspend)) = (timers.blank_seconds, timers.suspend_seconds)
-        && suspend < blank + timers.lock_after_blank_seconds.unwrap_or_default()
+    if let (Some(blank), Some(delay), Some(suspend)) = (
+        timers.blank_seconds,
+        timers.lock_after_blank_seconds,
+        timers.suspend_seconds,
+    ) && suspend < blank + delay
     {
         return Err(
             "idle.timers.suspend_seconds must be at or after the blank and lock deadlines".into(),
