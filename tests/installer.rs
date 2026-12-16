@@ -43,6 +43,10 @@ fn installer_writes_user_files_and_preserves_config_on_upgrade() {
         include_str!("../packaging/cubicle.service")
     );
     assert_eq!(
+        fs::read_to_string(services.join("cubicle-lock@.service")).unwrap(),
+        include_str!("../packaging/cubicle-lock@.service")
+    );
+    assert_eq!(
         fs::read_to_string(desktop).unwrap(),
         include_str!("../packaging/io.github.washkinazy.cubicle.desktop")
     );

@@ -44,3 +44,13 @@ dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo test --locked status_no
 dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo test --locked event_driven_tray_round_trip -- --ignored
 dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo test --locked mpris_signal_round_trip -- --ignored
 ```
+
+## Lock screen smoke test
+
+Run in disposable nested Umbriel and niri sessions with an isolated PAM test account. Use a temporary Cubicle config with `lock_screen.enabled = true` and a fixture image in `wallpaper.toml`. Run `cubicle --config PATH lock-screen` from inside each nested session.
+
+1. Check that the lock covers every output and the password field masks input. Add or remove an output while locked.
+2. Check that the clock displays the same time format as the bar, including its seconds and 12-hour or 24-hour settings.
+3. Submit an incorrect password and confirm that the session remains locked. Submit the test account's correct password and confirm that the compositor restores the session.
+4. Repeat with the wallpaper disabled and with an unreadable image. The themed background should leave the prompt usable.
+5. Check that a second locker is refused while the first owns the lock. The power action tests use a fake `systemctl` to verify that Cubicle waits for lock readiness before requesting suspend.

@@ -340,7 +340,7 @@ fn decode_image(path: &Path) -> Result<DecodedImage, String> {
     })
 }
 
-fn decode_rgba(path: &Path) -> Result<image::RgbaImage, String> {
+pub(super) fn decode_rgba(path: &Path) -> Result<image::RgbaImage, String> {
     let bytes = read_image(path).map_err(|error| error.to_string())?;
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()

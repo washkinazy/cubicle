@@ -24,3 +24,25 @@ fn wall_clock(
         Some(parts.assume_init())
     }
 }
+
+/// Format the wall clock for both the panel and the lock screen.
+pub(crate) fn format_clock(
+    config: &crate::config::Clock,
+    hour: u32,
+    minute: u32,
+    second: u32,
+) -> String {
+    let hour_label = if config.use_24_hour {
+        format!("{hour:02}")
+    } else {
+        (1 + (hour + 11) % 12).to_string()
+    };
+    let mut time = format!("{hour_label}:{minute:02}");
+    if config.show_seconds {
+        time.push_str(&format!(":{second:02}"));
+    }
+    if !config.use_24_hour {
+        time.push_str(if hour >= 12 { " PM" } else { " AM" });
+    }
+    time
+}

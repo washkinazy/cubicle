@@ -2,9 +2,9 @@ use std::process::Stdio;
 
 use tokio::{process::Command, sync::watch};
 
-use crate::config::{IdleAction, IdleLogind, IdleRule};
+use crate::config::{IdleAction, IdleRule};
 
-use super::logind;
+use super::logind::{self, Locker};
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Desired {
@@ -25,7 +25,7 @@ pub(super) fn set_idle(sender: &watch::Sender<Desired>, idle: bool) {
 
 pub(super) async fn run(
     rule: IdleRule,
-    locker: Option<IdleLogind>,
+    locker: Option<Locker>,
     mut signal: watch::Receiver<Desired>,
 ) {
     loop {
@@ -57,7 +57,7 @@ pub(super) async fn run(
 
 async fn run_power_action(
     action: IdleAction,
-    locker: &IdleLogind,
+    locker: &Locker,
     idle: Desired,
     signal: &watch::Receiver<Desired>,
 ) -> bool {

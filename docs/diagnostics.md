@@ -7,7 +7,7 @@ cubicle doctor
 cubicle --config /path/to/config.toml doctor
 ```
 
-The command checks the TOML, reports advertised Wayland protocols, and looks for the selected compositor's workspace IPC socket. It checks who currently owns the notification service, whether logind owns its bus name when a locker is configured, which required tools are on `PATH`, and whether Linux exposes a readable backlight. The diagnostic uses D-Bus ownership queries, which leave service activation to the session. A compositor can advertise gamma control while declining control on an individual output.
+The command checks the TOML, reports advertised Wayland protocols, and looks for the selected compositor's workspace IPC socket. It checks who currently owns the notification service, whether the compositor advertises session lock and logind owns its bus name when a locker is configured, which required tools are on `PATH`, and whether Linux exposes a readable backlight. The diagnostic uses D-Bus ownership queries, which leave service activation to the session. A compositor can advertise gamma control while declining control on an individual output.
 
 A missing session or optional capability appears in the report. Invalid or missing explicitly selected TOML causes an error.
 

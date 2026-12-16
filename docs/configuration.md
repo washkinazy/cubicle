@@ -35,13 +35,14 @@ The running shell reloads the selected theme, clock formatting, bar padding, and
 | `idle.enabled` | `true` | Enable idle tracking, the Keep Awake control, and configured idle rules. |
 | `idle.status_seconds` | `300` | Show Idle after this many inactive seconds, from 1 to 86400. |
 | `idle.keep_awake_minutes` | `30` | Duration of the timed Keep awake preset, from 1 to 1440 minutes. |
-| `idle.logind.lock_unit` | Unset | A systemd user locker with `Type=notify`. Enables handling of logind lock and sleep events and supplies the locker for built-in actions. |
+| `idle.logind.lock_unit` | Unset | Optional external systemd user locker with `Type=notify`. Overrides the Cubicle lock screen. |
 | `idle.rules` | `[]` | Up to 32 opt-in inactivity rules. See [idle rule examples](idle.md). |
 | `idle.rules[].seconds` | Required | Inactivity threshold in seconds, from 1 to 86400 per rule. |
 | `idle.rules[].command` | Optional | Executable followed by its arguments. Supply either `command` or `action`. |
-| `idle.rules[].action` | Optional | Built-in `"lock"` or `"suspend"`. Requires `idle.logind.lock_unit`. |
+| `idle.rules[].action` | Optional | Built-in `"lock"` or `"suspend"`. Requires `lock_screen.enabled` or `idle.logind.lock_unit`. |
 | `idle.rules[].inhibit_when` | `[]` | Activity that pauses this rule. Choose any of `"playback"`, `"recording"`, and `"media"`. |
 | `idle.rules[].resume` | `[]` | Optional executable and arguments to run when activity resumes after that rule fired. |
+| `lock_screen.enabled` | `false` | Opt in to the [Cubicle lock screen](lock-screen.md) with a compatible system PAM password policy. |
 | `night_light.enabled` | `false` | Enable the Night Light control and service where gamma control is available. |
 | `night_light.temperature` | `4500` | Warm gamma target in Kelvin, from 2000 to 6500. 6500 leaves the gamma unchanged. |
 | `night_light.schedule.start` | Unset | Local start time in `HH:MM` format, inclusive. Provide both times to use a fixed schedule. |

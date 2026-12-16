@@ -36,6 +36,16 @@ pub(crate) enum Fit {
     Fill,
 }
 
+impl Config {
+    pub(crate) fn default_image(&self, config_path: &Path) -> Option<PathBuf> {
+        if !self.enabled {
+            return None;
+        }
+        let path = self.image.as_ref()?;
+        Some(config_path.with_file_name(path))
+    }
+}
+
 pub(crate) fn path_for(main: &Path) -> super::Result<PathBuf> {
     if main.file_name().is_some_and(|name| name == FILENAME) {
         return Err(

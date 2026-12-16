@@ -1,0 +1,12 @@
+[Unit]
+Description=Cubicle Wayland lock screen for %I
+
+[Service]
+Type=notify
+NotifyAccess=main
+Environment=WAYLAND_DISPLAY=%I
+UnsetEnvironment=WAYLAND_SOCKET WAYLAND_DEBUG
+ExecStart=%h/.local/bin/cubicle lock-screen
+TimeoutStartSec=10s
+LimitCORE=0
+Slice=session.slice

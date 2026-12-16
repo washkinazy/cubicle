@@ -26,11 +26,11 @@ On **Umbriel**, use `command = ["umbriel", "msg", "dpms-off"]` and `resume = ["u
 
 ## Locking and sleep
 
-Configure a systemd user unit whose `Type=notify` service reports readiness only after the screen is locked. Cubicle uses it for `cubicle lock`, `cubicle suspend`, logind lock requests, and logind's sleep-delay lock hook. Cubicle requests suspend after the locker reaches its active state. For sleep requested elsewhere, logind gives the locker a limited window before sleep proceeds. [systemd service readiness](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html) · [logind sleep inhibitors](https://github.com/systemd/systemd/blob/main/docs/INHIBITOR_LOCKS.md)
+Enable the [Cubicle lock screen](lock-screen.md) to use it through `cubicle lock`, `cubicle suspend`, idle actions, and logind. An explicit `[idle.logind].lock_unit` selects an external `Type=notify` locker. The selected locker must confirm the lock before Cubicle requests suspend. For sleep requested elsewhere, logind gives the locker a limited window before sleep proceeds. [systemd service readiness](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html) · [logind sleep inhibitors](https://github.com/systemd/systemd/blob/main/docs/INHIBITOR_LOCKS.md)
 
 ```toml
-[idle.logind]
-lock_unit = "wm-lock.service"
+[lock_screen]
+enabled = true
 
 [[idle.rules]]
 seconds = 1200

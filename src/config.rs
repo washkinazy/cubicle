@@ -21,6 +21,7 @@ pub struct Config {
     pub osd: Osd,
     pub notifications: Notifications,
     pub idle: Idle,
+    pub lock_screen: LockScreen,
     pub night_light: NightLight,
     pub theme: Theme,
     theme_file: Option<presets::ThemeFile>,
@@ -39,6 +40,7 @@ struct ConfigFile {
     osd: Osd,
     notifications: Notifications,
     idle: Idle,
+    lock_screen: LockScreen,
     night_light: NightLight,
     theme: presets::Selection,
     fonts: Fonts,
@@ -256,6 +258,12 @@ impl Default for Idle {
             rules: Vec::new(),
         }
     }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct LockScreen {
+    pub enabled: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -597,6 +605,7 @@ pub fn parse(source: &str) -> Result<Config> {
         osd: settings.osd,
         notifications: settings.notifications,
         idle: settings.idle,
+        lock_screen: settings.lock_screen,
         night_light: settings.night_light,
         theme,
         theme_file,
@@ -743,10 +752,11 @@ pub fn parse(source: &str) -> Result<Config> {
             )
             .into());
         }
-        if rule.action.is_some() && config.idle.logind.is_none() {
-            return Err(
-                format!("idle.rules[{index}].action requires idle.logind.lock_unit").into(),
-            );
+        if rule.action.is_some() && config.idle.logind.is_none() && !config.lock_screen.enabled {
+            return Err(format!(
+                "idle.rules[{index}].action requires lock_screen.enabled or idle.logind.lock_unit"
+            )
+            .into());
         }
         if !valid_argv(&rule.resume) {
             return Err(format!(

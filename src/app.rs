@@ -32,11 +32,21 @@ use crate::{
 
 pub fn run(config: Config, config_path: PathBuf, wallpaper_path: PathBuf) -> config::Result<()> {
     let compositor = Discovery::from_env(config.compositor.backend);
+    let built_in_locker = config.lock_screen.enabled && config.idle.logind.is_none();
+    // wayland-client consumes WAYLAND_SOCKET when it adopts an inherited FD.
+    // The named display in that environment may identify a different compositor.
+    let inherited_socket = std::env::var_os("WAYLAND_SOCKET").is_some();
+    if config.idle.enabled && built_in_locker && inherited_socket {
+        eprintln!("cubicle: automatic locking needs a named Wayland socket");
+    }
     let wayland = wayland::connect()?;
-    let idle = config
-        .idle
-        .enabled
-        .then(|| idle::Service::new(wayland.clone(), config.idle.clone()));
+    let idle = config.idle.enabled.then(|| {
+        idle::Service::new(
+            wayland.clone(),
+            config.idle.clone(),
+            built_in_locker && !inherited_socket,
+        )
+    });
     let night_light = config
         .night_light
         .enabled

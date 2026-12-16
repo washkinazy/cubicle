@@ -21,7 +21,8 @@ Commands:
   notifications Open the running shell's notification history
   launcher      Open the running shell's command palette
   night-light toggle  Pause or resume Night Light in the running shell
-  lock          Start the configured locker and wait for confirmation
+  lock          Start the enabled lock screen and wait for confirmation
+  lock-screen   Run Cubicle’s lock screen in the foreground
   suspend       Lock, then suspend the system
 
 Options:
@@ -80,7 +81,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
             }
             Some(
                 "run" | "init" | "check-config" | "doctor" | "notifications" | "launcher" | "lock"
-                | "suspend",
+                | "lock-screen" | "suspend",
             ) if command.is_none() => {
                 command = arg.into_string().ok();
             }
@@ -122,7 +123,23 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
             } else {
                 config::IdleAction::Suspend
             };
-            components::idle::run_power_action(&config.idle, action)?;
+            components::idle::run_power_action(&config, action)?;
+        }
+        "lock-screen" => {
+            let config = config::load(&path, false)?;
+            if !config.lock_screen.enabled {
+                return Err(
+                    "enable lock_screen.enabled before running Cubicle's lock screen".into(),
+                );
+            }
+            let wallpaper = match config::wallpaper::load(&wallpaper_path) {
+                Ok(settings) => settings.default_image(&wallpaper_path),
+                Err(error) => {
+                    eprintln!("cubicle: lock screen wallpaper unavailable: {error}");
+                    None
+                }
+            };
+            components::lock_screen::run(&config, wallpaper.as_deref())?;
         }
         _ => app::run(
             config::load(&path, using_default_path)?,
