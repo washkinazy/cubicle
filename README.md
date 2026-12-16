@@ -10,7 +10,7 @@ Cubicle's idle manager provides **Keep Awake** in Control Center. Optional idle 
 
 The optional desktop notification service shows popups and keeps an in-session history with Do Not Disturb. See [notifications setup](docs/notifications.md).
 
-Open **Controls → Wallpaper** to choose an image. Cubicle saves wallpaper settings in `wallpaper.toml` beside the main config. Night Light can apply warmer display colors on supported outputs. [Night Light and wallpaper](docs/display.md)
+Open **Controls → Wallpaper** to choose an image. Cubicle saves wallpaper settings in `wallpaper.toml` beside the main config. Night Light can apply warmer display colors on supported outputs. Bind `cubicle night-light toggle` to pause or resume its schedule. [Night Light and wallpaper](docs/display.md)
 
 Optional clipboard history keeps regular clipboard text in memory and lets you search, copy, and remove entries. [Clipboard history](docs/clipboard.md)
 

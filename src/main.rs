@@ -20,6 +20,7 @@ Commands:
   doctor        Check session capabilities and dependencies
   notifications Open the running shell's notification history
   launcher      Open the running shell's command palette
+  night-light toggle  Pause or resume Night Light in the running shell
   lock          Start the configured locker and wait for confirmation
   suspend       Lock, then suspend the system
 
@@ -65,6 +66,18 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
             Some("--pid") if measurement.pid.is_none() => {
                 measurement.pid = Some(doctor::parse_pid(args.next().as_deref())?);
             }
+            Some("night-light") if command.is_none() => {
+                match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
+                    Some("toggle") => command = arg.into_string().ok(),
+                    Some("-h" | "--help") => {
+                        println!("Usage: cubicle night-light toggle");
+                        return Ok(());
+                    }
+                    _ => {
+                        return Err("night-light requires the toggle subcommand; see --help".into());
+                    }
+                }
+            }
             Some(
                 "run" | "init" | "check-config" | "doctor" | "notifications" | "launcher" | "lock"
                 | "suspend",
@@ -82,6 +95,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
     match command.as_deref() {
         Some("notifications") => return components::notifications::open_history(),
         Some("launcher") => return components::launcher::open(),
+        Some("night-light") => return components::night_light::toggle_from_session(),
         _ => {}
     }
     let using_default_path = path.is_none();

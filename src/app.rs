@@ -369,6 +369,11 @@ impl App {
                     return Task::done(Message::NewPopUp { id, settings });
                 }
                 bar::Action::NightLight { reset } => self.set_night_light(reset),
+                bar::Action::ResumeNightLight => {
+                    if let Some(service) = &self.night_light {
+                        service.resume_shortcut();
+                    }
+                }
                 bar::Action::OpenLauncher if self.launcher.is_some() => {
                     return self.open_tool(Tool::Launcher);
                 }

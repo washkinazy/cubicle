@@ -3,6 +3,44 @@ use std::{fs, process::Command};
 const EXAMPLE: &str = include_str!("../config.example.toml");
 
 #[test]
+fn night_light_requires_toggle_and_reports_an_unavailable_session() {
+    let fixture = tempfile::tempdir().unwrap();
+    let unavailable_bus = format!("unix:path={}", fixture.path().join("bus").display());
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_cubicle"))
+            .args(args)
+            .env("DBUS_SESSION_BUS_ADDRESS", &unavailable_bus)
+            .env("DBUS_SYSTEM_BUS_ADDRESS", &unavailable_bus)
+            .output()
+            .unwrap()
+    };
+
+    for args in [&["--help"][..], &["night-light", "--help"][..]] {
+        let output = cli(args);
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("night-light toggle"));
+    }
+
+    for (args, expected) in [
+        (&["night-light"][..], "requires the toggle subcommand"),
+        (&["night-light", "on"][..], "requires the toggle subcommand"),
+        (
+            &["night-light", "toggle", "extra"][..],
+            "unexpected argument",
+        ),
+        (
+            &["night-light", "toggle"][..],
+            "could not toggle the running Cubicle Night Light",
+        ),
+    ] {
+        let output = cli(args);
+        assert!(!output.status.success());
+        let diagnostic = String::from_utf8_lossy(&output.stderr);
+        assert!(diagnostic.contains(expected), "{diagnostic}");
+    }
+}
+
+#[test]
 fn init_uses_home_and_preserves_a_user_config() {
     let home = tempfile::tempdir().unwrap();
     let cli = |command| {

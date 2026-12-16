@@ -1,3 +1,4 @@
+mod control;
 mod geoclue;
 mod solar;
 mod wayland;
@@ -17,6 +18,8 @@ use crate::{
     local_time,
 };
 
+pub(crate) use control::toggle as toggle_from_session;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Mode {
     #[default]
@@ -26,6 +29,14 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
+    fn shortcut(self, has_schedule: bool) -> Self {
+        match (self, has_schedule) {
+            (Self::Off, true) => Self::Automatic,
+            (Self::Automatic | Self::Off, false) => Self::On,
+            (Self::Automatic | Self::On, _) => Self::Off,
+        }
+    }
+
     fn evaluate(self, config: &NightLight, location: Location) -> (bool, Option<Duration>) {
         if config.temperature == 6500 {
             return (false, None);
@@ -144,7 +155,12 @@ impl Service {
             let outcome = tokio::select! {
                 biased;
                 outcome = wayland => outcome,
-                () = follow_location(tracking, &service.0.location) => return,
+                () = async {
+                    tokio::join!(
+                        follow_location(tracking, &service.0.location),
+                        control::serve(service.0.requests.clone(), service.has_schedule()),
+                    );
+                } => return,
             };
             if let Err(error) = outcome {
                 eprintln!("cubicle: Night Light stopped: {error}");
@@ -174,6 +190,28 @@ impl Service {
     pub fn automatic(&self) {
         self.0.requests.send_replace(Mode::Automatic);
     }
+
+    pub fn resume_shortcut(&self) {
+        resume_shortcut(&self.0.requests, self.has_schedule());
+    }
+
+    fn has_schedule(&self) -> bool {
+        self.0.config.schedule.is_some() || self.0.config.solar.is_some()
+    }
+}
+
+fn toggle_shortcut(requests: &watch::Sender<Mode>, has_schedule: bool) {
+    requests.send_modify(|mode| *mode = mode.shortcut(has_schedule));
+}
+
+fn resume_shortcut(requests: &watch::Sender<Mode>, has_schedule: bool) {
+    requests.send_if_modified(|mode| {
+        if *mode != Mode::Off {
+            return false;
+        }
+        *mode = mode.shortcut(has_schedule);
+        true
+    });
 }
 
 async fn follow_location(mut tracking: watch::Receiver<bool>, location: &watch::Sender<Location>) {
@@ -244,6 +282,38 @@ mod tests {
         assert!(scheduled(&overnight, 0));
         assert!(scheduled(&overnight, 384));
         assert!(!scheduled(&overnight, 385));
+    }
+
+    #[test]
+    fn shortcut_pauses_the_schedule_and_toggles_manual_warmth() {
+        assert_eq!(Mode::Automatic.shortcut(true), Mode::Off);
+        assert_eq!(Mode::Off.shortcut(true), Mode::Automatic);
+        assert_eq!(Mode::On.shortcut(true), Mode::Off);
+
+        assert_eq!(Mode::Automatic.shortcut(false), Mode::On);
+        assert_eq!(Mode::Off.shortcut(false), Mode::On);
+        assert_eq!(Mode::On.shortcut(false), Mode::Off);
+    }
+
+    #[test]
+    fn stale_resume_click_does_not_pause_a_resumed_night_light() {
+        for (has_schedule, resumed) in [(true, Mode::Automatic), (false, Mode::On)] {
+            let (requests, mut state) = watch::channel(Mode::Off);
+            resume_shortcut(&requests, has_schedule);
+            assert_eq!(*state.borrow_and_update(), resumed);
+
+            resume_shortcut(&requests, has_schedule);
+            assert_eq!(*state.borrow(), resumed);
+            assert!(!state.has_changed().unwrap());
+
+            requests.send_replace(Mode::Off);
+            toggle_shortcut(&requests, has_schedule);
+            assert_eq!(*state.borrow_and_update(), resumed);
+
+            resume_shortcut(&requests, has_schedule);
+            assert_eq!(*state.borrow(), resumed);
+            assert!(!state.has_changed().unwrap());
+        }
     }
 
     #[test]

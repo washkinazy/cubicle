@@ -92,11 +92,6 @@ impl ControlCenter {
                 fonts::Icon::KeepAwake,
                 "Awake",
             ),
-            (
-                self.night_light.applied > 0,
-                fonts::Icon::NightLight,
-                "Warm",
-            ),
         ] {
             if active {
                 content = content.push(fonts::glyph(icon, fallback, 14));
