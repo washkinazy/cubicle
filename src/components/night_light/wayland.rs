@@ -18,9 +18,9 @@ use wayland_protocols_wlr::gamma_control::v1::client::{
     zwlr_gamma_control_manager_v1 as manager, zwlr_gamma_control_v1 as gamma,
 };
 
-use crate::config::NightLight;
+use crate::config::{NightLight, NightLightSolar};
 
-use super::{Mode, Status};
+use super::{Location, LocationStatus, Mode, Status};
 
 const MAX_RAMP_SIZE: u32 = 1 << 16;
 type Result = std::result::Result<(), Box<dyn std::error::Error + Send + Sync>>;
@@ -66,7 +66,7 @@ impl State {
         }
     }
 
-    fn status(&self, mode: Mode, warm: bool) -> Status {
+    fn status(&self, mode: Mode, warm: bool, location: Option<LocationStatus>) -> Status {
         Status {
             mode,
             warm,
@@ -79,6 +79,7 @@ impl State {
                 .flatten()
                 .filter(|control| control.applied)
                 .count(),
+            location,
         }
     }
 }
@@ -243,6 +244,8 @@ pub(super) async fn run(
     config: &NightLight,
     mut requests: watch::Receiver<Mode>,
     mut updates: mpsc::Sender<Status>,
+    mut locations: watch::Receiver<Location>,
+    track_location: watch::Sender<bool>,
 ) -> Result {
     let mut queue = connection.new_event_queue();
     let handle = queue.handle();
@@ -262,7 +265,17 @@ pub(super) async fn run(
     let mut previous = Status::default();
     loop {
         let mode = *requests.borrow_and_update();
-        let (warm, next_check) = mode.evaluate(config);
+        let needs_location = mode == Mode::Automatic
+            && config.enabled
+            && config.temperature < 6500
+            && config.solar == Some(NightLightSolar::GeoClue)
+            && state.discovered
+            && state.manager.is_some()
+            && !state.outputs.is_empty();
+        track_location
+            .send_if_modified(|active| std::mem::replace(active, needs_location) != needs_location);
+        let location = *locations.borrow_and_update();
+        let (warm, next_check) = mode.evaluate(config, location);
         state.reconcile(warm, &handle);
 
         if let Err(error) = state.connection.flush()
@@ -270,7 +283,11 @@ pub(super) async fn run(
         {
             return Err(error.into());
         }
-        let status = state.status(mode, warm);
+        let status = state.status(
+            mode,
+            warm,
+            needs_location.then(|| location.status()).flatten(),
+        );
         if status != previous {
             previous = status;
             if updates.send(status).await.is_err() {
@@ -282,6 +299,11 @@ pub(super) async fn run(
         tokio::select! {
             request = requests.changed() => {
                 if request.is_err() {
+                    return Ok(());
+                }
+            }
+            location = locations.changed() => {
+                if location.is_err() {
                     return Ok(());
                 }
             }

@@ -56,3 +56,6 @@ jobs:
 
       - name: Test the launcher shortcut on a private D-Bus session
         run: dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo +stable test --locked launcher_control_round_trip -- --ignored
+
+      - name: Test GeoClue location on a private D-Bus session
+        run: dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo +stable test --locked geoclue_location_round_trip -- --ignored

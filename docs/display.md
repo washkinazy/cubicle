@@ -20,7 +20,19 @@ The two times use your local 24-hour clock and must differ. This example applies
 
 ### Follow sunset and sunrise
 
-Use `[night_light.solar]` in place of `[night_light.schedule]` to apply warmth between sunset and sunrise. Enter both coordinates in decimal degrees, with north and east positive. This example uses London.
+Use `[night_light.solar]` in place of `[night_light.schedule]` to apply warmth between sunset and sunrise. Set `source = "geoclue"` to get an approximate location from the system GeoClue service.
+
+```toml
+[night_light]
+enabled = true
+
+[night_light.solar]
+source = "geoclue"
+```
+
+Cubicle requests city-level accuracy while automatic Night Light can apply warmth. It refreshes the location hourly and keeps it in memory. GeoClue uses the system's location providers, which can include network services. The desktop or system must authorize Cubicle's desktop ID, `io.github.washkinazy.cubicle`. In standalone Wayland sessions, authorization depends on the session's GeoClue agent or the system's GeoClue policy. When location is unavailable, Control Center shows that status, automatic warmth stays off, and Cubicle retries in five minutes. Manual warmth remains available wherever gamma control is supported. [GeoClue client API](https://www.freedesktop.org/software/geoclue/docs/gdbus-org.freedesktop.GeoClue2.Client.html) · [GeoClue policy and providers](https://man.archlinux.org/man/extra/geoclue/geoclue.5.en)
+
+For a fixed location, supply both coordinates in decimal degrees, with north and east positive. This example uses London.
 
 ```toml
 [night_light]

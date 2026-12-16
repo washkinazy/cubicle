@@ -79,7 +79,11 @@ temperature = 4500 # Kelvin, 2000–6500
 # start = "21:00"
 # end = "07:00"
 
-# Solar mode follows sunset and sunrise using coordinates, for example London.
+# Solar mode follows sunset and sunrise. Use GeoClue for automatic location.
+# [night_light.solar]
+# source = "geoclue"
+
+# Alternatively, supply both coordinates, for example London.
 # [night_light.solar]
 # latitude = 51.507
 # longitude = -0.127

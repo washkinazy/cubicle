@@ -5,6 +5,7 @@ fn installer_writes_user_files_and_preserves_config_on_upgrade() {
     let scratch = tempfile::tempdir().unwrap();
     let home = scratch.path().join("user home");
     let config_dir = scratch.path().join("user config");
+    let data_dir = scratch.path().join("user data");
     let runtime_dir = scratch.path().join("user runtime");
     fs::create_dir(&runtime_dir).unwrap();
 
@@ -13,6 +14,7 @@ fn installer_writes_user_files_and_preserves_config_on_upgrade() {
             .current_dir(scratch.path())
             .env("HOME", &home)
             .env("XDG_CONFIG_HOME", &config_dir)
+            .env("XDG_DATA_HOME", &data_dir)
             .env("XDG_RUNTIME_DIR", &runtime_dir)
             .arg("--binary")
             .arg(env!("CARGO_BIN_EXE_cubicle"))
@@ -31,6 +33,7 @@ fn installer_writes_user_files_and_preserves_config_on_upgrade() {
     let wallpaper = config.with_file_name("wallpaper.toml");
     let themes = config.with_file_name("themes");
     let services = config_dir.join("systemd/user");
+    let desktop = data_dir.join("applications/io.github.washkinazy.cubicle.desktop");
     assert_eq!(
         fs::read_to_string(&config).unwrap(),
         include_str!("../config.example.toml")
@@ -38,6 +41,10 @@ fn installer_writes_user_files_and_preserves_config_on_upgrade() {
     assert_eq!(
         fs::read_to_string(services.join("cubicle.service")).unwrap(),
         include_str!("../packaging/cubicle.service")
+    );
+    assert_eq!(
+        fs::read_to_string(desktop).unwrap(),
+        include_str!("../packaging/io.github.washkinazy.cubicle.desktop")
     );
     assert!(!services.join("graphical-session.target.wants").exists());
 
