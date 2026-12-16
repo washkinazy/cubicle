@@ -244,6 +244,7 @@ fn inspect_hardware(config: &Config) {
     let locker = config.idle.logind.is_some();
     for (program, reason, needed) in [
         ("pactl", "audio controls or OSD", audio),
+        ("gio", "launcher apps and files", config.launcher.enabled),
         ("pw-dump", "PipeWire idle safeguards", pipewire),
         ("systemctl", "lock and suspend actions", locker),
     ] {

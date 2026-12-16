@@ -3,6 +3,7 @@ pub(crate) mod bar;
 pub(crate) mod clipboard;
 pub(crate) mod control_center;
 pub(crate) mod idle;
+pub(crate) mod launcher;
 pub(crate) mod night_light;
 pub(crate) mod notifications;
 pub(crate) mod osd;

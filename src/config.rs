@@ -25,6 +25,7 @@ pub struct Config {
     pub wallpaper: Wallpaper,
     pub theme: Theme,
     pub clipboard: Clipboard,
+    pub launcher: Launcher,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -230,6 +231,22 @@ impl Default for NightLight {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Launcher {
+    pub enabled: bool,
+    pub file_roots: Vec<PathBuf>,
+}
+
+impl Default for Launcher {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            file_roots: Vec::new(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Clipboard {
@@ -404,6 +421,15 @@ pub fn load(path: &Path, allow_missing: bool) -> Result<Config> {
 
 pub fn parse(source: &str) -> Result<Config> {
     let config: Config = toml::from_str(source)?;
+    if config.launcher.file_roots.len() > 8
+        || config
+            .launcher
+            .file_roots
+            .iter()
+            .any(|path| !path.is_absolute() || path.as_os_str().as_encoded_bytes().contains(&0))
+    {
+        return Err("launcher.file_roots accepts up to eight absolute paths".into());
+    }
     if !(2000..=6500).contains(&config.night_light.temperature) {
         return Err("night_light.temperature must be 2000–6500 Kelvin".into());
     }

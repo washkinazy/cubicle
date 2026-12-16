@@ -95,6 +95,11 @@ fit = "cover" # cover, contain, or fill
 enabled = false
 history_limit = 30 # 1–100
 
+[launcher]
+enabled = true
+# By default the Files tab searches HOME. Use up to eight absolute directory paths.
+# file_roots = ["/home/example/Documents"]
+
 [theme]
 # The default palette is Nord.
 # All colors are sRGB in #RRGGBB format. Opacity applies to the bar backdrop.

@@ -82,6 +82,7 @@ pub(crate) enum Message {
     ToggleNotifications,
     NightLight { reset: bool },
     OpenSettings,
+    OpenLauncher,
     OpenClipboard,
     OpenControlCenter,
 }
@@ -99,6 +100,7 @@ pub(crate) enum Action {
         reset: bool,
     },
     OpenSettings,
+    OpenLauncher,
     OpenClipboard,
     OpenControlCenter,
 }
@@ -119,6 +121,7 @@ pub(crate) struct Bar {
     calendar: Option<(Id, Month)>,
     keep_awake_minutes: Option<u32>,
     clipboard_enabled: bool,
+    launcher_enabled: bool,
     idle_status: idle::Status,
     notifications_enabled: bool,
     night_light_status: Option<NightLightStatus>,
@@ -150,6 +153,7 @@ impl Bar {
                 .enabled
                 .then_some(config.idle.keep_awake_minutes),
             clipboard_enabled: config.clipboard.enabled,
+            launcher_enabled: config.launcher.enabled,
             idle_status: idle::Status::default(),
             notifications_enabled: config.notifications.enabled,
             night_light_status: config.night_light.enabled.then(NightLightStatus::default),
@@ -261,6 +265,7 @@ impl Bar {
         match message {
             Message::NightLight { reset } => return Action::NightLight { reset },
             Message::OpenSettings => return Action::OpenSettings,
+            Message::OpenLauncher => return Action::OpenLauncher,
             Message::OpenClipboard => return Action::OpenClipboard,
             Message::OpenControlCenter => return Action::OpenControlCenter,
             Message::ToggleAwake(timed) => return Action::ToggleAwake(timed),
@@ -463,7 +468,14 @@ impl Bar {
                     .padding([4, 8])
                     .into()
             });
-        Row::with_children(buttons)
+        let launcher = self.launcher_enabled.then(|| {
+            button(text("Launcher").size(13))
+                .on_press(Message::OpenLauncher)
+                .style(style::control(theme, false))
+                .padding([4, 8])
+                .into()
+        });
+        Row::with_children(launcher.into_iter().chain(buttons))
             .align_y(Alignment::Center)
             .spacing(self.settings.spacing)
     }
