@@ -84,7 +84,6 @@ impl Tab {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Action {
-    Settings,
     ControlCenter,
     Clipboard,
     Notifications,
@@ -95,7 +94,6 @@ pub(crate) enum Action {
 impl Action {
     fn label(self) -> &'static str {
         match self {
-            Self::Settings => "Settings",
             Self::ControlCenter => "Control Center",
             Self::Clipboard => "Clipboard history",
             Self::Notifications => "Notification history",
@@ -183,7 +181,7 @@ pub(crate) struct Launcher {
 
 impl Launcher {
     pub fn new(config: &config::Config) -> Self {
-        let mut actions = vec![Action::Settings];
+        let mut actions = Vec::new();
         actions.extend(
             config
                 .modules

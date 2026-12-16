@@ -134,9 +134,9 @@ mod tests {
     }
 
     #[test]
-    fn bright_wallpaper_selection_keeps_settings_text_readable() {
+    fn bright_wallpaper_accent_keeps_hovered_controls_readable() {
         use crate::ui::style;
-        use iced::{Theme as IcedTheme, widget::text_input};
+        use iced::{Background, Theme as IcedTheme, widget::button};
 
         let configured = Theme {
             accent_source: AccentSource::Wallpaper,
@@ -144,10 +144,12 @@ mod tests {
         };
         let theme = resolve(&configured, Some(Rgb(255, 250, 170)));
         assert_ne!(theme.accent, configured.accent);
-        let input = style::input(&theme)(&IcedTheme::Dark, text_input::Status::Active);
-        assert_eq!(input.selection, style::selection(&theme));
+        let hovered = style::control(&theme, false)(&IcedTheme::Dark, button::Status::Hovered);
+        let Some(Background::Color(tint)) = hovered.background else {
+            panic!("expected a solid hover tint");
+        };
 
-        let highlighted = mix(theme.background, theme.accent, input.selection.a);
+        let highlighted = mix(theme.background, theme.accent, tint.a);
         assert!(contrast(theme.foreground, highlighted) >= TEXT_CONTRAST);
         let half_alpha = mix(theme.background, theme.accent, 0.5);
         assert!(contrast(theme.foreground, half_alpha) < TEXT_CONTRAST);

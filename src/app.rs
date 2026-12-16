@@ -22,7 +22,7 @@ use iced_wayland_subscriber::shell::{self, ShellEvent, ShellReceiver, ShellType}
 use crate::{
     components::{
         audio, bar, clipboard, control_center, idle, launcher, night_light, notifications, osd,
-        settings, wallpaper,
+        wallpaper,
     },
     compositor::Discovery,
     config::{self, Config},
@@ -89,7 +89,7 @@ enum Message {
     AudioChangeFinished { sequence: u64, success: bool },
     ControlCenter(control_center::Message),
     Notifications(notifications::Message),
-    Settings(settings::Message),
+    ConfigChanged(Result<Option<config::watch::LiveConfig>, String>),
     Clipboard(clipboard::Message),
     Launcher(launcher::Message),
     LauncherKey(Id, launcher::Message),
@@ -107,7 +107,6 @@ enum Message {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tool {
-    Settings,
     Launcher,
     Clipboard,
     ControlCenter,
@@ -127,7 +126,7 @@ struct App {
     shell_events: ShellReceiver,
     tool: Option<(Id, Tool)>,
     tool_bar: config::Bar,
-    settings: settings::Settings,
+    config_path: PathBuf,
     clipboard: Option<clipboard::Clipboard>,
     launcher: Option<launcher::Launcher>,
 }
@@ -156,7 +155,6 @@ impl App {
             .enabled
             .then(|| wallpaper::Wallpaper::new(config.wallpaper.clone(), &config_path));
         let tool_bar = config.bar.clone();
-        let settings = settings::Settings::new(config_path, config.clone());
         let clipboard = config
             .clipboard
             .enabled
@@ -180,7 +178,7 @@ impl App {
             shell_events,
             tool: None,
             tool_bar,
-            settings,
+            config_path,
             clipboard,
             launcher,
         };
@@ -228,7 +226,8 @@ impl App {
                         .map(Message::NightLightStatus)
                 }),
             self.bar.subscription().map(Message::Bar),
-            self.settings.subscription().map(Message::Settings),
+            Subscription::run_with(self.config_path.clone(), |path| config::watch::stream(path))
+                .map(Message::ConfigChanged),
             self.clipboard
                 .as_ref()
                 .map_or_else(Subscription::none, |clipboard| {
@@ -287,7 +286,6 @@ impl App {
                     return Task::done(Message::NewPopUp { id, settings });
                 }
                 bar::Action::NightLight { reset } => self.set_night_light(reset),
-                bar::Action::OpenSettings => return self.open_tool(Tool::Settings),
                 bar::Action::OpenLauncher if self.launcher.is_some() => {
                     return self.open_tool(Tool::Launcher);
                 }
@@ -329,24 +327,18 @@ impl App {
             {
                 return self.control_action(message);
             }
-            Message::Settings(settings::Message::Close)
-                if self.tool.is_some_and(|(_, tool)| tool == Tool::Settings) =>
-            {
-                return self.close_tool();
-            }
             Message::Clipboard(clipboard::Message::Close)
                 if self.tool.is_some_and(|(_, tool)| tool == Tool::Clipboard) =>
             {
                 return self.close_tool();
             }
-            Message::Settings(message) => {
-                let update = self.settings.update(message);
-                if let Some(config) = update.apply {
-                    self.configured_theme = config.theme.clone();
-                    self.bar.apply_settings(&config);
-                    self.resolve_theme();
-                }
-                return update.task.map(Message::Settings);
+            Message::ConfigChanged(Ok(Some(config))) => {
+                self.bar.apply_config(&config);
+                self.configured_theme = config.theme;
+                self.resolve_theme();
+            }
+            Message::ConfigChanged(Err(error)) => {
+                eprintln!("cubicle: keeping the last valid configuration ({error})");
             }
             Message::Clipboard(message) => {
                 if let Some(clipboard) = &mut self.clipboard {
@@ -491,7 +483,6 @@ impl App {
                 }
             }
             Control::NightLight { automatic } => self.set_night_light(automatic),
-            Control::Settings => return self.open_tool(Tool::Settings),
             Control::Clipboard if self.clipboard.is_some() => {
                 return self.open_tool(Tool::Clipboard);
             }
@@ -527,7 +518,6 @@ impl App {
             launcher::Update::Close => self.close_tool(),
             launcher::Update::Task(task) => task.map(Message::Launcher),
             launcher::Update::Action(action) => match action {
-                launcher::Action::Settings => self.open_tool(Tool::Settings),
                 launcher::Action::ControlCenter => self.open_tool(Tool::ControlCenter),
                 launcher::Action::Clipboard => self.open_tool(Tool::Clipboard),
                 launcher::Action::Notifications => {
@@ -557,7 +547,6 @@ impl App {
         let id = Id::unique();
         self.tool = Some((id, tool));
         let (namespace, width, height) = match tool {
-            Tool::Settings => ("cubicle-settings", 700, 530),
             Tool::Launcher => ("cubicle-launcher", 590, 440),
             Tool::Clipboard => ("cubicle-clipboard", 610, 460),
             Tool::ControlCenter => ("cubicle-control-center", 430, 420),
@@ -612,21 +601,12 @@ impl App {
             namespace: Some(namespace.into()),
             blur_option: Default::default(),
         };
-        let load = if tool == Tool::Settings {
-            self.settings.opened().map(Message::Settings)
-        } else {
-            Task::none()
-        };
         if tool == Tool::Launcher
             && let Some(launcher) = &mut self.launcher
         {
             launcher.opened();
         }
-        Task::batch([
-            close,
-            load,
-            Task::done(Message::NewLayerShell { id, settings }),
-        ])
+        Task::batch([close, Task::done(Message::NewLayerShell { id, settings })])
     }
 
     fn take_tool(&mut self) -> Option<Id> {
@@ -666,18 +646,6 @@ impl App {
             && window == id
         {
             match tool {
-                Tool::Settings => {
-                    let draft = self.settings.draft();
-                    let output = draft.bar.output.as_deref().or(self.bar.output_name());
-                    let sample = self
-                        .wallpaper
-                        .as_ref()
-                        .and_then(|wallpaper| wallpaper.accent(&draft.wallpaper, output));
-                    return self
-                        .settings
-                        .view(&self.theme, sample)
-                        .map(Message::Settings);
-                }
                 Tool::Launcher => {
                     if let Some(launcher) = &self.launcher {
                         return launcher.view(&self.theme).map(Message::Launcher);

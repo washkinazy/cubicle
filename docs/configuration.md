@@ -2,7 +2,9 @@
 
 Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOME` is set to an absolute path, Cubicle uses `$XDG_CONFIG_HOME/cubicle/config.toml`. The command installs the exact contents of [config.example.toml](../config.example.toml), including comments. It refuses to replace an existing file.
 
-`cubicle --config ./local.toml run` selects another file. `init` and `check-config` also accept `--config PATH`. Omitted settings use built-in defaults. Unknown settings and invalid values produce an error. The theme, clock, bar padding, and bar spacing reload on valid edits. Restart Cubicle for other settings.
+Edit the TOML file in your text editor and validate it with `cubicle check-config`. Use `cubicle --config ./local.toml run` to select another file. `init` and `check-config` also accept `--config PATH`. Omitted settings use built-in defaults. Unknown settings and invalid values produce an error.
+
+The running shell reloads the theme, clock, bar padding, and bar spacing after valid edits, including when an editor replaces the file on save. It keeps the last valid values while the file is missing or invalid. Restart Cubicle to apply other changes.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -16,7 +18,7 @@ Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOM
 | `modules.workspaces` | `true` | Show workspace buttons. |
 | `modules.clock` | `true` | Show the clock and allow opening the calendar. |
 | `modules.tray` | `true` | Connect to the session D-Bus and show tray items. |
-| `modules.control_center` | `true` | Group shell controls in the Controls popover. Set to `false` to show Settings, Clipboard, Notifications, Keep Awake, and Night Light directly in the bar when enabled. |
+| `modules.control_center` | `true` | Group shell controls in the Controls popover. Set to `false` to show Clipboard, Notifications, Keep Awake, and Night Light directly in the bar when enabled. |
 | `clock.show_seconds` | `false` | Include seconds in the time. |
 | `clock.use_24_hour` | `true` | Use a 24-hour clock. Set `false` for a 12-hour clock with AM or PM. |
 | `osd.enabled` | `true` | Enable the on-screen display and its observers. |
@@ -65,12 +67,12 @@ Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOM
 | `theme.radius` | `8` | Control corner radius in logical pixels, from 0 to 32. |
 | `theme.opacity` | `0.94` | Opacity of the bar background, from 0 to 1. |
 
-The default palette is Nord. Colors use six-digit sRGB hex strings. Wallpaper accents use the configured accent and foreground as fallback values. To use Nord with an existing config, remove the color settings you want to inherit from `[theme]`. [Nord colors and palettes](https://www.nordtheme.com/docs/colors-and-palettes/)
+The default palette is Nord. Colors use six-digit sRGB hex strings. For a wallpaper accent, Cubicle samples the image on the bar's output and checks contrast against the configured surfaces. It uses the configured accent and foreground when the image is unavailable or the sample fails the contrast check. To use Nord with an existing config, remove the color settings you want to inherit from `[theme]`. [Nord colors and palettes](https://www.nordtheme.com/docs/colors-and-palettes/)
 
 With `backend = "auto"`, Cubicle looks for the standard IPC socket beside the Wayland display socket. For niri, the `NIRI_SOCKET` filename must match the current display. For Umbriel, Cubicle looks for `umbriel-<display>.sock` in the display directory. To use a custom IPC socket or a Wayland display supplied through an inherited file descriptor, select the compositor explicitly and set `NIRI_SOCKET` or `UMBRIEL_SOCKET` to its IPC socket.
 
 See [Night Light and wallpaper](display.md) for examples and compositor behavior.
 
-See [settings and clipboard history](settings-clipboard.md) for the settings editor, live reload, and clipboard controls.
+See [clipboard history](clipboard.md) for clipboard controls.
 
 See [launcher](launcher.md) for keyboard navigation and file search behavior.
