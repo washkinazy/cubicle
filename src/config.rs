@@ -7,7 +7,7 @@ use std::{
 
 use serde::{Deserialize, Deserializer, de};
 
-const EXAMPLE: &str = include_str!("../config.example.toml");
+pub(crate) const EXAMPLE: &str = include_str!("../config.example.toml");
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -24,6 +24,7 @@ pub struct Config {
     pub night_light: NightLight,
     pub wallpaper: Wallpaper,
     pub theme: Theme,
+    pub clipboard: Clipboard,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -223,6 +224,22 @@ impl Default for NightLight {
             enabled: false,
             temperature: 4500,
             schedule: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Clipboard {
+    pub enabled: bool,
+    pub history_limit: usize,
+}
+
+impl Default for Clipboard {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            history_limit: 30,
         }
     }
 }
@@ -440,6 +457,11 @@ pub fn parse(source: &str) -> Result<Config> {
             "idle.keep_awake_minutes",
             (1..=1440).contains(&config.idle.keep_awake_minutes),
             "1–1440",
+        ),
+        (
+            "clipboard.history_limit",
+            (1..=100).contains(&config.clipboard.history_limit),
+            "1–100",
         ),
         ("theme.radius", config.theme.radius <= 32, "0–32"),
         (

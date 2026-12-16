@@ -474,11 +474,13 @@ dependencies = [
  "iced_wayland_subscriber",
  "image",
  "libc",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "toml",
+ "toml_edit",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
@@ -2988,6 +2990,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

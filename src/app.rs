@@ -1,24 +1,30 @@
 mod wayland;
 
-use std::path::Path;
+use std::path::PathBuf;
 
 use iced::{
-    Color, Element, Size, Subscription, Task, Theme,
+    Color, Element, Size, Subscription, Task, Theme, event,
+    keyboard::{self, Key, key::Named},
     widget::space,
     window::{self, Id},
 };
-use iced_exwlshell::{settings::Settings, to_exwlshell_message};
+use iced_exwlshell::{
+    reexport::{
+        Anchor, KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings, OutputOption,
+    },
+    settings::Settings,
+    to_exwlshell_message,
+};
 use iced_wayland_subscriber::shell::{self, ShellEvent, ShellReceiver, ShellType};
 
 use crate::{
-    components::{bar, idle, night_light, notifications, osd, wallpaper},
+    components::{bar, clipboard, idle, night_light, notifications, osd, settings, wallpaper},
     compositor::Discovery,
     config::{self, Config},
     ui::style,
 };
 
-pub fn run(config: Config, config_path: &Path) -> config::Result<()> {
-    let config_path = config_path.to_owned();
+pub fn run(config: Config, config_path: PathBuf) -> config::Result<()> {
     let compositor = Discovery::from_env(config.compositor.backend);
     let wayland = wayland::connect()?;
     let idle = config
@@ -29,6 +35,7 @@ pub fn run(config: Config, config_path: &Path) -> config::Result<()> {
         .night_light
         .enabled
         .then(|| night_light::Service::new(wayland.clone(), config.night_light.clone()));
+    let clipboard_connection = wayland.clone();
     let (shell_broadcast, shell_events) = shell::channel();
     let settings = Settings {
         layer_settings: bar::layer_settings(&config.bar),
@@ -44,7 +51,8 @@ pub fn run(config: Config, config_path: &Path) -> config::Result<()> {
                 shell_events.clone(),
                 idle.clone(),
                 night_light.clone(),
-                &config_path,
+                config_path.clone(),
+                clipboard_connection.clone(),
             )
         },
         "cubicle",
@@ -70,6 +78,9 @@ enum Message {
     Bar(bar::Message),
     Osd(osd::Message),
     Notifications(notifications::Message),
+    Settings(settings::Message),
+    Clipboard(clipboard::Message),
+    CloseTool(Id),
     IdleStatus(idle::Status),
     NightLightStatus(night_light::Status),
     Wallpaper(wallpaper::Message),
@@ -81,6 +92,12 @@ enum Message {
     OutputChanged(Id, Option<String>),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tool {
+    Settings,
+    Clipboard,
+}
+
 struct App {
     bar: bar::Bar,
     osd: osd::Osd,
@@ -90,6 +107,10 @@ struct App {
     wallpaper: Option<wallpaper::Wallpaper>,
     theme: config::Theme,
     shell_events: ShellReceiver,
+    tool: Option<(Id, Tool)>,
+    tool_bar: config::Bar,
+    settings: settings::Settings,
+    clipboard: Option<clipboard::Clipboard>,
 }
 
 impl App {
@@ -99,7 +120,8 @@ impl App {
         shell_events: ShellReceiver,
         idle: Option<idle::Service>,
         night_light: Option<night_light::Service>,
-        config_path: &Path,
+        config_path: PathBuf,
+        clipboard_connection: wayland_client::Connection,
     ) -> (Self, Task<Message>) {
         let theme = config.theme.clone();
         let osd = osd::Osd::new(config.osd);
@@ -107,7 +129,13 @@ impl App {
         let wallpaper = config
             .wallpaper
             .enabled
-            .then(|| wallpaper::Wallpaper::new(config.wallpaper.clone(), config_path));
+            .then(|| wallpaper::Wallpaper::new(config.wallpaper.clone(), &config_path));
+        let tool_bar = config.bar.clone();
+        let settings = settings::Settings::new(config_path, config.clone());
+        let clipboard = config
+            .clipboard
+            .enabled
+            .then(|| clipboard::Clipboard::new(clipboard_connection, config.clipboard));
         let (bar, task) = bar::Bar::new(config, compositor);
         let app = Self {
             bar,
@@ -118,6 +146,10 @@ impl App {
             wallpaper,
             theme,
             shell_events,
+            tool: None,
+            tool_bar,
+            settings,
+            clipboard,
         };
         (app, task.map(Message::Bar))
     }
@@ -157,6 +189,23 @@ impl App {
                         .map(Message::NightLightStatus)
                 }),
             self.bar.subscription().map(Message::Bar),
+            self.settings.subscription().map(Message::Settings),
+            self.clipboard
+                .as_ref()
+                .map_or_else(Subscription::none, |clipboard| {
+                    clipboard.subscription().map(Message::Clipboard)
+                }),
+            if self.tool.is_some() {
+                event::listen_with(|event, _, id| match event {
+                    iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                        key: Key::Named(Named::Escape),
+                        ..
+                    }) => Some(Message::CloseTool(id)),
+                    _ => None,
+                })
+            } else {
+                Subscription::none()
+            },
         ])
     }
 
@@ -177,6 +226,11 @@ impl App {
                         }
                     }
                 }
+                bar::Action::OpenSettings => return self.open_tool(Tool::Settings),
+                bar::Action::OpenClipboard if self.clipboard.is_some() => {
+                    return self.open_tool(Tool::Clipboard);
+                }
+                bar::Action::OpenClipboard => {}
                 bar::Action::ToggleAwake(timed) => {
                     if let Some(idle) = &self.idle {
                         idle.toggle(timed);
@@ -202,6 +256,32 @@ impl App {
                     ]);
                 }
             },
+            Message::Settings(settings::Message::Close)
+                if self.tool.is_some_and(|(_, tool)| tool == Tool::Settings) =>
+            {
+                return self.close_tool();
+            }
+            Message::Clipboard(clipboard::Message::Close)
+                if self.tool.is_some_and(|(_, tool)| tool == Tool::Clipboard) =>
+            {
+                return self.close_tool();
+            }
+            Message::Settings(message) => {
+                let update = self.settings.update(message);
+                if let Some(config) = update.apply {
+                    self.theme = config.theme.clone();
+                    self.bar.apply_settings(&config);
+                }
+                return update.task.map(Message::Settings);
+            }
+            Message::Clipboard(message) => {
+                if let Some(clipboard) = &mut self.clipboard {
+                    clipboard.update(message);
+                }
+            }
+            Message::CloseTool(id) if self.tool.is_some_and(|(window, _)| window == id) => {
+                return self.close_tool();
+            }
             Message::IdleStatus(status) => self.bar.set_idle_status(status),
             Message::NightLightStatus(status) => self.bar.set_night_light_status(status),
             Message::MonitorChanged { id, name } => {
@@ -235,7 +315,11 @@ impl App {
                         wallpaper::LayerOpened::Retired => return window::close(id),
                     }
                 }
-                if !self.osd.owns(id) && !self.notifications.owns(id) && self.bar.panel_opened(id) {
+                if !self.osd.owns(id)
+                    && !self.notifications.owns(id)
+                    && self.tool.is_none_or(|(window, _)| window != id)
+                    && self.bar.panel_opened(id)
+                {
                     return window::size(id).map(move |size| Message::Resized(id, size));
                 }
             }
@@ -246,6 +330,9 @@ impl App {
                     return iced::exit();
                 }
                 self.osd.window_closed(id);
+                if self.tool.is_some_and(|(window, _)| window == id) {
+                    self.take_tool();
+                }
                 if self.notifications.owns(id) {
                     return notification_actions(self.notifications.window_closed(id));
                 }
@@ -256,6 +343,65 @@ impl App {
             _ => {}
         }
         Task::none()
+    }
+
+    fn open_tool(&mut self, tool: Tool) -> Task<Message> {
+        if self.tool.is_some_and(|(_, current)| current == tool) {
+            return self.close_tool();
+        }
+        let close = self.close_tool();
+        let id = Id::unique();
+        self.tool = Some((id, tool));
+        let (namespace, width, height) = match tool {
+            Tool::Settings => ("cubicle-settings", 700, 530),
+            Tool::Clipboard => ("cubicle-clipboard", 610, 460),
+        };
+        let gap = 8;
+        let margin = self.tool_bar.height as i32 + gap;
+        let (anchor, margin) = match self.tool_bar.position {
+            config::Position::Top => (Anchor::Top, (margin, gap, 0, 0)),
+            config::Position::Bottom => (Anchor::Bottom, (0, gap, margin, 0)),
+        };
+        let settings = NewLayerShellSettings {
+            size: LayerSize::px(width, height),
+            layer: Layer::Overlay,
+            anchor: anchor | Anchor::Right,
+            exclusive_zone: Some(-1),
+            margin: Some(margin),
+            keyboard_interactivity: KeyboardInteractivity::Exclusive,
+            output_option: self
+                .tool_bar
+                .output
+                .clone()
+                .map_or(OutputOption::LastOutput, OutputOption::OutputName),
+            events_transparent: false,
+            namespace: Some(namespace.into()),
+            blur_option: Default::default(),
+        };
+        let load = if tool == Tool::Settings {
+            self.settings.opened().map(Message::Settings)
+        } else {
+            Task::none()
+        };
+        Task::batch([
+            close,
+            load,
+            Task::done(Message::NewLayerShell { id, settings }),
+        ])
+    }
+
+    fn take_tool(&mut self) -> Option<Id> {
+        let (id, tool) = self.tool.take()?;
+        if tool == Tool::Clipboard
+            && let Some(clipboard) = &mut self.clipboard
+        {
+            clipboard.closed();
+        }
+        Some(id)
+    }
+
+    fn close_tool(&mut self) -> Task<Message> {
+        self.take_tool().map_or_else(Task::none, window::close)
     }
 
     fn view(&self, id: Id) -> Element<'_, Message> {
@@ -271,6 +417,18 @@ impl App {
             .and_then(|wallpaper| wallpaper.view(id, &self.theme))
         {
             return view.map(Message::Wallpaper);
+        }
+        if let Some((window, tool)) = self.tool
+            && window == id
+        {
+            match tool {
+                Tool::Settings => return self.settings.view(&self.theme).map(Message::Settings),
+                Tool::Clipboard => {
+                    if let Some(clipboard) = &self.clipboard {
+                        return clipboard.view(&self.theme).map(Message::Clipboard);
+                    }
+                }
+            }
         }
         self.bar
             .view(id)

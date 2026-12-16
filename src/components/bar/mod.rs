@@ -80,6 +80,8 @@ pub(crate) enum Message {
     ToggleAwake(bool),
     ToggleNotifications,
     NightLight { reset: bool },
+    OpenSettings,
+    OpenClipboard,
 }
 
 pub(crate) enum Action {
@@ -94,6 +96,8 @@ pub(crate) enum Action {
     NightLight {
         reset: bool,
     },
+    OpenSettings,
+    OpenClipboard,
 }
 
 pub(crate) struct Bar {
@@ -111,6 +115,7 @@ pub(crate) struct Bar {
     now: Option<LocalTime>,
     calendar: Option<(Id, Month)>,
     keep_awake_minutes: Option<u32>,
+    clipboard_enabled: bool,
     idle_status: idle::Status,
     notifications_enabled: bool,
     night_light_status: Option<NightLightStatus>,
@@ -141,6 +146,7 @@ impl Bar {
                 .idle
                 .enabled
                 .then_some(config.idle.keep_awake_minutes),
+            clipboard_enabled: config.clipboard.enabled,
             idle_status: idle::Status::default(),
             notifications_enabled: config.notifications.enabled,
             night_light_status: config.night_light.enabled.then(NightLightStatus::default),
@@ -193,6 +199,14 @@ impl Bar {
         false
     }
 
+    pub fn apply_settings(&mut self, config: &Config) {
+        self.theme = config.theme.clone();
+        self.clock = config.clock.clone();
+        self.settings.padding = config.bar.padding;
+        self.settings.spacing = config.bar.spacing;
+        self.now = LocalTime::now();
+    }
+
     pub fn set_idle_status(&mut self, status: idle::Status) {
         self.idle_status = status;
     }
@@ -232,6 +246,8 @@ impl Bar {
     pub fn update(&mut self, message: Message) -> Action {
         match message {
             Message::NightLight { reset } => return Action::NightLight { reset },
+            Message::OpenSettings => return Action::OpenSettings,
+            Message::OpenClipboard => return Action::OpenClipboard,
             Message::ToggleAwake(timed) => return Action::ToggleAwake(timed),
             Message::ToggleNotifications => return Action::ToggleNotifications,
             Message::Tick => self.now = LocalTime::now(),
@@ -433,26 +449,41 @@ impl Bar {
     }
 
     fn tray_view(&self) -> Row<'_, Message> {
-        Row::with_children(
-            self.night_light_status
-                .into_iter()
-                .map(|status| night_light_view::view(status, &self.theme))
-                .chain(
-                    self.keep_awake_minutes
-                        .into_iter()
-                        .map(|minutes| keep_awake::view(self.idle_status, minutes, &self.theme)),
-                )
-                .chain(self.notifications_enabled.then(|| {
-                    button(text("Notifications").size(13))
-                        .style(style::control(&self.theme, false))
-                        .padding([4, 8])
-                        .on_press(Message::ToggleNotifications)
-                        .into()
-                }))
-                .chain(self.tray_items.iter().map(|item| item.view(&self.theme))),
-        )
-        .align_y(Alignment::Center)
-        .spacing(self.settings.spacing)
+        let mut controls = row![
+            button(text("Settings").size(13))
+                .on_press(Message::OpenSettings)
+                .style(style::control(&self.theme, false))
+                .padding([4, 8]),
+        ];
+        if self.clipboard_enabled {
+            controls = controls.push(
+                button(text("Clipboard").size(13))
+                    .on_press(Message::OpenClipboard)
+                    .style(style::control(&self.theme, false))
+                    .padding([4, 8]),
+            );
+        }
+        controls
+            .extend(
+                self.night_light_status
+                    .into_iter()
+                    .map(|status| night_light_view::view(status, &self.theme))
+                    .chain(self.notifications_enabled.then(|| {
+                        button(text("Notifications").size(13))
+                            .style(style::control(&self.theme, false))
+                            .padding([4, 8])
+                            .on_press(Message::ToggleNotifications)
+                            .into()
+                    }))
+                    .chain(
+                        self.keep_awake_minutes.into_iter().map(|minutes| {
+                            keep_awake::view(self.idle_status, minutes, &self.theme)
+                        }),
+                    )
+                    .chain(self.tray_items.iter().map(|item| item.view(&self.theme))),
+            )
+            .align_y(Alignment::Center)
+            .spacing(self.settings.spacing)
     }
 }
 
