@@ -20,7 +20,7 @@ An absolute `XDG_CONFIG_HOME` relocates the config and service directories. Runn
 
 ## Start with your Wayland session
 
-In a systemd-managed Umbriel or niri session, enable the service from a terminal in that session. It uses the compositor's published Wayland environment and stops with the graphical session. [Umbriel session startup](https://docs.noctalia.dev/umbriel/getting-started/) · [niri sessions](https://niri-wm.github.io/niri/Getting-Started.html)
+In a systemd-managed Umbriel or niri session, enable the service from a terminal in that session. It uses the compositor's published Wayland environment, restarts Cubicle if it exits unexpectedly, and stops with the graphical session. [Umbriel session startup](https://docs.noctalia.dev/umbriel/getting-started/) · [niri sessions](https://niri-wm.github.io/niri/Getting-Started.html)
 
 ```sh
 systemctl --user daemon-reload

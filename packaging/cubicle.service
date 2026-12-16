@@ -11,7 +11,7 @@ Type=exec
 ExecStart=%h/.local/bin/cubicle run
 # A foreground locker launched by an idle rule must survive shell restarts.
 KillMode=process
-Restart=on-failure
+Restart=always
 RestartSec=3s
 Slice=session.slice
 

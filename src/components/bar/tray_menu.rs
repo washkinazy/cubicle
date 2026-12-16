@@ -102,7 +102,9 @@ impl Bar {
         ) else {
             return Action::None;
         };
-        if !matches!(action, TrayAction::ContextMenu) || item.menu.is_none() || self.panel.is_none()
+        if !matches!(action, TrayAction::ContextMenu)
+            || item.menu.is_none()
+            || self.panel_id().is_none()
         {
             return Action::Task(activate(tray, item, action));
         }
@@ -167,7 +169,7 @@ impl Bar {
     }
 
     fn open_tray_window(&mut self, count: usize) -> Action {
-        let (Some(parent), Some(menu)) = (self.panel, &mut self.tray_menu) else {
+        let (Some(parent), Some(menu)) = (self.panel_id(), &mut self.tray_menu) else {
             return Action::None;
         };
         let (anchor, gravity, y) = match self.settings.position {
