@@ -1,4 +1,5 @@
 use std::{
+    num::NonZeroUsize,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -71,37 +72,37 @@ async fn subscribe_signals() -> zbus::Result<Vec<MessageStream>> {
     let rules = [
         MatchRule::builder()
             .msg_type(Type::Signal)
-            .sender(BUS)?
-            .interface(BUS)?
-            .member("NameOwnerChanged")?
-            .path("/org/freedesktop/DBus")?
-            .build(),
+            .sender(BUS)
+            .interface(BUS)
+            .member("NameOwnerChanged")
+            .path("/org/freedesktop/DBus")
+            .build()?,
         MatchRule::builder()
             .msg_type(Type::Signal)
-            .interface(WATCHER)?
-            .path(WATCHER_PATH)?
-            .build(),
+            .interface(WATCHER)
+            .path(WATCHER_PATH)
+            .build()?,
         MatchRule::builder()
             .msg_type(Type::Signal)
-            .interface(ITEM)?
-            .build(),
+            .interface(ITEM)
+            .build()?,
         MatchRule::builder()
             .msg_type(Type::Signal)
-            .interface(PROPERTIES)?
-            .member("PropertiesChanged")?
-            .arg(0, WATCHER)?
-            .path(WATCHER_PATH)?
-            .build(),
+            .interface(PROPERTIES)
+            .member("PropertiesChanged")
+            .arg(0, WATCHER)
+            .path(WATCHER_PATH)
+            .build()?,
         MatchRule::builder()
             .msg_type(Type::Signal)
-            .interface(PROPERTIES)?
-            .member("PropertiesChanged")?
-            .arg(0, ITEM)?
-            .build(),
+            .interface(PROPERTIES)
+            .member("PropertiesChanged")
+            .arg(0, ITEM)
+            .build()?,
     ];
     let mut streams = Vec::new();
     for rule in rules {
-        streams.push(MessageStream::for_match_rule(rule, &bus, Some(64)).await?);
+        streams.push(MessageStream::for_match_rule(rule, &bus, NonZeroUsize::new(64)).await?);
     }
     Ok(streams)
 }
@@ -230,9 +231,7 @@ mod tests {
 
     fn icon_signal(sender: &str, path: &str) -> Message {
         Message::signal(path, ITEM, "NewIcon")
-            .unwrap()
             .sender(sender)
-            .unwrap()
             .build(&())
             .unwrap()
     }
@@ -245,7 +244,7 @@ mod tests {
             items: vec![ItemTarget {
                 owner: OwnedUniqueName::try_from(":1.11").unwrap(),
                 service: "org.example.Test".into(),
-                path: zbus::zvariant::OwnedObjectPath::try_from("/Item").unwrap(),
+                path: zbus::OwnedObjectPath::try_from("/Item").unwrap(),
             }],
         };
         assert!(is_update(&icon_signal(":1.11", "/Item"), &index));

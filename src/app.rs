@@ -9,10 +9,11 @@ use iced::{
     window::{self, Id},
 };
 use iced_exwlshell::{
+    ExWlSettings,
     reexport::{
-        Anchor, KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings, OutputOption,
+        Anchor, KeyboardInteractivity, Layer, LayerSize, Margin, NewLayerShellSettings,
+        OutputOption,
     },
-    settings::Settings,
     to_exwlshell_message,
 };
 use iced_wayland_subscriber::shell::{self, ShellEvent, ShellReceiver, ShellType};
@@ -40,7 +41,7 @@ pub fn run(config: Config, config_path: PathBuf) -> config::Result<()> {
         .then(|| night_light::Service::new(wayland.clone(), config.night_light.clone()));
     let clipboard_connection = wayland.clone();
     let (shell_broadcast, shell_events) = shell::channel();
-    let settings = Settings {
+    let settings = ExWlSettings {
         layer_settings: bar::layer_settings(&config.bar),
         shell_broadcast,
         with_connection: Some(wayland.into()),
@@ -62,7 +63,7 @@ pub fn run(config: Config, config_path: PathBuf) -> config::Result<()> {
         App::update,
         App::view,
     )
-    .settings(settings)
+    .wl_settings(settings)
     .style(|state, _: &Theme| iced::theme::Style {
         background_color: Color::TRANSPARENT,
         text_color: style::color(state.theme.foreground),
@@ -189,12 +190,12 @@ impl App {
             self.shell_events.listen().filter_map(|event| match event {
                 ShellEvent::WindowOutputChanged { window, output } => Some(Message::OutputChanged(
                     window,
-                    output.and_then(|output| output.name),
+                    output.and_then(|output| output.name.clone()),
                 )),
                 ShellEvent::OutputAdded(output) | ShellEvent::OutputUpdated(output) => {
                     Some(Message::MonitorChanged {
                         id: output.id,
-                        name: output.name,
+                        name: output.name.clone(),
                     })
                 }
                 ShellEvent::OutputRemoved(output) => Some(Message::MonitorRemoved(output.id)),
@@ -549,8 +550,22 @@ impl App {
         let gap = 8;
         let margin = self.tool_bar.height as i32 + gap;
         let (anchor, margin) = match self.tool_bar.position {
-            config::Position::Top => (Anchor::Top, (margin, gap, 0, 0)),
-            config::Position::Bottom => (Anchor::Bottom, (0, gap, margin, 0)),
+            config::Position::Top => (
+                Anchor::Top,
+                Margin {
+                    top: margin,
+                    right: gap,
+                    ..Margin::default()
+                },
+            ),
+            config::Position::Bottom => (
+                Anchor::Bottom,
+                Margin {
+                    bottom: margin,
+                    right: gap,
+                    ..Margin::default()
+                },
+            ),
         };
         let output = if tool == Tool::ControlCenter {
             self.bar.output()
@@ -558,7 +573,13 @@ impl App {
             self.tool_bar.output.as_deref()
         };
         let (anchor, margin) = if tool == Tool::Launcher {
-            (Anchor::Top, (64, 0, 0, 0))
+            (
+                Anchor::Top,
+                Margin {
+                    top: 64,
+                    ..Margin::default()
+                },
+            )
         } else {
             (anchor | Anchor::Right, margin)
         };

@@ -7,10 +7,7 @@ use tokio::{
     task::JoinSet,
     time::{sleep, timeout},
 };
-use zbus::{
-    Connection, Proxy,
-    zvariant::{OwnedFd, OwnedObjectPath},
-};
+use zbus::{Connection, OwnedFd, OwnedObjectPath, Proxy};
 
 use crate::config::IdleLogind;
 
@@ -94,7 +91,7 @@ pub(super) async fn watch_sleep(config: IdleLogind, updates: watch::Sender<Sleep
 async fn monitor(config: &IdleLogind, updates: &watch::Sender<SleepState>) -> Result<()> {
     let bus = timeout(
         BUS_TIMEOUT,
-        zbus::connection::Builder::system()?
+        zbus::connection::Builder::system()
             .method_timeout(BUS_TIMEOUT)
             .build(),
     )

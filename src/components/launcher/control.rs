@@ -31,13 +31,13 @@ impl Control {
 
 async fn connect(sender: mpsc::Sender<()>) -> zbus::Result<Connection> {
     // Serve the control on its own connection and never displace an owner.
-    let connection = Builder::session()?
+    let connection = Builder::session()
         .method_timeout(BUS_TIMEOUT)
-        .serve_at(PATH, Control(sender))?
+        .serve_at(PATH, Control(sender))
         .build()
         .await?;
     connection
-        .request_name_with_flags(NAME, RequestNameFlags::DoNotQueue.into())
+        .request_name_with_flags(NAME, RequestNameFlags::DO_NOT_QUEUE)
         .await?;
     Ok(connection)
 }
@@ -67,7 +67,7 @@ pub(crate) fn open() -> config::Result<()> {
         .build()?;
     runtime.block_on(async {
         timeout(BUS_TIMEOUT, async {
-            let connection = Builder::session()?
+            let connection = Builder::session()
                 .method_timeout(BUS_TIMEOUT)
                 .build()
                 .await?;
@@ -106,12 +106,11 @@ mod tests {
             incumbent
                 .request_name_with_flags(
                     NAME,
-                    RequestNameFlags::AllowReplacement | RequestNameFlags::DoNotQueue,
+                    RequestNameFlags::ALLOW_REPLACEMENT | RequestNameFlags::DO_NOT_QUEUE,
                 )
                 .await
                 .unwrap();
             let client = Builder::session()
-                .unwrap()
                 .method_timeout(BUS_TIMEOUT)
                 .build()
                 .await
@@ -137,16 +136,14 @@ mod tests {
             let launcher = connect(sender).await.unwrap();
             // Builder waits for the object server before the fake peer owns its name.
             let notification_service = Builder::session()
-                .unwrap()
                 .serve_at("/org/freedesktop/Notifications", NotificationsStub)
-                .unwrap()
                 .build()
                 .await
                 .unwrap();
             notification_service
                 .request_name_with_flags(
                     "org.freedesktop.Notifications",
-                    RequestNameFlags::DoNotQueue.into(),
+                    RequestNameFlags::DO_NOT_QUEUE,
                 )
                 .await
                 .unwrap();

@@ -11,7 +11,7 @@ use iced::{
     window::Id,
 };
 use iced_exwlshell::reexport::{
-    Anchor, KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings, OutputOption,
+    Anchor, KeyboardInteractivity, Layer, LayerSize, Margin, NewLayerShellSettings, OutputOption,
 };
 use tokio::time::timeout;
 
@@ -285,8 +285,22 @@ fn layout(
 ) -> NewLayerShellSettings {
     let inset = panel_height as i32 + 12;
     let (anchor, margin) = match edge {
-        config::Position::Top => (Anchor::Top, (inset, 12, 0, 0)),
-        config::Position::Bottom => (Anchor::Bottom, (0, 12, inset, 0)),
+        config::Position::Top => (
+            Anchor::Top,
+            Margin {
+                top: inset,
+                right: 12,
+                ..Margin::default()
+            },
+        ),
+        config::Position::Bottom => (
+            Anchor::Bottom,
+            Margin {
+                bottom: inset,
+                right: 12,
+                ..Margin::default()
+            },
+        ),
     };
     NewLayerShellSettings {
         size: if history {

@@ -13,13 +13,12 @@ use tokio::{
     time::{Instant, sleep_until, timeout},
 };
 use zbus::{
-    Connection, Proxy,
+    Connection, Proxy, Variant,
     connection::Builder,
     fdo::{self, RequestNameFlags},
     message::Header,
     names::OwnedUniqueName,
     object_server::SignalEmitter,
-    zvariant::Value,
 };
 
 use crate::config;
@@ -77,7 +76,7 @@ impl Notifications {
         summary: &str,
         body: &str,
         actions: Vec<&str>,
-        hints: HashMap<&str, Value<'_>>,
+        hints: HashMap<&str, Variant<'_>>,
         expire_timeout: i32,
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<u32> {
@@ -178,7 +177,7 @@ fn stopped() -> fdo::Error {
 }
 
 pub(super) async fn open_history() -> zbus::Result<()> {
-    let bus = Builder::session()?
+    let bus = Builder::session()
         .method_timeout(BUS_TIMEOUT)
         .build()
         .await?;
@@ -329,23 +328,23 @@ async fn wait_until(deadline: Option<Instant>) {
 }
 
 async fn connect(endpoint: Endpoint) -> zbus::Result<Connection> {
-    let bus = Builder::session()?
+    let bus = Builder::session()
         .method_timeout(BUS_TIMEOUT)
-        .serve_at(PATH, Notifications(endpoint))?
+        .serve_at(PATH, Notifications(endpoint))
         .build()
         .await?;
-    bus.request_name_with_flags(NAME, RequestNameFlags::DoNotQueue.into())
+    bus.request_name_with_flags(NAME, RequestNameFlags::DO_NOT_QUEUE)
         .await?;
     Ok(bus)
 }
 
 async fn connect_control(endpoint: Endpoint) -> zbus::Result<Connection> {
-    let bus = Builder::session()?
+    let bus = Builder::session()
         .method_timeout(BUS_TIMEOUT)
-        .serve_at(CONTROL_PATH, Control(endpoint))?
+        .serve_at(CONTROL_PATH, Control(endpoint))
         .build()
         .await?;
-    bus.request_name_with_flags(CONTROL, RequestNameFlags::DoNotQueue.into())
+    bus.request_name_with_flags(CONTROL, RequestNameFlags::DO_NOT_QUEUE)
         .await?;
     Ok(bus)
 }
@@ -376,7 +375,6 @@ mod tests {
 
     async fn client() -> Connection {
         Builder::session()
-            .unwrap()
             .method_timeout(BUS_TIMEOUT)
             .build()
             .await
@@ -394,7 +392,7 @@ mod tests {
                     "Build finished",
                     "Fixture notification",
                     ["open", "Open"].to_vec(),
-                    HashMap::<&str, Value<'_>>::new(),
+                    HashMap::<&str, Variant<'_>>::new(),
                     timeout_ms,
                 ),
             )
@@ -421,7 +419,7 @@ mod tests {
         incumbent
             .request_name_with_flags(
                 NAME,
-                RequestNameFlags::AllowReplacement | RequestNameFlags::DoNotQueue,
+                RequestNameFlags::ALLOW_REPLACEMENT | RequestNameFlags::DO_NOT_QUEUE,
             )
             .await
             .unwrap();

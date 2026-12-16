@@ -20,13 +20,12 @@ use std::{
 use futures::{StreamExt, stream};
 use tokio::{task::JoinHandle, time::timeout};
 use zbus::{
-    Connection,
+    Connection, ObjectPath, OwnedObjectPath, OwnedVariant,
     connection::Builder,
     fdo::{self, DBusProxy, NameOwnerChangedStream, RequestNameFlags},
     message::Header,
     names::{BusName, OwnedUniqueName, UniqueName},
     object_server::SignalEmitter,
-    zvariant::{ObjectPath, OwnedObjectPath, OwnedValue},
 };
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
@@ -108,9 +107,9 @@ struct Inventory {
 
 impl Tray {
     async fn connect(identities: Arc<Mutex<events::Identities>>) -> zbus::Result<Self> {
-        let bus = Builder::session()?
+        let bus = Builder::session()
             .method_timeout(Duration::from_millis(750))
-            .serve_at(WATCHER_PATH, Watcher::default())?
+            .serve_at(WATCHER_PATH, Watcher::default())
             .build()
             .await?;
         let host_name = format!(
@@ -118,12 +117,12 @@ impl Tray {
             std::process::id(),
             HOST_SEQUENCE.fetch_add(1, Ordering::Relaxed)
         );
-        bus.request_name_with_flags(host_name.as_str(), RequestNameFlags::DoNotQueue.into())
+        bus.request_name_with_flags(host_name.as_str(), RequestNameFlags::DO_NOT_QUEUE)
             .await?;
 
         // The watcher drains ownership signals on a different connection from
         // its method calls and the host's item RPCs.
-        let tracking_bus = Builder::session()?
+        let tracking_bus = Builder::session()
             .method_timeout(Duration::from_millis(750))
             .build()
             .await?;
@@ -133,7 +132,7 @@ impl Tray {
             .await?;
         let dbus = DBusProxy::new(&bus).await?;
         match bus
-            .request_name_with_flags(WATCHER, RequestNameFlags::DoNotQueue.into())
+            .request_name_with_flags(WATCHER, RequestNameFlags::DO_NOT_QUEUE)
             .await
         {
             Ok(_) | Err(zbus::Error::NameTaken) => (),
@@ -178,7 +177,7 @@ impl Tray {
                 &(WATCHER, "RegisteredStatusNotifierItems"),
             )
             .await?;
-        let addresses: OwnedValue = bounded_body(&reply, MAX_ADDRESSES_BODY)?;
+        let addresses: OwnedVariant = bounded_body(&reply, MAX_ADDRESSES_BODY)?;
         let addresses = Vec::<String>::try_from(addresses)?;
         let addresses: Vec<_> = addresses
             .into_iter()
@@ -201,7 +200,7 @@ impl Tray {
                 async move {
                     let owner = match BusName::try_from(service.as_str()) {
                         Ok(name) => timeout(ITEM_RPC_TIMEOUT, dbus.get_name_owner(name)).await,
-                        Err(error) => Ok(Err(zbus::Error::from(error).into())),
+                        Err(error) => Ok(Err(error.into())),
                     };
                     (address, service, path, owner)
                 }
@@ -287,7 +286,7 @@ impl Tray {
 
 fn bounded_body<T>(reply: &zbus::Message, max_bytes: usize) -> zbus::Result<T>
 where
-    T: serde::de::DeserializeOwned + zbus::zvariant::Type,
+    T: serde::de::DeserializeOwned + zbus::Type,
 {
     let body = reply.body();
     if body.len() > max_bytes {
@@ -402,14 +401,14 @@ async fn read_item(host: &Host, address: String, target: ItemTarget) -> zbus::Re
     }))
 }
 
-fn property<T: TryFrom<OwnedValue>>(
-    properties: &mut HashMap<String, OwnedValue>,
+fn property<T: TryFrom<OwnedVariant>>(
+    properties: &mut HashMap<String, OwnedVariant>,
     key: &str,
 ) -> Option<T> {
     T::try_from(properties.remove(key)?).ok()
 }
 
-fn read_icon_name(properties: &mut HashMap<String, OwnedValue>, key: &str) -> String {
+fn read_icon_name(properties: &mut HashMap<String, OwnedVariant>, key: &str) -> String {
     property::<String>(properties, key)
         .filter(|name| name.len() <= MAX_ICON_NAME)
         .unwrap_or_default()
@@ -703,7 +702,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
 
     use super::*;
-    use zbus::{Proxy, zvariant::Value};
+    use zbus::{Proxy, Variant};
 
     #[test]
     fn pixmap_conversion_rejects_invalid_dimensions_and_payloads() {
@@ -725,7 +724,6 @@ mod tests {
     #[test]
     fn oversized_dbus_payload_is_rejected_before_decoding() {
         let message = zbus::Message::method_call("/Test", "Test")
-            .unwrap()
             .build(&[0u8; 32].as_slice())
             .unwrap();
         assert!(bounded_body::<Vec<u8>>(&message, 16).is_err());
@@ -769,9 +767,7 @@ mod tests {
         let activations = Arc::new(AtomicUsize::new(0));
         let registered_path = "/CubicleTestItem";
         let producer = Builder::session()
-            .unwrap()
             .serve_at(registered_path, TestItem(activations.clone()))
-            .unwrap()
             .build()
             .await
             .unwrap();
@@ -835,11 +831,8 @@ mod tests {
 
         tray.0.bus.release_name(WATCHER).await.unwrap();
         let replacement = Builder::session()
-            .unwrap()
             .serve_at(WATCHER_PATH, Watcher::default())
-            .unwrap()
             .name(WATCHER)
-            .unwrap()
             .build()
             .await
             .unwrap();
@@ -911,7 +904,7 @@ mod tests {
 
     struct EventMenu(Arc<ItemState>);
 
-    type FixtureLayout = (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>);
+    type FixtureLayout = (i32, HashMap<String, OwnedVariant>, Vec<OwnedVariant>);
 
     #[zbus::interface(name = "com.canonical.dbusmenu")]
     impl EventMenu {
@@ -936,20 +929,20 @@ mod tests {
                 11 => (12, "_Mute"),
                 _ => return Err(zbus::fdo::Error::InvalidArgs("unknown parent".into())),
             };
-            let mut props = HashMap::from([("label", Value::from(label))]);
+            let mut props = HashMap::from([("label", Variant::from(label))]);
             if parent == 0 {
-                props.insert("children-display", Value::from("submenu"));
+                props.insert("children-display", Variant::from("submenu"));
             } else {
-                props.insert("toggle-type", Value::from("checkmark"));
-                props.insert("toggle-state", Value::from(1_i32));
+                props.insert("toggle-type", Variant::from("checkmark"));
+                props.insert("toggle-state", Variant::from(1_i32));
             }
-            let child = Value::new((id, props, Vec::<OwnedValue>::new()))
+            let child = Variant::new((id, props, Vec::<OwnedVariant>::new()))
                 .try_to_owned()
                 .unwrap();
             Ok((1, (parent, HashMap::new(), vec![child])))
         }
 
-        fn event(&self, id: i32, event_id: &str, data: Value<'_>, timestamp: u32) {
+        fn event(&self, id: i32, event_id: &str, data: Variant<'_>, timestamp: u32) {
             if event_id == "clicked" && i32::try_from(data) == Ok(0) && timestamp == 0 {
                 self.0.clicked.store(id, Ordering::Relaxed);
             }
@@ -985,11 +978,8 @@ mod tests {
         state.delay_properties.store(true, Ordering::Relaxed);
         state.active.store(true, Ordering::Relaxed);
         let producer = Builder::session()
-            .unwrap()
             .serve_at(EVENT_ITEM_PATH, EventItem(state.clone()))
-            .unwrap()
             .serve_at(EVENT_MENU_PATH, EventMenu(state.clone()))
-            .unwrap()
             .build()
             .await
             .unwrap();
@@ -1061,11 +1051,8 @@ mod tests {
 
         tray.0.bus.release_name(WATCHER).await.unwrap();
         let successor = Builder::session()
-            .unwrap()
             .serve_at(WATCHER_PATH, Watcher::default())
-            .unwrap()
             .name(WATCHER)
-            .unwrap()
             .build()
             .await
             .unwrap();

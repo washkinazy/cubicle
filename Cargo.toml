@@ -7,8 +7,8 @@ description = "A modular Wayland shell in Rust"
 [dependencies]
 futures = "0.3"
 iced = { version = "0.14", default-features = false, features = ["tiny-skia", "wayland", "tokio", "image-without-codecs", "svg"] }
-iced_exwlshell = { version = "0.20.1", default-features = false, features = ["macros"] }
-iced_wayland_subscriber = "0.20.1"
+iced_exwlshell = { version = "0.21.4", default-features = false, features = ["macros"] }
+iced_wayland_subscriber = "0.21.4"
 image = { version = "0.25", default-features = false, features = ["png"] }
 libc = "0.2"
 rustix = { version = "1.1", features = ["fs", "net", "pipe", "process"] }
@@ -21,7 +21,7 @@ toml_edit = "0.25"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
-zbus = { version = "5.19", default-features = false, features = ["tokio"] }
+zbus = { version = "6.6", default-features = false, features = ["proxy", "service", "tokio"] }
 
 [dev-dependencies]
 iced = { version = "0.14", default-features = false, features = ["advanced"] }

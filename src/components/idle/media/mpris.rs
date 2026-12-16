@@ -1,5 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
+    num::NonZeroUsize,
     sync::Mutex,
     time::Duration,
 };
@@ -10,12 +11,11 @@ use tokio::{
     time::{sleep, timeout},
 };
 use zbus::{
-    Connection, MatchRule, Message, MessageStream,
+    Connection, MatchRule, Message, MessageStream, OwnedVariant,
     connection::Builder,
     fdo::DBusProxy,
     message::Type,
     names::{BusName, OwnedUniqueName},
-    zvariant::OwnedValue,
 };
 
 use super::{Activity, QUERY_TIMEOUT, report_health};
@@ -64,22 +64,23 @@ async fn connect() -> zbus::Result<(Connection, [MessageStream; 2])> {
     let signal_bus = Connection::session().await?;
     let owners = MatchRule::builder()
         .msg_type(Type::Signal)
-        .sender(BUS)?
-        .path(BUS_PATH)?
-        .interface(BUS)?
-        .member("NameOwnerChanged")?
-        .arg0ns(PLAYER_NAME)?
-        .build();
+        .sender(BUS)
+        .path(BUS_PATH)
+        .interface(BUS)
+        .member("NameOwnerChanged")
+        .arg0ns(PLAYER_NAME)
+        .build()?;
     let properties = MatchRule::builder()
         .msg_type(Type::Signal)
-        .path(PLAYER_PATH)?
-        .interface(PROPERTIES)?
-        .member("PropertiesChanged")?
-        .arg(0, PLAYER)?
-        .build();
-    let owners = MessageStream::for_match_rule(owners, &signal_bus, Some(64)).await?;
-    let properties = MessageStream::for_match_rule(properties, &signal_bus, Some(64)).await?;
-    let rpc = Builder::session()?
+        .path(PLAYER_PATH)
+        .interface(PROPERTIES)
+        .member("PropertiesChanged")
+        .arg(0, PLAYER)
+        .build()?;
+    let owners = MessageStream::for_match_rule(owners, &signal_bus, NonZeroUsize::new(64)).await?;
+    let properties =
+        MessageStream::for_match_rule(properties, &signal_bus, NonZeroUsize::new(64)).await?;
+    let rpc = Builder::session()
         .method_timeout(QUERY_TIMEOUT)
         .build()
         .await?;
@@ -127,7 +128,7 @@ fn playback_changed(message: &Message) -> bool {
         // It could include PlaybackStatus. Use the bounded Get call instead.
         return true;
     }
-    body.deserialize::<(&str, HashMap<&str, OwnedValue>, Vec<&str>)>()
+    body.deserialize::<(&str, HashMap<&str, OwnedVariant>, Vec<&str>)>()
         .map(|(interface, changed, invalidated)| {
             interface == PLAYER
                 && (changed.contains_key("PlaybackStatus")
@@ -266,7 +267,7 @@ async fn playback_status(bus: &Connection, owner: &str) -> Option<bool> {
     if body.len() > 1024 {
         return None;
     }
-    let value: OwnedValue = body.deserialize().ok()?;
+    let value: OwnedVariant = body.deserialize().ok()?;
     match String::try_from(value).ok()?.as_str() {
         "Playing" => Some(true),
         "Paused" | "Stopped" => Some(false),
@@ -282,11 +283,10 @@ mod tests {
     };
 
     use super::*;
-    use zbus::zvariant::Value;
+    use zbus::Variant;
 
-    fn status_signal(changed: HashMap<&str, Value<'_>>, invalidated: Vec<&str>) -> Message {
+    fn status_signal(changed: HashMap<&str, Variant<'_>>, invalidated: Vec<&str>) -> Message {
         Message::signal(PLAYER_PATH, PROPERTIES, "PropertiesChanged")
-            .unwrap()
             .build(&(PLAYER, changed, invalidated))
             .unwrap()
     }
@@ -294,7 +294,7 @@ mod tests {
     #[test]
     fn only_playback_status_changes_require_an_inventory() {
         assert!(playback_changed(&status_signal(
-            HashMap::from([("PlaybackStatus", Value::from("Playing"))]),
+            HashMap::from([("PlaybackStatus", Variant::from("Playing"))]),
             vec![],
         )));
         assert!(playback_changed(&status_signal(
@@ -302,7 +302,7 @@ mod tests {
             vec!["PlaybackStatus"]
         )));
         assert!(!playback_changed(&status_signal(
-            HashMap::from([("Position", Value::from(42_i64))]),
+            HashMap::from([("Position", Variant::from(42_i64))]),
             vec![],
         )));
     }
@@ -324,11 +324,8 @@ mod tests {
 
     async fn test_player(name: &str, status: Arc<AtomicUsize>) -> Connection {
         Builder::session()
-            .unwrap()
             .serve_at(PLAYER_PATH, TestPlayer(status))
-            .unwrap()
             .name(name)
-            .unwrap()
             .build()
             .await
             .unwrap()
@@ -346,7 +343,7 @@ mod tests {
 
     async fn signal_playback(
         player: &Connection,
-        changed: HashMap<&str, Value<'_>>,
+        changed: HashMap<&str, Variant<'_>>,
         invalidated: Vec<&str>,
     ) {
         player
@@ -382,7 +379,7 @@ mod tests {
         primary_status.store(1, Ordering::Relaxed);
         signal_playback(
             &primary,
-            HashMap::from([("PlaybackStatus", Value::from("Paused"))]),
+            HashMap::from([("PlaybackStatus", Variant::from("Paused"))]),
             vec![],
         )
         .await;

@@ -16,7 +16,10 @@ use iced::{
 };
 use iced_exwlshell::{
     actions::IcedNewPopupSettings,
-    reexport::{Anchor, KeyboardInteractivity, Layer, PixelSize, PopupAnchor, PopupGravity},
+    reexport::{
+        Anchor, KeyboardInteractivity, Layer, PixelSize, PopupAnchor, PopupGravity,
+        Position as PopupPosition,
+    },
     settings::{LayerShellSettings, LayerSize, StartMode},
 };
 
@@ -381,7 +384,7 @@ impl Bar {
         let settings = IcedNewPopupSettings::new(
             parent,
             PixelSize::px(CALENDAR_WIDTH, CALENDAR_HEIGHT),
-            ((self.panel_width / 2.0).round() as i32, y),
+            PopupPosition::new((self.panel_width / 2.0).round() as i32, y),
             PixelSize::px(1, 1),
         )
         .anchor(anchor)
