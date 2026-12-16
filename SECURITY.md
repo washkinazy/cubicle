@@ -9,6 +9,6 @@ Use [GitHub's private vulnerability reporting](https://github.com/washkinazy/cub
 ## Security boundaries
 
 - Cubicle runs as the desktop user. The installer writes to user directories, and the systemd unit belongs to the user manager.
-- Cubicle delegates session locking to the configured locker. Its lock and suspend actions wait for the locker service to report readiness.
+- Cubicle's built-in locker waits for Wayland session-lock confirmation before reporting readiness. It releases the session after successful Linux PAM authentication. An optional external locker must report readiness before Cubicle requests suspend.
 - D-Bus, Wayland, compositor IPC, and local files can carry data from outside Cubicle. Components should bound input, preserve ownership where applicable, and render external text as data. Invoked executables receive literal arguments.
 - Keep notification text, clipboard entries, and other user data out of debug logs and test fixtures. Run protocol and state-changing tests with fake inputs, in hosted CI, or in disposable sessions.

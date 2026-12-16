@@ -8,6 +8,8 @@ The on-screen display (OSD) shows volume, output mute, microphone mute, display 
 
 Cubicle's idle manager provides **Keep Awake** in Control Center. Optional idle rules can run commands after inactivity and again when activity resumes. See [idle tracking and Keep Awake](docs/idle.md).
 
+The built-in lock screen shows your wallpaper, the bar clock format, and a password field. Enable it with a system PAM password policy and bind `cubicle lock` in Umbriel or niri. [Lock screen setup](docs/lock-screen.md)
+
 The optional desktop notification service shows popups and keeps an in-session history with Do Not Disturb. See [notifications setup](docs/notifications.md).
 
 Open **Controls → Wallpaper** to choose an image. Cubicle saves wallpaper settings in `wallpaper.toml` beside the main config. Night Light can apply warmer display colors on supported outputs. Bind `cubicle night-light toggle` to pause or resume its schedule. [Night Light and wallpaper](docs/display.md)
@@ -47,7 +49,7 @@ Open a GitHub pull request into `main` from a feature branch. Run `just prepare-
 just install
 ```
 
-The installer builds a release binary into `~/.local/bin`, adds the initial config and any missing bundled themes, and installs `cubicle.service` and the Cubicle desktop entry. It runs as your own user. See [installation and startup](docs/installation.md) to enable the service in Umbriel or niri.
+The installer builds a release binary into `~/.local/bin`, adds the initial config and any missing bundled themes, and installs the shell and lock screen user units and the Cubicle desktop entry. It runs as your own user. See [installation and startup](docs/installation.md) to enable the service in Umbriel or niri.
 
 **Optional runtime dependency.** GeoClue is required for automatic Night Light location. Its package is `geoclue2` on Fedora and `geoclue-2.0` on Debian and Ubuntu. `just install` warns if it cannot find GeoClue and continues the installation. [Night Light setup](docs/display.md#follow-sunset-and-sunrise)
 

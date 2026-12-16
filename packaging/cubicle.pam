@@ -1,0 +1,4 @@
+#%PAM-1.0
+# Fedora's system password authentication and account policy.
+auth    include password-auth
+account include password-auth

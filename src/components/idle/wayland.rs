@@ -428,6 +428,7 @@ delegate_noop!(State: ignore inhibitor::ZwpIdleInhibitorV1);
 pub(super) async fn run(
     connection: Connection,
     config: Idle,
+    locker: Option<logind::Locker>,
     mut requests: watch::Receiver<Awake>,
     mut statuses: Sender<Status>,
 ) -> Result {
@@ -439,7 +440,7 @@ pub(super) async fn run(
     state.timers.resize(config.rules.len() + 1, None);
     state.actions.extend(config.rules.iter().map(|rule| {
         let (sender, signal) = watch::channel(actions::Desired::default());
-        commands.spawn(actions::run(rule.clone(), config.logind.clone(), signal));
+        commands.spawn(actions::run(rule.clone(), locker.clone(), signal));
         sender
     }));
     let mut keep_awake_tasks = JoinSet::new();
@@ -456,8 +457,8 @@ pub(super) async fn run(
         ));
     }
     let (sleep_updates, mut sleep_state) = watch::channel(logind::SleepState::default());
-    if let Some(logind) = config.logind.clone() {
-        observers.spawn(logind::watch_sleep(logind, sleep_updates.clone()));
+    if let Some(locker) = locker {
+        observers.spawn(logind::watch_sleep(locker, sleep_updates.clone()));
     }
     let mut sleep_revision = 0;
     let mut was_awake = false;

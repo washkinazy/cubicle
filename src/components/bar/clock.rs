@@ -124,19 +124,7 @@ impl LocalTime {
     }
 
     pub fn time(self, config: &Clock) -> String {
-        let hour = if config.use_24_hour {
-            format!("{:02}", self.hour)
-        } else {
-            (1 + (self.hour + 11) % 12).to_string()
-        };
-        let mut time = format!("{hour}:{:02}", self.minute);
-        if config.show_seconds {
-            time.push_str(&format!(":{:02}", self.second));
-        }
-        if !config.use_24_hour {
-            time.push_str(if self.hour >= 12 { " PM" } else { " AM" });
-        }
-        time
+        crate::local_time::format_clock(config, self.hour, self.minute, self.second)
     }
 
     pub fn label(self, config: &Clock) -> String {

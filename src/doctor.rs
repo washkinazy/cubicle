@@ -117,6 +117,12 @@ fn print_protocols(protocols: &Protocols, config: &Config) {
         "idle-inhibit-unstable-v1",
     );
     feature(
+        "Cubicle lock screen",
+        config.lock_screen.enabled,
+        protocols.has("ext_session_lock_manager_v1", 1),
+        "ext-session-lock-v1",
+    );
+    feature(
         "Night Light",
         config.night_light.enabled,
         protocols.has("zwlr_gamma_control_manager_v1", 1),
@@ -213,7 +219,7 @@ async fn notification_owner() -> zbus::Result<NotificationOwner> {
 }
 
 async fn logind_available(config: &Config) -> zbus::Result<Option<bool>> {
-    if !config.idle.enabled || config.idle.logind.is_none() {
+    if !config.idle.enabled || !(config.lock_screen.enabled || config.idle.logind.is_some()) {
         return Ok(None);
     }
     let connection = Connection::system().await?;
@@ -241,12 +247,18 @@ fn inspect_hardware(config: &Config) {
                 .iter()
                 .any(|source| matches!(source, IdleInhibitor::Playback | IdleInhibitor::Recording))
         });
-    let locker = config.idle.logind.is_some();
+    let built_in_locker = config.lock_screen.enabled && config.idle.logind.is_none();
+    let locker = built_in_locker || config.idle.logind.is_some();
     for (program, reason, needed) in [
         ("pactl", "audio controls or OSD", audio),
         ("gio", "launcher apps and files", config.launcher.enabled),
         ("pw-dump", "PipeWire idle safeguards", pipewire),
         ("systemctl", "lock and suspend actions", locker),
+        (
+            "systemd-escape",
+            "compositor-specific lock service",
+            built_in_locker,
+        ),
     ] {
         if needed {
             let available = if in_path(program) {

@@ -68,7 +68,7 @@ unit_stage=
 desktop_stage=
 cleanup() {
     if [ -n "$bin_stage" ]; then rm -f -- "$bin_stage"; fi
-    if [ -n "$unit_stage" ]; then rm -f -- "$unit_stage"; fi
+    if [ -n "$unit_stage" ]; then rm -rf -- "$unit_stage"; fi
     if [ -n "$desktop_stage" ]; then rm -f -- "$desktop_stage"; fi
     if [ -n "$build_stage" ]; then rm -rf -- "$build_stage"; fi
 }
@@ -86,10 +86,10 @@ fi
 
 install -d -- "$bin_dir" "$unit_dir" "$applications_dir"
 bin_stage=$(mktemp "$bin_dir/.cubicle.XXXXXXXX")
-unit_stage=$(mktemp "$unit_dir/.cubicle.service.XXXXXXXX")
+unit_stage=$(mktemp -d "$unit_dir/.cubicle-units.XXXXXXXX")
 desktop_stage=$(mktemp "$applications_dir/.$desktop_name.XXXXXXXX")
 install -m 0755 -- "$binary" "$bin_stage"
-install -m 0644 -- "$repo/packaging/cubicle.service" "$unit_stage"
+install -m 0644 -- "$repo/packaging/cubicle.service" "$repo/packaging/cubicle-lock@.service" "$unit_stage/"
 install -m 0644 -- "$repo/packaging/$desktop_name" "$desktop_stage"
 
 # Cubicle installs any missing configuration and themes atomically per file.
@@ -98,12 +98,15 @@ install -m 0644 -- "$repo/packaging/$desktop_name" "$desktop_stage"
 # Rename within each destination directory so a running shell keeps its old binary.
 mv -fT -- "$bin_stage" "$bin_dir/cubicle"
 bin_stage=
-mv -fT -- "$unit_stage" "$unit_dir/cubicle.service"
+mv -fT -- "$unit_stage/cubicle.service" "$unit_dir/cubicle.service"
+mv -fT -- "$unit_stage/cubicle-lock@.service" "$unit_dir/cubicle-lock@.service"
+rmdir -- "$unit_stage"
 unit_stage=
 mv -fT -- "$desktop_stage" "$applications_dir/$desktop_name"
 desktop_stage=
 
-printf 'Installed %s\n' "$bin_dir/cubicle" "$unit_dir/cubicle.service" "$applications_dir/$desktop_name"
+printf 'Installed %s\n' "$bin_dir/cubicle" "$unit_dir/cubicle.service" \
+    "$unit_dir/cubicle-lock@.service" "$applications_dir/$desktop_name"
 printf '%s\n' 'For managed graphical sessions, reload the user units and enable Cubicle:' \
     '  systemctl --user daemon-reload' \
     '  systemctl --user enable --now cubicle.service'

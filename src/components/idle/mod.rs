@@ -15,16 +15,14 @@ use wayland_client::Connection;
 
 use crate::config::{self, Idle, IdleAction};
 
-pub(crate) fn run_power_action(config: &Idle, action: IdleAction) -> config::Result<()> {
-    let locker = config
-        .logind
-        .as_ref()
-        .ok_or("configure idle.logind.lock_unit before using Cubicle lock or suspend")?;
+pub(crate) fn run_power_action(config: &config::Config, action: IdleAction) -> config::Result<()> {
+    let locker = logind::Locker::configured(&config.idle, config.lock_screen.enabled)
+        .ok_or("enable lock_screen.enabled or configure idle.logind.lock_unit before locking")?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async {
-        logind::lock(locker)
+        logind::lock(&locker)
             .await
             .map_err(|error| error as Box<dyn std::error::Error>)?;
         if action == IdleAction::Suspend {
@@ -76,6 +74,7 @@ pub(crate) struct Service(Arc<Setup>);
 struct Setup {
     connection: Connection,
     config: Idle,
+    locker: Option<logind::Locker>,
     requests: watch::Sender<Awake>,
 }
 
@@ -86,9 +85,10 @@ impl Hash for Service {
 }
 
 impl Service {
-    pub fn new(connection: Connection, config: Idle) -> Self {
+    pub fn new(connection: Connection, config: Idle, built_in_locker: bool) -> Self {
         Self(Arc::new(Setup {
             connection,
+            locker: logind::Locker::configured(&config, built_in_locker),
             config,
             requests: watch::channel(Awake::Off).0,
         }))
@@ -101,6 +101,7 @@ impl Service {
             if let Err(error) = wayland::run(
                 service.0.connection.clone(),
                 service.0.config.clone(),
+                service.0.locker.clone(),
                 service.0.requests.subscribe(),
                 sender.clone(),
             )
@@ -143,7 +144,7 @@ mod tests {
     fn keep_awake_toggles_indefinite_and_timed_modes() {
         let (client, _server) = UnixStream::pair().unwrap();
         let connection = Connection::from_socket(client).unwrap();
-        let service = Service::new(connection, Idle::default());
+        let service = Service::new(connection, Idle::default(), false);
         let awake = || *service.0.requests.borrow();
 
         assert_eq!(awake(), Awake::Off);

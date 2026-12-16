@@ -1,4 +1,4 @@
-use std::{future, process::Stdio, time::Duration};
+use std::{env, future, os::unix::fs::FileTypeExt, path::PathBuf, process::Stdio, time::Duration};
 
 use futures::StreamExt;
 use tokio::{
@@ -9,7 +9,7 @@ use tokio::{
 };
 use zbus::{Connection, OwnedFd, OwnedObjectPath, Proxy};
 
-use crate::config::IdleLogind;
+use crate::config::Idle;
 
 const SERVICE: &str = "org.freedesktop.login1";
 const MANAGER_PATH: &str = "/org/freedesktop/login1";
@@ -19,8 +19,78 @@ const BUS_TIMEOUT: Duration = Duration::from_secs(2);
 const RETRY_DELAY: Duration = Duration::from_secs(2);
 const DELAY_MARGIN: Duration = Duration::from_millis(500);
 const MAX_LOCK_WAIT: Duration = Duration::from_secs(10);
+const LOCK_TEMPLATE: &str = "cubicle-lock@.service";
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+#[derive(Clone)]
+pub(super) enum Locker {
+    Cubicle,
+    External(String),
+}
+
+impl Locker {
+    pub(super) fn configured(idle: &Idle, built_in: bool) -> Option<Self> {
+        idle.logind
+            .as_ref()
+            .map(|settings| Self::External(settings.lock_unit.clone()))
+            .or(built_in.then_some(Self::Cubicle))
+    }
+
+    async fn unit(&self) -> Result<String> {
+        match self {
+            Self::External(unit) => Ok(unit.clone()),
+            Self::Cubicle => cubicle_lock_unit().await,
+        }
+    }
+}
+
+async fn cubicle_lock_unit() -> Result<String> {
+    if env::var_os("WAYLAND_SOCKET").is_some() {
+        return Err(
+            "Cubicle lock needs a named Wayland socket, not an inherited WAYLAND_SOCKET".into(),
+        );
+    }
+    let display = env::var_os("WAYLAND_DISPLAY").ok_or("WAYLAND_DISPLAY is unset")?;
+    if display.is_empty() {
+        return Err("WAYLAND_DISPLAY is empty".into());
+    }
+    let display = PathBuf::from(display);
+    let path = if display.is_absolute() {
+        display
+    } else {
+        let runtime = env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .ok_or("Cubicle lock requires an absolute XDG_RUNTIME_DIR")?;
+        runtime.join(display)
+    };
+    let path = path.canonicalize()?;
+    if !path.metadata()?.file_type().is_socket() {
+        return Err("WAYLAND_DISPLAY does not name a Wayland socket".into());
+    }
+
+    // Key the service by the actual socket so another compositor using the
+    // same user manager cannot satisfy this session's readiness check.
+    let output = Command::new("systemd-escape")
+        .arg("--template")
+        .arg(LOCK_TEMPLATE)
+        .arg("--")
+        .arg(path)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .output()
+        .await?;
+    if !output.status.success() {
+        return Err("could not identify a systemd lock service for this Wayland socket".into());
+    }
+    let unit = std::str::from_utf8(output.stdout.trim_ascii())?;
+    if !unit.starts_with("cubicle-lock@") || !unit.ends_with(".service") || unit.len() > 255 {
+        return Err("invalid systemd lock service name for this Wayland socket".into());
+    }
+    Ok(unit.to_owned())
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct SleepState {
@@ -68,7 +138,7 @@ async fn delay_sleep(manager: &Proxy<'_>) -> zbus::Result<OwnedFd> {
         .await
 }
 
-pub(super) async fn watch_sleep(config: IdleLogind, updates: watch::Sender<SleepState>) {
+pub(super) async fn watch_sleep(config: Locker, updates: watch::Sender<SleepState>) {
     let mut last_error = None;
     loop {
         let result = tokio::select! {
@@ -88,7 +158,7 @@ pub(super) async fn watch_sleep(config: IdleLogind, updates: watch::Sender<Sleep
     }
 }
 
-async fn monitor(config: &IdleLogind, updates: &watch::Sender<SleepState>) -> Result<()> {
+async fn monitor(config: &Locker, updates: &watch::Sender<SleepState>) -> Result<()> {
     let bus = timeout(
         BUS_TIMEOUT,
         zbus::connection::Builder::system()
@@ -155,7 +225,7 @@ async fn monitor(config: &IdleLogind, updates: &watch::Sender<SleepState>) -> Re
 }
 
 async fn prepare_for_sleep(
-    config: &IdleLogind,
+    config: &Locker,
     updates: &watch::Sender<SleepState>,
     inhibitor: &mut Option<OwnedFd>,
     budget: Duration,
@@ -169,14 +239,17 @@ async fn prepare_for_sleep(
     }
 }
 
-pub(super) async fn lock(config: &IdleLogind) -> Result<()> {
+pub(super) async fn lock(config: &Locker) -> Result<()> {
     timed_lock(config, MAX_LOCK_WAIT).await
 }
 
-async fn timed_lock(config: &IdleLogind, budget: Duration) -> Result<()> {
-    timeout(budget, confirm_lock(&config.lock_unit))
-        .await
-        .map_err(|_| "locker did not confirm readiness before the deadline")?
+async fn timed_lock(config: &Locker, budget: Duration) -> Result<()> {
+    timeout(budget, async {
+        let unit = config.unit().await?;
+        confirm_lock(&unit).await
+    })
+    .await
+    .map_err(|_| "locker did not confirm readiness before the deadline")?
 }
 
 async fn confirm_lock(unit: &str) -> Result<()> {
@@ -189,7 +262,10 @@ async fn confirm_lock(unit: &str) -> Result<()> {
 
     let status = systemctl(&["--user", "start", "--", unit]).status().await?;
     if !status.success() {
-        return Err(format!("start of locker {unit} failed ({status})").into());
+        return Err(format!(
+            "start of locker {unit} failed ({status}). Check journalctl --user -u {unit}"
+        )
+        .into());
     }
     let status = systemctl(&["--user", "is-active", "--quiet", "--", unit])
         .status()

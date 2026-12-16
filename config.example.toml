@@ -53,7 +53,7 @@ keep_awake_minutes = 30
 # resume = ["niri", "msg", "action", "power-on-monitors"]
 # inhibit_when = ["media"]
 
-# Enable logind sleep and lock handling with an installed Type=notify user unit.
+# Optional external locker override for lock and sleep. It must use Type=notify.
 # [idle.logind]
 # lock_unit = "wm-lock.service"
 
@@ -67,6 +67,11 @@ keep_awake_minutes = 30
 # seconds = 1800
 # action = "suspend"
 # inhibit_when = ["playback", "recording", "media"]
+
+[lock_screen]
+# Enable with Fedora's password-auth or a dedicated Cubicle PAM policy.
+# Uses the bar's clock format and the enabled default image from wallpaper.toml.
+enabled = false
 
 [night_light]
 # Enable warmer display colors where Wayland gamma control is supported.

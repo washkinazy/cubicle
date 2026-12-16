@@ -16,9 +16,12 @@ The installer writes these files:
 | Initial config | `~/.config/cubicle/config.toml` |
 | Bundled themes | `~/.config/cubicle/themes/*.toml` |
 | User service | `~/.config/systemd/user/cubicle.service` |
+| Lock screen service template | `~/.config/systemd/user/cubicle-lock@.service` |
 | Desktop entry | `~/.local/share/applications/io.github.washkinazy.cubicle.desktop` |
 
 An absolute `XDG_CONFIG_HOME` relocates the config and service directories. An absolute `XDG_DATA_HOME` relocates the desktop entry. Running the installer again updates the executable and integration files and adds any missing bundled themes. Existing config and theme files are preserved. If needed, add `~/.local/bin` to your `PATH` to use `cubicle` from a terminal.
+
+The optional lock screen uses a system PAM password policy. See [lock screen setup](lock-screen.md#enable).
 
 The desktop entry identifies Cubicle when it requests automatic Night Light location. The installer checks for GeoClue in the standard system D-Bus service directories and warns if it is missing. [GeoClue setup](display.md#follow-sunset-and-sunrise)
 

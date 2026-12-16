@@ -443,17 +443,20 @@ dependencies = [
 
 [[package]]
 name = "cubicle"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
+ "cosmic-text",
  "futures",
  "iced",
  "iced_exwlshell",
  "iced_wayland_subscriber",
  "image",
  "libc",
+ "libloading",
  "rustix 1.1.6",
  "serde",
  "serde_json",
+ "smithay-client-toolkit 0.21.1",
  "tempfile",
  "tokio",
  "toml",
