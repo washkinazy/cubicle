@@ -56,8 +56,11 @@ The running shell reloads the selected theme, clock formatting, bar padding, and
 | `fonts.standard` | `"sans-serif"` | Installed family for labels, prompts, and message text. |
 | `fonts.monospace` | `"monospace"` | Installed family for fixed-width text such as paths, calendar numbers, and numeric readouts. |
 | `fonts.nerd` | `"Symbols Nerd Font Mono"` | Installed [Nerd Fonts](https://www.nerdfonts.com/) family for Cubicle’s own UI icons. |
+| `fonts.standard_size` | `16` | Base size for standard text, from 8 to 24 logical pixels. |
+| `fonts.monospace_size` | `16` | Base size for fixed-width text, from 8 to 24 logical pixels. |
+| `fonts.nerd_size` | `16` | Base size for Nerd Font icons, from 8 to 24 logical pixels. |
 
-The standard and monospace roles fall back to their generic system families. When the icon font or a glyph is unavailable, Cubicle shows text or a standard symbol. Tray icons supplied by applications keep their own artwork. Restart Cubicle after changing a font.
+Cubicle scales each role from its base size, preserving the relative sizes of labels, headings, and icons. Increase `bar.height` if larger text or icons need more room in the bar. The standard and monospace roles fall back to their generic system families. When the icon font or a glyph is unavailable, Cubicle shows text or a standard symbol at the standard text size. Tray icons supplied by applications keep their own artwork. Restart Cubicle after changing a font family or size.
 
 Previous configs may still use `[modules]`, `[clock]`, and inline theme values. To use the new layout, move the first two tables to `[bar.modules]` and `[bar.clock]`. Move inline palette values into a file under `themes/` and set `theme.file` to its filename. Use one form for each section.
 

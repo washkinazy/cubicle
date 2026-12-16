@@ -274,17 +274,22 @@ impl Overlay {
         } else {
             theme.accent
         };
-        let status = text(status).size(15).color(style::color(status_color));
         let status = if matches!(
             self.event,
             Event::Volume { muted: false, .. } | Event::Brightness(_)
         ) {
-            status.font(fonts::monospace())
+            text(status)
+                .font(fonts::monospace())
+                .size(fonts::monospace_size(15))
         } else {
-            status
+            text(status).size(fonts::standard_size(15))
         };
-        let heading = row![fonts::label(icon, label, 16), space::horizontal(), status]
-            .align_y(Alignment::Center);
+        let heading = row![
+            fonts::label(icon, label, 16),
+            space::horizontal(),
+            status.color(style::color(status_color)),
+        ]
+        .align_y(Alignment::Center);
         let mut content = column![heading].spacing(10);
         if let Some((percent, muted)) = meter {
             let accent = style::color(if muted { theme.muted } else { theme.accent });

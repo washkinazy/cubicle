@@ -16,7 +16,10 @@ use iced::{
 use tokio::sync::{Mutex, mpsc, watch};
 use wayland_client::Connection;
 
-use crate::{config, ui::style};
+use crate::{
+    config,
+    ui::{fonts, style},
+};
 
 use self::history::Entry;
 
@@ -181,7 +184,9 @@ impl Clipboard {
     pub fn view<'a>(&'a self, theme: &'a config::Theme) -> Element<'a, Message> {
         let ready = self.snapshot.phase == Phase::Ready;
         let heading = row![
-            text("Clipboard history").size(22).width(Length::Fill),
+            text("Clipboard history")
+                .size(fonts::standard_size(22))
+                .width(Length::Fill),
             button(if self.snapshot.paused {
                 "Resume capture"
             } else {
@@ -207,7 +212,9 @@ impl Clipboard {
             .filter(|entry| lowered.is_empty() || entry.contents.to_lowercase().contains(&lowered))
             .map(|entry| {
                 row![
-                    text(excerpt(&entry.contents)).size(14).width(Length::Fill),
+                    text(excerpt(&entry.contents))
+                        .size(fonts::standard_size(14))
+                        .width(Length::Fill),
                     entry_action(
                         "Copy",
                         ready.then_some(Message::Restore(entry.id)),
@@ -233,10 +240,12 @@ impl Clipboard {
             Phase::Ready => None,
         };
         if let Some(status) = status {
-            content = content.push(text(status).size(14));
+            content = content.push(text(status).size(fonts::standard_size(14)));
         }
         if self.command_error {
-            content = content.push(text("Clipboard command is unavailable. Try again.").size(14));
+            content = content.push(
+                text("Clipboard command is unavailable. Try again.").size(fonts::standard_size(14)),
+            );
         }
         let list = Column::with_children(entries).spacing(8);
         content = content.push(scrollable(list).height(Length::Fill));
@@ -256,7 +265,7 @@ fn entry_action<'a>(
     theme: &'a config::Theme,
 ) -> Element<'a, Message> {
     let enabled = message.is_some();
-    let surface = container(text(label).size(14))
+    let surface = container(text(label).size(fonts::standard_size(14)))
         .padding([5, 10])
         .style(move |_| {
             let mut appearance = style::card(theme);

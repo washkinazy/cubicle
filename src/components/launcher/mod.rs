@@ -439,8 +439,12 @@ impl Launcher {
         let dismiss = button("Close")
             .style(style::control(theme, false))
             .on_press(Message::Close);
-        let title = row![text("Launcher").size(23), space::horizontal(), dismiss]
-            .align_y(Alignment::Center);
+        let title = row![
+            text("Launcher").size(fonts::standard_size(23)),
+            space::horizontal(),
+            dismiss
+        ]
+        .align_y(Alignment::Center);
         let tabs = row([Tab::Actions, Tab::Apps, Tab::Files]
             .into_iter()
             .map(|tab| {
@@ -479,11 +483,12 @@ impl Launcher {
                     .collect(),
             };
             let selected = self.selected == index;
-            let label = text(label).size(14);
             let label = if matches!(target, Target::File(_)) {
-                label.font(fonts::monospace())
+                text(label)
+                    .font(fonts::monospace())
+                    .size(fonts::monospace_size(14))
             } else {
-                label
+                text(label).size(fonts::standard_size(14))
             };
             let row = container(label)
                 .padding([4, 10])
@@ -516,11 +521,12 @@ impl Launcher {
             .spacing(10)
             .height(Length::Fill);
         if let Some(failure) = self.failure {
-            content = content.push(text(failure).size(13));
+            content = content.push(text(failure).size(fonts::standard_size(13)));
         } else if self.pending_launch.is_some() {
-            content = content.push(text("Opening…").size(13));
+            content = content.push(text("Opening…").size(fonts::standard_size(13)));
         } else if self.tab == Tab::Files && self.query.trim().chars().count() < 2 {
-            content = content.push(text("Enter at least two characters.").size(13));
+            content =
+                content.push(text("Enter at least two characters.").size(fonts::standard_size(13)));
         } else if self.rows.is_empty() {
             let message = if self
                 .worker
@@ -531,7 +537,7 @@ impl Launcher {
             } else {
                 "No matches"
             };
-            content = content.push(text(message).size(13));
+            content = content.push(text(message).size(fonts::standard_size(13)));
         }
         content = content.push(
             scrollable(list)

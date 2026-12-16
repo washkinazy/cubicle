@@ -6,7 +6,7 @@ use iced::{
 use crate::{
     components::night_light::{Mode, Status},
     config::Theme,
-    ui::style,
+    ui::{fonts, style},
 };
 
 use super::Message;
@@ -31,7 +31,7 @@ pub(super) fn view(status: Status, theme: &Theme) -> Element<'_, Message> {
         Mode::Off => "Manual off",
     };
 
-    let control = button(text("Night Light").size(13))
+    let control = button(text("Night Light").size(fonts::standard_size(13)))
         .style(style::control(theme, status.applied != 0))
         .padding([4, 8])
         .on_press_maybe(
@@ -48,7 +48,7 @@ pub(super) fn view(status: Status, theme: &Theme) -> Element<'_, Message> {
         text(format!(
             "{mode} · {state}\nClick to toggle. Right-click for automatic mode."
         ))
-        .size(13),
+        .size(fonts::standard_size(13)),
         tooltip::Position::FollowCursor,
     )
     .into()

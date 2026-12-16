@@ -9,7 +9,7 @@ use super::{Action, Bar, Message, TrayAction};
 use crate::{
     components::tray::{Item, MenuEntry, Toggle, Tray},
     config::Theme,
-    ui::style,
+    ui::{fonts, style},
 };
 
 const PAGE_DEPTH: usize = 6;
@@ -34,7 +34,7 @@ impl Menu {
         let mut rows = column![].spacing(3);
         if self.pages.len() > 1 {
             rows = rows.push(
-                button(text("‹ Back").size(13))
+                button(text("‹ Back").size(fonts::standard_size(13)))
                     .on_press_maybe((!self.loading).then_some(Message::TrayMenuBack))
                     .style(style::control(theme, false))
                     .width(Length::Fill),
@@ -56,7 +56,7 @@ impl Menu {
                 let suffix = if entry.submenu { "  ›" } else { "" };
                 let label = format!("{prefix}{}{suffix}", entry.label);
                 rows = rows.push(
-                    button(text(label).size(13))
+                    button(text(label).size(fonts::standard_size(13)))
                         .on_press_maybe(
                             (entry.enabled && !self.loading)
                                 .then_some(Message::TrayMenuEntry(entry.id)),
@@ -67,13 +67,13 @@ impl Menu {
             }
         }
         if self.loading {
-            rows = rows.push(text("Loading…").size(13));
+            rows = rows.push(text("Loading…").size(fonts::standard_size(13)));
         } else if self
             .pages
             .last()
             .is_some_and(|page| page.entries.is_empty())
         {
-            rows = rows.push(text("No menu items").size(13));
+            rows = rows.push(text("No menu items").size(fonts::standard_size(13)));
         }
         container(scrollable(rows).height(Length::Fill))
             .padding(8)
