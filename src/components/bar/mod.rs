@@ -4,7 +4,10 @@ mod night_light_view;
 mod tray_menu;
 mod tray_view;
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{
+    collections::BTreeSet,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use iced::futures::{SinkExt, Stream};
 
@@ -17,10 +20,9 @@ use iced::{
 use iced_exwlshell::{
     actions::IcedNewPopupSettings,
     reexport::{
-        Anchor, KeyboardInteractivity, Layer, PixelSize, PopupAnchor, PopupGravity,
-        Position as PopupPosition,
+        Anchor, KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings, OutputOption,
+        PixelSize, PopupAnchor, PopupGravity, Position as PopupPosition,
     },
-    settings::{LayerShellSettings, LayerSize, StartMode},
 };
 
 use crate::{
@@ -41,25 +43,25 @@ use super::{
     tray::{self, Action as TrayAction, MenuEntry, Tray, Update as TrayUpdate},
 };
 
-pub fn layer_settings(bar: &config::Bar) -> LayerShellSettings {
+fn layer_settings(bar: &config::Bar) -> NewLayerShellSettings {
     let edge = match bar.position {
         Position::Top => Anchor::Top,
         Position::Bottom => Anchor::Bottom,
     };
-    LayerShellSettings {
+    NewLayerShellSettings {
         anchor: edge | Anchor::Left | Anchor::Right,
         layer: Layer::Top,
-        exclusive_zone: if bar.reserve_space {
+        exclusive_zone: Some(if bar.reserve_space {
             bar.height as i32
         } else {
             0
-        },
+        }),
         size: LayerSize::fill_width(bar.height),
         keyboard_interactivity: KeyboardInteractivity::None,
-        start_mode: bar
+        output_option: bar
             .output
             .clone()
-            .map(StartMode::TargetScreen)
+            .map(OutputOption::OutputName)
             .unwrap_or_default(),
         ..Default::default()
     }
@@ -67,6 +69,7 @@ pub fn layer_settings(bar: &config::Bar) -> LayerShellSettings {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Message {
+    OpenPanel,
     Tick,
     Workspace(compositor::Update),
     Switch(Target),
@@ -93,6 +96,10 @@ pub(crate) enum Message {
 pub(crate) enum Action {
     None,
     Task(Task<Message>),
+    OpenPanel {
+        id: Id,
+        settings: NewLayerShellSettings,
+    },
     OpenPopup {
         id: Id,
         settings: IcedNewPopupSettings,
@@ -108,6 +115,14 @@ pub(crate) enum Action {
     OpenControlCenter,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Panel {
+    Absent,
+    Scheduled,
+    Pending(Id),
+    Open(Id),
+}
+
 pub(crate) struct Bar {
     settings: config::Bar,
     modules: config::Modules,
@@ -115,7 +130,8 @@ pub(crate) struct Bar {
     theme: config::Theme,
     backend: Backend,
     compositor: Discovery,
-    panel: Option<Id>,
+    panel: Panel,
+    outputs: BTreeSet<u32>,
     panel_width: f32,
     panel_output: Option<String>,
     workspaces: Vec<Workspace>,
@@ -145,7 +161,8 @@ impl Bar {
             theme: config.theme,
             backend: config.compositor.backend,
             compositor,
-            panel: None,
+            panel: Panel::Absent,
+            outputs: BTreeSet::new(),
             panel_width: 0.0,
             workspaces: Vec::new(),
             connection: None,
@@ -169,23 +186,73 @@ impl Bar {
         (state, Task::none())
     }
 
-    /// Returns true when this layer becomes the panel.
+    pub fn monitor_changed(&mut self, output: u32) -> Task<Message> {
+        self.outputs.insert(output);
+        self.schedule_panel()
+    }
+
+    pub fn monitor_removed(&mut self, output: u32) -> Task<Message> {
+        if self.outputs.remove(&output)
+            && let Panel::Pending(id) = self.panel
+        {
+            // A layer removed before its first configure may never report a close event.
+            self.panel = Panel::Absent;
+            return Task::batch([window::close(id), self.schedule_panel()]);
+        }
+        Task::none()
+    }
+
+    fn schedule_panel(&mut self) -> Task<Message> {
+        if self.panel != Panel::Absent || self.outputs.is_empty() {
+            return Task::none();
+        }
+        self.panel = Panel::Scheduled;
+        // Let the compositor settle after output changes before asking for a new layer.
+        Task::perform(
+            async { tokio::time::sleep(Duration::from_millis(250)).await },
+            |()| Message::OpenPanel,
+        )
+    }
+
+    fn open_panel(&mut self) -> Action {
+        if self.panel != Panel::Scheduled {
+            return Action::None;
+        }
+        if self.outputs.is_empty() {
+            self.panel = Panel::Absent;
+            return Action::None;
+        }
+        let id = Id::unique();
+        self.panel = Panel::Pending(id);
+        Action::OpenPanel {
+            id,
+            settings: layer_settings(&self.settings),
+        }
+    }
+
     pub fn panel_opened(&mut self, id: Id) -> bool {
-        if self.panel.is_some() {
+        if self.panel != Panel::Pending(id) {
             return false;
         }
-        self.panel = Some(id);
+        self.panel = Panel::Open(id);
         true
     }
 
+    fn panel_id(&self) -> Option<Id> {
+        match self.panel {
+            Panel::Open(id) => Some(id),
+            _ => None,
+        }
+    }
+
     pub fn resized(&mut self, id: Id, size: Size) {
-        if self.panel == Some(id) {
+        if self.panel == Panel::Open(id) {
             self.panel_width = size.width;
         }
     }
 
     pub fn output_changed(&mut self, id: Id, output: Option<String>) {
-        if self.panel == Some(id) {
+        if self.panel == Panel::Open(id) {
             self.panel_output = output.or_else(|| self.settings.output.clone());
         }
     }
@@ -194,11 +261,18 @@ impl Bar {
         self.panel_output.as_deref()
     }
 
-    /// Returns true when the main panel closed and the application should exit.
-    pub fn window_closed(&mut self, id: Id) -> bool {
-        if self.panel == Some(id) {
-            self.panel = None;
-            return true;
+    pub fn window_closed(&mut self, id: Id) -> Option<Task<Message>> {
+        if self.panel == Panel::Open(id) || self.panel == Panel::Pending(id) {
+            self.panel = Panel::Absent;
+            self.panel_width = 0.0;
+            self.panel_output = self.settings.output.clone();
+            let calendar = self.calendar.take().map(|(id, _)| id);
+            let menu = self.take_tray_menu();
+            return Some(Task::batch([
+                calendar.map_or_else(Task::none, window::close),
+                menu.map_or_else(Task::none, window::close),
+                self.schedule_panel(),
+            ]));
         }
         if self.calendar.is_some_and(|(popup, _)| popup == id) {
             self.calendar = None;
@@ -210,7 +284,7 @@ impl Bar {
         {
             self.tray_menu = None;
         }
-        false
+        None
     }
 
     pub fn apply_settings(&mut self, config: &Config) {
@@ -266,6 +340,7 @@ impl Bar {
 
     pub fn update(&mut self, message: Message) -> Action {
         match message {
+            Message::OpenPanel => return self.open_panel(),
             Message::NightLight { reset } => return Action::NightLight { reset },
             Message::OpenSettings => return Action::OpenSettings,
             Message::OpenLauncher => return Action::OpenLauncher,
@@ -370,7 +445,7 @@ impl Bar {
     }
 
     fn open_calendar(&mut self) -> Action {
-        let (Some(parent), Some(now)) = (self.panel, self.now) else {
+        let (Some(parent), Some(now)) = (self.panel_id(), self.now) else {
             return Action::None;
         };
         let (anchor, gravity, y) = match self.settings.position {
@@ -410,7 +485,7 @@ impl Bar {
         {
             return Some(clock::view(month, now, &self.theme));
         }
-        if self.panel != Some(id) {
+        if self.panel != Panel::Open(id) {
             return None;
         }
 
@@ -551,3 +626,48 @@ fn clock_ticks(show_seconds: &bool) -> impl Stream<Item = ()> + use<> {
 
 #[cfg(test)]
 mod snapshots;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recreates_one_panel_after_all_outputs_disappear() {
+        let (mut bar, _) = Bar::new(Config::default(), Discovery::from_env(Backend::None));
+        assert!(matches!(bar.update(Message::OpenPanel), Action::None));
+
+        drop(bar.monitor_changed(1));
+        let Action::OpenPanel { id: first, .. } = bar.update(Message::OpenPanel) else {
+            panic!("expected the first panel");
+        };
+        assert!(matches!(bar.update(Message::OpenPanel), Action::None));
+        assert!(bar.panel_opened(first));
+        bar.resized(first, Size::new(900.0, 36.0));
+        assert!(bar.window_closed(first).is_some());
+        drop(bar.monitor_removed(1));
+        assert_eq!(bar.panel_id(), None);
+        assert_eq!(bar.panel_width, 0.0);
+        assert!(matches!(bar.update(Message::OpenPanel), Action::None));
+
+        drop(bar.monitor_changed(2));
+        let Action::OpenPanel { id: pending, .. } = bar.update(Message::OpenPanel) else {
+            panic!("expected a panel after an output appeared");
+        };
+        drop(bar.monitor_removed(2));
+        assert!(!bar.panel_opened(pending));
+
+        drop(bar.monitor_changed(3));
+        let Action::OpenPanel {
+            id: replacement, ..
+        } = bar.update(Message::OpenPanel)
+        else {
+            panic!("expected a replacement for the panel lost before configure");
+        };
+        assert_ne!(replacement, first);
+        assert_ne!(replacement, pending);
+        assert!(bar.window_closed(pending).is_none());
+        assert!(matches!(bar.update(Message::OpenPanel), Action::None));
+        assert!(bar.panel_opened(replacement));
+        assert_eq!(bar.panel_id(), Some(replacement));
+    }
+}

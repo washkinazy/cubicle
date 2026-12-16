@@ -57,8 +57,11 @@ fn fixture(position: Position, width: u32) -> (Bar, Id) {
     config.theme.surface = Rgb(58, 71, 92);
     config.theme.opacity = 1.0;
     let (mut bar, _) = Bar::new(config, Discovery::from_env(Backend::None));
-    let id = Id::unique();
-    bar.panel_opened(id);
+    drop(bar.monitor_changed(1));
+    let super::Action::OpenPanel { id, .. } = bar.update(Message::OpenPanel) else {
+        panic!("panel was not requested");
+    };
+    assert!(bar.panel_opened(id));
     bar.resized(id, Size::new(width as f32, 36.0));
     bar.now = Some(LocalTime {
         month: Month {

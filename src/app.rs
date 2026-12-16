@@ -14,6 +14,7 @@ use iced_exwlshell::{
         Anchor, KeyboardInteractivity, Layer, LayerSize, Margin, NewLayerShellSettings,
         OutputOption,
     },
+    settings::{LayerShellSettings, StartMode},
     to_exwlshell_message,
 };
 use iced_wayland_subscriber::shell::{self, ShellEvent, ShellReceiver, ShellType};
@@ -42,7 +43,10 @@ pub fn run(config: Config, config_path: PathBuf) -> config::Result<()> {
     let clipboard_connection = wayland.clone();
     let (shell_broadcast, shell_events) = shell::channel();
     let settings = ExWlSettings {
-        layer_settings: bar::layer_settings(&config.bar),
+        layer_settings: LayerShellSettings {
+            start_mode: StartMode::Background,
+            ..Default::default()
+        },
         shell_broadcast,
         with_connection: Some(wayland.into()),
         ..Default::default()
@@ -73,7 +77,7 @@ pub fn run(config: Config, config_path: PathBuf) -> config::Result<()> {
     })
     .subscription(App::subscription)
     .run()?;
-    Ok(())
+    Err("the Wayland event loop stopped unexpectedly".into())
 }
 
 #[to_exwlshell_message]
@@ -276,6 +280,9 @@ impl App {
             Message::Bar(message) => match self.bar.update(message) {
                 bar::Action::None => {}
                 bar::Action::Task(task) => return task.map(Message::Bar),
+                bar::Action::OpenPanel { id, settings } => {
+                    return Task::done(Message::NewLayerShell { id, settings });
+                }
                 bar::Action::OpenPopup { id, settings } => {
                     return Task::done(Message::NewPopUp { id, settings });
                 }
@@ -372,25 +379,30 @@ impl App {
                 self.control_center.night_light = status;
             }
             Message::MonitorChanged { id, name } => {
+                let panel = self.bar.monitor_changed(id).map(Message::Bar);
                 if let Some(wallpaper) = &mut self.wallpaper {
                     let action = wallpaper.output_changed(id, name.as_deref());
                     self.resolve_theme();
                     let load = action.task.map(Message::Wallpaper);
                     if let Some((id, settings)) = action.open {
                         return Task::batch([
+                            panel,
                             Task::done(Message::NewLayerShell { id, settings }),
                             load,
                         ]);
                     }
-                    return load;
+                    return Task::batch([panel, load]);
                 }
+                return panel;
             }
             Message::MonitorRemoved(output) => {
+                let panel = self.bar.monitor_removed(output).map(Message::Bar);
                 if let Some(wallpaper) = &mut self.wallpaper {
                     let task = wallpaper.output_removed(output).map(Message::Wallpaper);
                     self.resolve_theme();
-                    return task;
+                    return Task::batch([panel, task]);
                 }
+                return panel;
             }
             Message::Wallpaper(message) => {
                 if let Some(wallpaper) = &mut self.wallpaper {
@@ -400,6 +412,9 @@ impl App {
                 }
             }
             Message::LayerOpened(id) => {
+                if self.bar.panel_opened(id) {
+                    return window::size(id).map(move |size| Message::Resized(id, size));
+                }
                 if self.tool == Some((id, Tool::Launcher)) {
                     return launcher::Launcher::focus().map(Message::Launcher);
                 }
@@ -413,9 +428,8 @@ impl App {
                 if !self.osd.owns(id)
                     && !self.notifications.owns(id)
                     && self.tool.is_none_or(|(window, _)| window != id)
-                    && self.bar.panel_opened(id)
                 {
-                    return window::size(id).map(move |size| Message::Resized(id, size));
+                    return window::close(id);
                 }
             }
             Message::Resized(id, size) => self.bar.resized(id, size),
@@ -424,8 +438,9 @@ impl App {
                 self.resolve_theme();
             }
             Message::WindowClosed(id) => {
-                if self.bar.window_closed(id) {
-                    return iced::exit();
+                if let Some(task) = self.bar.window_closed(id) {
+                    self.resolve_theme();
+                    return task.map(Message::Bar);
                 }
                 self.osd.window_closed(id);
                 if self.tool.is_some_and(|(window, _)| window == id) {
