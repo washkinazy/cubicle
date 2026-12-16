@@ -6,11 +6,12 @@ Cubicle runs as one Rust executable. `main.rs` loads the configuration and dispa
 
 | Module | Responsibilities |
 | --- | --- |
-| `components/bar` | Owns the panel layout and calendar popup. Presents workspaces, the clock, tray items, and the Control Center trigger. |
+| `components/bar` | Owns the panel layout and calendar popup. Presents workspaces, the clock, tray items, and buttons for Control Center and the session menu. |
 | `components/control_center` | Presents audio, notification, idle, and display controls and routes requests through the application. |
 | `components/audio` | Shares default output and microphone state over one pactl subscription and runs bounded audio commands. |
 | `components/idle` | Owns inactivity timers, media safeguards, logind integration, and the Keep awake inhibitor. Exposes status and accepts commands. |
 | `components/lock_screen` | Owns Wayland session lock surfaces and PAM authentication. Runs as a separate process for each locked compositor socket. |
+| `components/session` | Owns the session menu, its open-only D-Bus shortcut, and the dispatch of user-selected power actions. |
 | `components/launcher` | Owns command palette state, bounded app and file discovery, and a separate D-Bus shortcut endpoint. |
 | `components/night_light` | Computes the warm color schedule and owns per-output gamma controls on a separate Wayland event queue. |
 | `components/wallpaper` | Tracks outputs, caches decoded images, and owns one non-interactive background layer per output. Its picker browses local images and saves to the separate wallpaper configuration. |

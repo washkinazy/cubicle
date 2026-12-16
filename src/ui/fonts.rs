@@ -30,6 +30,7 @@ struct IconFont {
 pub(crate) enum Icon {
     Launcher,
     Controls,
+    Power,
     Wallpaper,
     Clipboard,
     Notifications,
@@ -53,9 +54,10 @@ pub(crate) enum Icon {
 }
 
 impl Icon {
-    const ALL: [Self; 22] = [
+    const ALL: [Self; 23] = [
         Self::Launcher,
         Self::Controls,
+        Self::Power,
         Self::Wallpaper,
         Self::Clipboard,
         Self::Notifications,
@@ -94,6 +96,7 @@ impl Icon {
         match self {
             Self::Launcher => '\u{f14de}',
             Self::Controls => '\u{f062e}',
+            Self::Power => '\u{f0425}',
             Self::Wallpaper => '\u{f02e9}',
             Self::Clipboard => '\u{f014d}',
             Self::Notifications => '\u{f009a}',

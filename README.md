@@ -10,6 +10,8 @@ Cubicle's idle manager provides **Keep Awake** in Control Center and optional ti
 
 The built-in lock screen shows your wallpaper, the bar clock format, and a password field. Enable it with a system PAM password policy and bind `cubicle lock` in Umbriel or niri. [Lock screen setup](docs/lock-screen.md)
 
+Use the button past the tray or bind `cubicle session` to open the menu for locking, suspending, restarting, logging out, and shutting down. [Session menu](docs/session.md)
+
 The optional desktop notification service shows popups and keeps an in-session history with Do Not Disturb. See [notifications setup](docs/notifications.md).
 
 Open **Controls → Wallpaper** to choose an image. Cubicle saves wallpaper settings in `wallpaper.toml` beside the main config. Night Light can apply warmer display colors on supported outputs. Bind `cubicle night-light toggle` to pause or resume its schedule. [Night Light and wallpaper](docs/display.md)

@@ -15,6 +15,10 @@ pub fn subscribe() -> Value {
     json!({ "cmd": "subscribe", "events": ["workspaces"] })
 }
 
+pub(super) fn logout() -> Value {
+    json!({ "cmd": "action", "action": "session-quit", "skip_confirmation": false })
+}
+
 pub(super) fn set_outputs_powered(powered: bool) -> Value {
     let action = if powered { "dpms-on" } else { "dpms-off" };
     json!({ "cmd": "action", "action": action })

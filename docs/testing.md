@@ -12,8 +12,12 @@ target/debug/cubicle --config "$config_dir/config.toml" run
 1. Check that the bar spans the screen and reserves its configured height. Repeat with `position = "bottom"`.
 2. Switch workspaces from the compositor and check that the highlighted workspace updates. Click another workspace button and verify that it activates.
 3. Open the calendar from the centered clock. Compare the highlighted date with the local date, move forward and backward a month, and dismiss the popup.
-4. Launch two apps that export StatusNotifier items. Check that both icons appear together on the bar background to the right of the controls. Test activation and context menus, then exit both apps and check that the tray section disappears. For an item that exports a DBusMenu, open a submenu and activate an enabled row. Verify that a changing icon or status updates even with the clock disabled.
+4. Launch two apps that export StatusNotifier items. Check that both icons appear together between the controls and the Session button. Test activation and context menus, then exit both apps and check that the tray section disappears. For an item that exports a DBusMenu, open a submenu and activate an enabled row. Verify that a changing icon or status updates even with the clock disabled.
 5. Disable each module in turn and relaunch. Check that the remaining modules are visible and the clock stays centered.
+
+## Session menu smoke test
+
+In disposable Umbriel and niri sessions, check that the Session button stays at the right end of the bar with an empty or populated tray. Click it and check that the popup opens into the screen from the bar edge. Escape and an outside click should dismiss it. Run `cubicle session` on an isolated session bus and confirm that the same actions appear in a centered overlay. Use fixture power commands or disposable compositor sessions when testing the actions.
 
 ## File reload and panel snapshots
 

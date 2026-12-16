@@ -20,23 +20,42 @@ use crate::{
     config::{self, Idle, IdleAction},
 };
 
+#[derive(Clone)]
+pub(crate) struct PowerActions {
+    locker: Option<logind::Locker>,
+}
+
+impl PowerActions {
+    pub(crate) fn new(config: &config::Config, named_wayland_display: bool) -> Self {
+        let built_in_locker = config.lock_screen.enabled && named_wayland_display;
+        Self {
+            locker: logind::Locker::configured(&config.idle, built_in_locker),
+        }
+    }
+
+    pub(crate) async fn perform(
+        &self,
+        action: IdleAction,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let locker = self.locker.as_ref().ok_or(
+            "enable lock_screen.enabled or configure idle.logind.lock_unit before locking",
+        )?;
+        logind::lock(locker).await?;
+        if action == IdleAction::Suspend {
+            logind::request_suspend().await?;
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn run_power_action(config: &config::Config, action: IdleAction) -> config::Result<()> {
-    let locker = logind::Locker::configured(&config.idle, config.lock_screen.enabled)
-        .ok_or("enable lock_screen.enabled or configure idle.logind.lock_unit before locking")?;
+    let power = PowerActions::new(config, true);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(async {
-        logind::lock(&locker)
-            .await
-            .map_err(|error| error as Box<dyn std::error::Error>)?;
-        if action == IdleAction::Suspend {
-            logind::request_suspend()
-                .await
-                .map_err(|error| error as Box<dyn std::error::Error>)?;
-        }
-        Ok(())
-    })
+    runtime
+        .block_on(power.perform(action))
+        .map_err(|error| error as Box<dyn std::error::Error>)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

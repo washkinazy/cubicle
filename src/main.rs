@@ -20,6 +20,7 @@ Commands:
   doctor        Check session capabilities and dependencies
   notifications Open the running shell's notification history
   launcher      Open the running shell's command palette
+  session       Open the running shell's centered session menu
   night-light toggle  Pause or resume Night Light in the running shell
   lock          Start the enabled lock screen and wait for confirmation
   lock-screen   Run Cubicle’s lock screen in the foreground
@@ -81,7 +82,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
             }
             Some(
                 "run" | "init" | "check-config" | "doctor" | "notifications" | "launcher" | "lock"
-                | "lock-screen" | "suspend",
+                | "lock-screen" | "suspend" | "session",
             ) if command.is_none() => {
                 command = arg.into_string().ok();
             }
@@ -96,6 +97,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
     match command.as_deref() {
         Some("notifications") => return components::notifications::open_history(),
         Some("launcher") => return components::launcher::open(),
+        Some("session") => return components::session::open(),
         Some("night-light") => return components::night_light::toggle_from_session(),
         _ => {}
     }
