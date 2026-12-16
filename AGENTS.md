@@ -14,12 +14,12 @@ Cubicle is a Linux Wayland shell. See [README.md](README.md) for development and
 
 1. Start each change on a feature branch. Use the `codex/` prefix for agent-created branches unless the user asks for another name. Keep all edits and fixes on that branch.
 2. Assign a planning agent to read the relevant code and define scope, assumptions, and acceptance checks. Complete the plan before implementation.
-3. Assign an implementation agent to make the change and hand off the implementation, design decisions, and known limitations.
+3. Assign an implementation agent to make the change and hand off the implementation, design decisions, and known limitations. Choose the intended PR title and run `just prepare-pr 'PR title'` before testing and audit. Titles beginning with `feat:` or `feat(scope):` select a minor bump. Other ordinary titles select a patch bump. Use `just version-major` only for a requested major release and use the `release: vX.0.0` title it prints. Commit the synchronized Cargo version files with the change.
 4. Assign a separate testing agent to verify the acceptance checks, run the available checks, and add regression coverage where needed. Record commands, outcomes, and checks that could not run.
 5. Assign a separate audit agent to review the tested diff for correctness, security, maintainability, and repository conventions. Resolve findings on the feature branch. Rerun affected tests and have the auditor review the fixes.
 6. After testing and audit, push the feature branch and open a draft GitHub pull request targeting `main`. Summarize the change and validation in its description. Keep agent handoffs, audit findings, and status updates in chat. Do not post PR comments or GitHub reviews.
-7. Mark the PR ready and merge it through GitHub only after the required `Rust validation` check and any other required checks pass for the audited PR head. If the head changes, test and audit the changes and wait for fresh checks. Use a head commit guard when merging with the CLI. Do not push directly to `main` or bypass GitHub's merge requirements.
-8. Verify GitHub reports the PR merged into `main` and report the PR link and any verification limits in chat.
+7. Mark the PR ready and merge it through GitHub only after the required `Rust validation` check and any other required checks pass for the audited PR head. If `main` advances before the merge, update the feature branch and rerun `just prepare-pr` with the same title. For any head change, test and audit the refreshed revision and wait for fresh checks. Use a head commit guard when merging with the CLI. Do not push directly to `main` or bypass GitHub's merge requirements.
+8. After GitHub reports the merge, run `just sync-main` and verify the local version with `just version-check`. The validated push to `main` publishes the matching GitHub Release. Fetch tags again after it finishes if the release job was still running at the first sync. Report the PR link and any verification limits in chat.
 
 ## Conventions
 

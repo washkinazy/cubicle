@@ -18,7 +18,7 @@ Open **Launcher** in the bar to find Cubicle actions, installed apps, and files.
 
 ## Develop
 
-Use Linux with a current stable Rust toolchain, a C linker, `pkg-config`, and the libxkbcommon development files. For an interactive run, use a Wayland session with `zwlr_layer_shell_v1` version 3 or newer. The tray uses the session D-Bus.
+Use Linux with a current stable Rust toolchain, a C linker, `pkg-config`, and the libxkbcommon development files. The version workflow and `just check` also require Python 3.11 or newer. For an interactive run, use a Wayland session with `zwlr_layer_shell_v1` version 3 or newer. The tray uses the session D-Bus.
 
 On Fedora, install the native build dependencies and recipe runner with `sudo dnf install gcc pkgconf-pkg-config libxkbcommon-devel just`. On Debian-based systems, use `sudo apt install build-essential pkg-config libxkbcommon-dev` and install Just for the recipes. [Just](https://just.systems/)
 
@@ -39,7 +39,7 @@ Use [the panel smoke test](docs/testing.md) for compositor, calendar, and tray b
 
 ## Contribute
 
-Open a GitHub pull request into `main` from a feature branch. GitHub requires the **Rust validation** check before merge. See [contributing](CONTRIBUTING.md) for validation and the [security policy](SECURITY.md) for private vulnerability reports.
+Open a GitHub pull request into `main` from a feature branch. Run `just prepare-pr 'PR title'` to prepare the version before validation. After merging, `just sync-main` fast-forwards the checkout and fetches release tags. GitHub publishes a release after validating each merged version. See [contributing](CONTRIBUTING.md) for versioning and validation, and the [security policy](SECURITY.md) for private vulnerability reports.
 
 ## Install
 
