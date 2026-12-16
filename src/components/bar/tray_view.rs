@@ -1,7 +1,7 @@
 use ::image as _;
 use iced::{
-    Element,
-    widget::{button, image, mouse_area, svg, text},
+    Alignment, Element,
+    widget::{Row, button, container, image, mouse_area, svg, text},
 }; // Enable PNG decoding for the image widget without the other codecs.
 
 use crate::{
@@ -22,6 +22,22 @@ pub struct TrayItem {
 enum Icon {
     Image(image::Handle),
     Svg(svg::Handle),
+}
+
+const ICON_SIZE: u32 = 18;
+const HIT_PADDING: u16 = 3;
+const ICON_GAP: u16 = 8;
+const SECTION_INSET: u16 = 5;
+
+pub(super) fn section<'a>(items: &'a [TrayItem], theme: &'a Theme) -> Option<Element<'a, Message>> {
+    (!items.is_empty()).then(|| {
+        let icons = Row::with_children(items.iter().map(|item| item.view(theme)))
+            .align_y(Alignment::Center)
+            .spacing(u32::from(ICON_GAP - HIT_PADDING * 2));
+        container(icons)
+            .padding([0, SECTION_INSET - HIT_PADDING])
+            .into()
+    })
 }
 
 impl TrayItem {
@@ -48,11 +64,16 @@ impl TrayItem {
         Self { metadata, icon }
     }
 
-    pub fn view<'a>(&'a self, theme: &'a Theme) -> Element<'a, Message> {
+    fn view<'a>(&'a self, theme: &'a Theme) -> Element<'a, Message> {
         let content: Element<'_, _> = match &self.icon {
-            Some(Icon::Image(icon)) => image(icon.clone()).width(18).height(18).into(),
-            Some(Icon::Svg(icon)) => svg(icon.clone()).width(18).height(18).into(),
-            None => text("•").size(fonts::standard_size(14)).into(),
+            Some(Icon::Image(icon)) => image(icon.clone())
+                .width(ICON_SIZE)
+                .height(ICON_SIZE)
+                .into(),
+            Some(Icon::Svg(icon)) => svg(icon.clone()).width(ICON_SIZE).height(ICON_SIZE).into(),
+            None => container(text("•").size(fonts::standard_size(14)))
+                .center_x(ICON_SIZE)
+                .into(),
         };
 
         let action = |action| Message::TrayAction(self.metadata.address.clone(), action);
@@ -61,9 +82,13 @@ impl TrayItem {
         } else {
             Action::Activate
         };
+        let foreground = style::color(theme.foreground);
         let item = button(content)
-            .style(style::control(theme, false))
-            .padding([3, 5])
+            .style(move |_, _| button::Style {
+                text_color: foreground,
+                ..button::Style::default()
+            })
+            .padding(HIT_PADDING)
             .on_press(action(primary));
         mouse_area(item)
             .on_right_release(action(Action::ContextMenu))

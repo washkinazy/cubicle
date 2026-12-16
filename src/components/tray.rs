@@ -66,6 +66,25 @@ impl Item {
     pub fn same_endpoint(&self, other: &Self) -> bool {
         self.target == other.target && self.menu == other.menu
     }
+
+    #[cfg(test)]
+    pub(crate) fn pixmap_fixture(index: u32, pixmap: Pixmap) -> Self {
+        let service = format!("org.example.TrayFixture{index}");
+        Self {
+            address: service.clone(),
+            title: String::new(),
+            icon_name: String::new(),
+            icon_path: None,
+            pixmap: Some(pixmap),
+            menu_only: false,
+            menu: None,
+            target: ItemTarget {
+                service,
+                owner: format!(":1.{index}").try_into().unwrap(),
+                path: ITEM_PATH.try_into().unwrap(),
+            },
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
