@@ -73,8 +73,10 @@ pub fn run(config: Config, config_path: PathBuf, wallpaper_path: PathBuf) -> con
         background_color: Color::TRANSPARENT,
         text_color: style::color(state.theme.foreground),
     })
-    .on_new_shell(|info| {
-        (info.shell == ShellType::LayerShell).then_some(Message::LayerOpened(info.window))
+    .on_new_shell(|info| match info.shell {
+        ShellType::LayerShell => Some(Message::LayerOpened(info.window)),
+        ShellType::PopUp => Some(Message::PopupOpened(info.window)),
+        _ => None,
     })
     .subscription(App::subscription)
     .run()?;
@@ -106,6 +108,7 @@ enum Message {
     MonitorChanged { id: u32, name: Option<String> },
     MonitorRemoved(u32),
     LayerOpened(Id),
+    PopupOpened(Id),
     Resized(Id, Size),
     WindowClosed(Id),
     OutputChanged(Id, Option<String>),
@@ -541,6 +544,11 @@ impl App {
                 {
                     return window::close(id);
                 }
+            }
+            Message::PopupOpened(id) if self.closing_popup == Some(id) => {
+                // A close can reach the backend before the pending popup does.
+                // Retry once the native window is available and wait for WindowClosed.
+                return window::close(id);
             }
             Message::Resized(id, size) => self.bar.resized(id, size),
             Message::OutputChanged(id, output) => {
