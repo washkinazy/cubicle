@@ -13,10 +13,12 @@ Cubicle runs as one Rust executable. `main.rs` loads the configuration and dispa
 | `components/osd` | Observes audio and hardware feedback and owns the overlay and its dismissal timer. |
 | `components/tray` | Hosts StatusNotifier items on D-Bus and exposes item data and actions to panel consumers. |
 | `components/notifications` | Hosts the desktop notification service and owns the popup and history panel. |
+| `components/settings` | Edits, validates, saves, and watches the shell's TOML. Exposes validated settings to the application. |
+| `components/clipboard` | Reads regular data-control selections, manages bounded text history, and offers selected entries back to Wayland. |
 
 The application passes idle status to the bar and forwards Keep awake requests to the idle service. The bar uses the tray service and compositor adapters through their typed interfaces. Shared presentation helpers live in `ui/style.rs`. Configuration parsing and validation are independent of the UI.
 
-Add shell features under `components/` as needed. The configuration panel and clipboard history can have their own components. Wire a new component’s subscriptions and surfaces through the application.
+Add shell features under `components/` and wire their subscriptions and surfaces through the application.
 
 ## UI and theme
 

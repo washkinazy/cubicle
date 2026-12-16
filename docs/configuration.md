@@ -2,7 +2,7 @@
 
 Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOME` is set to an absolute path, Cubicle uses `$XDG_CONFIG_HOME/cubicle/config.toml`. The command installs the exact contents of [config.example.toml](../config.example.toml), including comments. It refuses to replace an existing file.
 
-`cubicle --config ./local.toml run` selects another file. `init` and `check-config` also accept `--config PATH`. Omitted settings use built-in defaults. Unknown settings and invalid values produce an error. Restart Cubicle to apply edits.
+`cubicle --config ./local.toml run` selects another file. `init` and `check-config` also accept `--config PATH`. Omitted settings use built-in defaults. Unknown settings and invalid values produce an error. The theme, clock, bar padding, and bar spacing reload on valid edits. Restart Cubicle for other settings.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -48,6 +48,8 @@ Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOM
 | `wallpaper.fit` | `"cover"` | Scale and crop to fit. Use `"contain"` to show the whole image or `"fill"` to stretch it. |
 | `wallpaper.background` | `theme.background` | Color behind the image or when an image is unavailable. |
 | `wallpaper.outputs` | `{}` | Override image paths by Wayland output name. Supports up to eight overrides. |
+| `clipboard.enabled` | `false` | Track the regular Wayland clipboard and show its history button. |
+| `clipboard.history_limit` | `30` | Keep 1–100 recent text entries, subject to the total memory limit. |
 | `theme.background` | `"#2E3440"` | Bar background. |
 | `theme.surface` | `"#3B4252"` | Control and popup surface color. |
 | `theme.foreground` | `"#ECEFF4"` | Primary text color. |
@@ -57,8 +59,10 @@ Run `cubicle init` to create `~/.config/cubicle/config.toml`. If `XDG_CONFIG_HOM
 | `theme.radius` | `8` | Control corner radius in logical pixels, from 0 to 32. |
 | `theme.opacity` | `0.94` | Opacity of the bar background, from 0 to 1. |
 
-The default palette is Nord. Colors use six-digit sRGB hex strings. To use Nord with an existing config, remove the color settings you want to inherit from `[theme]` and restart Cubicle. [Nord colors and palettes](https://www.nordtheme.com/docs/colors-and-palettes/)
+The default palette is Nord. Colors use six-digit sRGB hex strings. To use Nord with an existing config, remove the color settings you want to inherit from `[theme]`. [Nord colors and palettes](https://www.nordtheme.com/docs/colors-and-palettes/)
 
 With `backend = "auto"`, Cubicle looks for the standard IPC socket beside the Wayland display socket. For niri, the `NIRI_SOCKET` filename must match the current display. For Umbriel, Cubicle looks for `umbriel-<display>.sock` in the display directory. To use a custom IPC socket or a Wayland display supplied through an inherited file descriptor, select the compositor explicitly and set `NIRI_SOCKET` or `UMBRIEL_SOCKET` to its IPC socket.
 
 See [Night Light and wallpaper](display.md) for examples and compositor behavior.
+
+See [settings and clipboard history](settings-clipboard.md) for the settings editor, live reload, and clipboard controls.

@@ -2,6 +2,7 @@ mod app;
 mod components;
 mod compositor;
 mod config;
+mod local_fd;
 mod local_time;
 mod ui;
 
@@ -82,7 +83,10 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
             };
             components::idle::run_power_action(&config.idle, action)?;
         }
-        _ => app::run(config::load(&path, using_default_path)?, &path)?,
+        _ => app::run(
+            config::load(&path, using_default_path)?,
+            std::path::absolute(&path)?,
+        )?,
     }
     Ok(())
 }

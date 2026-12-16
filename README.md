@@ -10,6 +10,8 @@ The optional desktop notification service shows popups and keeps an in-session h
 
 Cubicle can manage a static wallpaper per output and apply warmer display colors on compositors with Wayland gamma control. Both features are opt-in. See [Night Light and wallpaper](docs/display.md).
 
+The **Settings** panel edits and validates the same TOML file as the CLI. Optional clipboard history keeps regular clipboard text in memory and lets you search, copy, and remove entries. See [settings and clipboard history](docs/settings-clipboard.md).
+
 ## Develop
 
 Use Linux with a current stable Rust toolchain, a C linker, `pkg-config`, and the libxkbcommon development files. For an interactive run, use a Wayland session with `zwlr_layer_shell_v1` version 3 or newer. The tray uses the session D-Bus.
