@@ -1,5 +1,7 @@
 mod wayland;
 
+use std::path::Path;
+
 use iced::{
     Color, Element, Size, Subscription, Task, Theme,
     widget::space,
@@ -9,19 +11,24 @@ use iced_exwlshell::{settings::Settings, to_exwlshell_message};
 use iced_wayland_subscriber::shell::{self, ShellEvent, ShellReceiver, ShellType};
 
 use crate::{
-    components::{bar, idle, notifications, osd},
+    components::{bar, idle, night_light, notifications, osd, wallpaper},
     compositor::Discovery,
     config::{self, Config},
     ui::style,
 };
 
-pub fn run(config: Config) -> config::Result<()> {
+pub fn run(config: Config, config_path: &Path) -> config::Result<()> {
+    let config_path = config_path.to_owned();
     let compositor = Discovery::from_env(config.compositor.backend);
     let wayland = wayland::connect()?;
     let idle = config
         .idle
         .enabled
         .then(|| idle::Service::new(wayland.clone(), config.idle.clone()));
+    let night_light = config
+        .night_light
+        .enabled
+        .then(|| night_light::Service::new(wayland.clone(), config.night_light.clone()));
     let (shell_broadcast, shell_events) = shell::channel();
     let settings = Settings {
         layer_settings: bar::layer_settings(&config.bar),
@@ -36,6 +43,8 @@ pub fn run(config: Config) -> config::Result<()> {
                 compositor.clone(),
                 shell_events.clone(),
                 idle.clone(),
+                night_light.clone(),
+                &config_path,
             )
         },
         "cubicle",
@@ -62,6 +71,10 @@ enum Message {
     Osd(osd::Message),
     Notifications(notifications::Message),
     IdleStatus(idle::Status),
+    NightLightStatus(night_light::Status),
+    Wallpaper(wallpaper::Message),
+    MonitorChanged { id: u32, name: Option<String> },
+    MonitorRemoved(u32),
     LayerOpened(Id),
     Resized(Id, Size),
     WindowClosed(Id),
@@ -73,6 +86,8 @@ struct App {
     osd: osd::Osd,
     notifications: notifications::Notifications,
     idle: Option<idle::Service>,
+    night_light: Option<night_light::Service>,
+    wallpaper: Option<wallpaper::Wallpaper>,
     theme: config::Theme,
     shell_events: ShellReceiver,
 }
@@ -83,16 +98,24 @@ impl App {
         compositor: Discovery,
         shell_events: ShellReceiver,
         idle: Option<idle::Service>,
+        night_light: Option<night_light::Service>,
+        config_path: &Path,
     ) -> (Self, Task<Message>) {
         let theme = config.theme.clone();
         let osd = osd::Osd::new(config.osd);
         let notifications = notifications::Notifications::new(config.notifications, &config.bar);
+        let wallpaper = config
+            .wallpaper
+            .enabled
+            .then(|| wallpaper::Wallpaper::new(config.wallpaper.clone(), config_path));
         let (bar, task) = bar::Bar::new(config, compositor);
         let app = Self {
             bar,
             osd,
             notifications,
             idle,
+            night_light,
+            wallpaper,
             theme,
             shell_events,
         };
@@ -108,6 +131,13 @@ impl App {
                     window,
                     output.and_then(|output| output.name),
                 )),
+                ShellEvent::OutputAdded(output) | ShellEvent::OutputUpdated(output) => {
+                    Some(Message::MonitorChanged {
+                        id: output.id,
+                        name: output.name,
+                    })
+                }
+                ShellEvent::OutputRemoved(output) => Some(Message::MonitorRemoved(output.id)),
                 _ => None,
             }),
             self.osd.subscription().map(Message::Osd),
@@ -120,6 +150,12 @@ impl App {
                     Subscription::run_with(service.clone(), idle::Service::stream)
                         .map(Message::IdleStatus)
                 }),
+            self.night_light
+                .as_ref()
+                .map_or_else(Subscription::none, |service| {
+                    Subscription::run_with(service.clone(), night_light::Service::stream)
+                        .map(Message::NightLightStatus)
+                }),
             self.bar.subscription().map(Message::Bar),
         ])
     }
@@ -131,6 +167,15 @@ impl App {
                 bar::Action::Task(task) => return task.map(Message::Bar),
                 bar::Action::OpenPopup { id, settings } => {
                     return Task::done(Message::NewPopUp { id, settings });
+                }
+                bar::Action::NightLight { reset } => {
+                    if let Some(service) = &self.night_light {
+                        if reset {
+                            service.automatic();
+                        } else {
+                            service.toggle();
+                        }
+                    }
                 }
                 bar::Action::ToggleAwake(timed) => {
                     if let Some(idle) = &self.idle {
@@ -158,7 +203,38 @@ impl App {
                 }
             },
             Message::IdleStatus(status) => self.bar.set_idle_status(status),
+            Message::NightLightStatus(status) => self.bar.set_night_light_status(status),
+            Message::MonitorChanged { id, name } => {
+                if let Some(wallpaper) = &mut self.wallpaper {
+                    let action = wallpaper.output_changed(id, name.as_deref());
+                    let load = action.task.map(Message::Wallpaper);
+                    if let Some((id, settings)) = action.open {
+                        return Task::batch([
+                            Task::done(Message::NewLayerShell { id, settings }),
+                            load,
+                        ]);
+                    }
+                    return load;
+                }
+            }
+            Message::MonitorRemoved(output) => {
+                if let Some(wallpaper) = &mut self.wallpaper {
+                    return wallpaper.output_removed(output).map(Message::Wallpaper);
+                }
+            }
+            Message::Wallpaper(message) => {
+                if let Some(wallpaper) = &mut self.wallpaper {
+                    return wallpaper.update(message).map(Message::Wallpaper);
+                }
+            }
             Message::LayerOpened(id) => {
+                if let Some(wallpaper) = &mut self.wallpaper {
+                    match wallpaper.layer_opened(id) {
+                        wallpaper::LayerOpened::Other => {}
+                        wallpaper::LayerOpened::Active => return Task::none(),
+                        wallpaper::LayerOpened::Retired => return window::close(id),
+                    }
+                }
                 if !self.osd.owns(id) && !self.notifications.owns(id) && self.bar.panel_opened(id) {
                     return window::size(id).map(move |size| Message::Resized(id, size));
                 }
@@ -173,6 +249,9 @@ impl App {
                 if self.notifications.owns(id) {
                     return notification_actions(self.notifications.window_closed(id));
                 }
+                if let Some(wallpaper) = &mut self.wallpaper {
+                    return wallpaper.window_closed(id).map(Message::Wallpaper);
+                }
             }
             _ => {}
         }
@@ -185,6 +264,13 @@ impl App {
         }
         if let Some(view) = self.notifications.view(id, &self.theme) {
             return view.map(Message::Notifications);
+        }
+        if let Some(view) = self
+            .wallpaper
+            .as_ref()
+            .and_then(|wallpaper| wallpaper.view(id, &self.theme))
+        {
+            return view.map(Message::Wallpaper);
         }
         self.bar
             .view(id)

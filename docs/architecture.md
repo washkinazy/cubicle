@@ -8,13 +8,15 @@ Cubicle runs as one Rust executable. `main.rs` loads the configuration and dispa
 | --- | --- |
 | `components/bar` | Owns the panel layout and calendar popup. Presents workspaces, the clock, tray items, and Keep awake. |
 | `components/idle` | Owns inactivity timers, media safeguards, logind integration, and the Keep awake inhibitor. Exposes status and accepts commands. |
+| `components/night_light` | Computes the warm color schedule and owns per-output gamma controls on a separate Wayland event queue. |
+| `components/wallpaper` | Watches output changes, caches decoded images, and owns one non-interactive background layer per output. |
 | `components/osd` | Observes audio and hardware feedback and owns the overlay and its dismissal timer. |
 | `components/tray` | Hosts StatusNotifier items on D-Bus and exposes item data and actions to panel consumers. |
 | `components/notifications` | Hosts the desktop notification service and owns the popup and history panel. |
 
 The application passes idle status to the bar and forwards Keep awake requests to the idle service. The bar uses the tray service and compositor adapters through their typed interfaces. Shared presentation helpers live in `ui/style.rs`. Configuration parsing and validation are independent of the UI.
 
-Add shell features under `components/` as needed. Night light, wallpaper, the configuration panel, and clipboard history can have their own components. Wire a new component’s subscriptions and surfaces through the application.
+Add shell features under `components/` as needed. The configuration panel and clipboard history can have their own components. Wire a new component’s subscriptions and surfaces through the application.
 
 ## UI and theme
 
