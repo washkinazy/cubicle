@@ -313,6 +313,7 @@ pub struct Theme {
     pub surface: Rgb,
     pub foreground: Rgb,
     pub muted: Rgb,
+    pub accent_source: AccentSource,
     pub accent: Rgb,
     pub accent_foreground: Rgb,
     pub radius: u32,
@@ -326,12 +327,21 @@ impl Default for Theme {
             surface: Rgb(0x3b, 0x42, 0x52),
             foreground: Rgb(0xec, 0xef, 0xf4),
             muted: Rgb(0xd8, 0xde, 0xe9),
+            accent_source: AccentSource::Configured,
             accent: Rgb(0x88, 0xc0, 0xd0),
             accent_foreground: Rgb(0x2e, 0x34, 0x40),
             radius: 8,
             opacity: 0.94,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum AccentSource {
+    #[default]
+    Configured,
+    Wallpaper,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

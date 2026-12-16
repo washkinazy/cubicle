@@ -207,11 +207,18 @@ impl Bar {
     }
 
     pub fn apply_settings(&mut self, config: &Config) {
-        self.theme = config.theme.clone();
         self.clock = config.clock.clone();
         self.settings.padding = config.bar.padding;
         self.settings.spacing = config.bar.spacing;
         self.now = LocalTime::now();
+    }
+
+    pub fn output_name(&self) -> Option<&str> {
+        self.panel_output.as_deref()
+    }
+
+    pub fn set_theme(&mut self, theme: config::Theme) {
+        self.theme = theme;
     }
 
     pub fn set_idle_status(&mut self, status: idle::Status) {
@@ -526,3 +533,6 @@ fn clock_ticks(show_seconds: &bool) -> impl Stream<Item = ()> + use<> {
         }
     })
 }
+
+#[cfg(test)]
+mod snapshots;

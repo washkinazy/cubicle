@@ -1,30 +1,64 @@
+mod diff;
 mod file;
+mod visual;
 
-use std::{fmt, path::PathBuf, sync::Arc};
+use std::{collections::BTreeMap, fmt, path::PathBuf, sync::Arc, time::Duration};
 
 use iced::{
-    Background, Element, Font, Length, Subscription, Task,
-    widget::{button, column, container, row, text, text_editor},
+    Background, Element, Font, Length, Subscription, Task, task,
+    widget::{Row, button, column, container, row, scrollable, text, text_editor, text_input},
 };
 
 use crate::{
-    config::{self, Config, Theme},
+    config::{self, AccentSource, Config, Position, Rgb, Theme},
     ui::style,
 };
+
+use visual::{Field, Page};
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Choice {
     Seconds,
     TwentyFourHour,
     Osd,
+    Workspaces,
+    Clock,
+    Tray,
+    ReserveSpace,
 }
 
 impl Choice {
+    const ALL: [Self; 7] = [
+        Self::Workspaces,
+        Self::Clock,
+        Self::Tray,
+        Self::ReserveSpace,
+        Self::Seconds,
+        Self::TwentyFourHour,
+        Self::Osd,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Seconds => "Clock seconds",
+            Self::TwentyFourHour => "24-hour clock",
+            Self::Osd => "OSD",
+            Self::Workspaces => "Workspaces",
+            Self::Clock => "Clock",
+            Self::Tray => "Tray",
+            Self::ReserveSpace => "Reserve bar space",
+        }
+    }
+
     fn key(self) -> (&'static str, &'static str) {
         match self {
             Self::Seconds => ("clock", "show_seconds"),
             Self::TwentyFourHour => ("clock", "use_24_hour"),
             Self::Osd => ("osd", "enabled"),
+            Self::Workspaces => ("modules", "workspaces"),
+            Self::Clock => ("modules", "clock"),
+            Self::Tray => ("modules", "tray"),
+            Self::ReserveSpace => ("bar", "reserve_space"),
         }
     }
 
@@ -33,6 +67,10 @@ impl Choice {
             Self::Seconds => config.clock.show_seconds,
             Self::TwentyFourHour => config.clock.use_24_hour,
             Self::Osd => config.osd.enabled,
+            Self::Workspaces => config.modules.workspaces,
+            Self::Clock => config.modules.clock,
+            Self::Tray => config.modules.tray,
+            Self::ReserveSpace => config.bar.reserve_space,
         }
     }
 }
@@ -42,7 +80,15 @@ pub(crate) enum Message {
     Loaded(Result<DraftSource, String>),
     Edited(text_editor::Action),
     Toggle(Choice),
-    Toggled(Result<(String, Arc<Config>), String>),
+    Page(Page),
+    Search(String),
+    FieldInput(Field, String),
+    ApplyField(Field),
+    AccentSource(AccentSource),
+    BarPosition(Position),
+    Changed(Option<Field>, Result<(String, Arc<Config>), String>),
+    Preview(u64, Result<Arc<Config>, String>),
+    Diff(u64, Result<String, String>),
     Validate,
     Validated(Result<Arc<Config>, String>),
     Save,
@@ -71,6 +117,13 @@ pub(crate) struct Settings {
     startup_message: String,
     status: Option<String>,
     preview: Option<Arc<Config>>,
+    preview_valid: bool,
+    preview_job: Option<task::Handle>,
+    revision: u64,
+    page: Page,
+    query: String,
+    fields: BTreeMap<Field, String>,
+    diff: Option<String>,
     source: Option<String>,
     editor: text_editor::Content,
     loaded: bool,
@@ -93,6 +146,13 @@ impl Settings {
             startup_message: String::new(),
             status: None,
             preview: None,
+            preview_valid: false,
+            preview_job: None,
+            revision: 0,
+            page: Page::default(),
+            query: String::new(),
+            fields: BTreeMap::new(),
+            diff: None,
             source: None,
             editor: text_editor::Content::new(),
             loaded: false,
@@ -108,11 +168,67 @@ impl Settings {
     }
 
     pub fn opened(&mut self) -> Task<Message> {
-        if self.dirty || self.busy {
+        if self.has_draft() || self.busy {
             Task::none()
         } else {
             self.reload()
         }
+    }
+
+    pub(crate) fn draft(&self) -> &Config {
+        self.preview.as_deref().unwrap_or(&self.current)
+    }
+
+    fn has_draft(&self) -> bool {
+        self.dirty || !self.fields.is_empty()
+    }
+
+    fn invalidate_preview(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        if let Some(handle) = self.preview_job.take() {
+            handle.abort();
+        }
+        self.diff = None;
+    }
+
+    fn preview_draft(&mut self, draft: String) -> Task<Message> {
+        let revision = self.revision;
+        let (task, handle) = Task::perform(
+            async move {
+                tokio::time::sleep(Duration::from_millis(220)).await;
+                worker(move || file::validate(&draft).map(Arc::new)).await
+            },
+            move |result| Message::Preview(revision, result),
+        )
+        .abortable();
+        self.preview_job = Some(handle);
+        task
+    }
+
+    fn load_diff(&mut self) -> Task<Message> {
+        if self.page != Page::Changes || !self.loaded {
+            return Task::none();
+        }
+        self.diff = None;
+        let revision = self.revision;
+        let before = self.source.clone().unwrap_or_default();
+        let after = self.editor.text();
+        Task::perform(
+            worker(move || Ok(diff::changes(&before, &after))),
+            move |result| Message::Diff(revision, result),
+        )
+    }
+
+    fn change(
+        &mut self,
+        field: Option<Field>,
+        edit: impl FnOnce(&str) -> Result<(String, Arc<Config>), String> + Send + 'static,
+    ) -> Task<Message> {
+        self.busy = true;
+        let draft = self.editor.text();
+        Task::perform(worker(move || edit(&draft)), move |result| {
+            Message::Changed(field, result)
+        })
     }
 
     fn reload(&mut self) -> Task<Message> {
@@ -150,6 +266,9 @@ impl Settings {
                     Ok(DraftSource { baseline, preview }) => {
                         let input = baseline.as_deref().unwrap_or(config::EXAMPLE);
                         self.editor = text_editor::Content::with_text(input);
+                        self.invalidate_preview();
+                        self.fields.clear();
+                        self.preview_valid = preview.is_some();
                         self.preview = preview;
                         self.status = Some(
                             if baseline.is_none() {
@@ -162,6 +281,7 @@ impl Settings {
                         self.source = baseline;
                         self.loaded = true;
                         self.dirty = false;
+                        result.task = self.load_diff();
                     }
                     Err(error) => self.status = Some(error),
                 }
@@ -181,9 +301,11 @@ impl Settings {
                             self.editor.move_to(cursor);
                             self.status = Some("Configuration exceeds 256 KiB.".into());
                         } else if new != previous {
-                            self.dirty = true;
-                            self.preview = None;
+                            self.dirty = self.source.as_deref().unwrap_or(config::EXAMPLE) != new;
+                            self.preview_valid = false;
                             self.status = None;
+                            self.invalidate_preview();
+                            result.task = self.preview_draft(new);
                         }
                     }
                 } else {
@@ -191,23 +313,77 @@ impl Settings {
                 }
             }
             Message::Reload if !self.busy => result.task = self.reload(),
-            Message::Toggle(choice) if self.loaded && !self.busy => {
-                self.busy = true;
-                let draft = self.editor.text();
-                result.task =
-                    Task::perform(worker(move || toggle(&draft, choice)), Message::Toggled);
+            Message::Page(page) => {
+                if self.page != page {
+                    self.page = page;
+                    self.query.clear();
+                    result.task = self.load_diff();
+                }
             }
-            Message::Toggled(toggled) => {
+            Message::Search(query) if query.len() <= 512 => self.query = query,
+            Message::FieldInput(field, text) if self.loaded && !self.busy && text.len() <= 512 => {
+                if text == field.value(self.draft()) {
+                    self.fields.remove(&field);
+                } else {
+                    self.fields.insert(field, text);
+                }
+            }
+            Message::ApplyField(field) if self.loaded && !self.busy => {
+                if let Some(input) = self.fields.get(&field).cloned() {
+                    let (section, key) = field.key();
+                    result.task = self.change(Some(field), move |draft| {
+                        patch(draft, section, key, field.toml_value(&input)?)
+                    });
+                }
+            }
+            Message::Toggle(choice) if self.loaded && !self.busy => {
+                result.task = self.change(None, move |draft| toggle(draft, choice));
+            }
+            Message::AccentSource(source) if self.loaded && !self.busy => {
+                let value = match source {
+                    AccentSource::Configured => "configured",
+                    AccentSource::Wallpaper => "wallpaper",
+                };
+                result.task = self.change(None, move |draft| {
+                    patch(draft, "theme", "accent_source", Some(value.into()))
+                });
+            }
+            Message::BarPosition(position) if self.loaded && !self.busy => {
+                let value = match position {
+                    Position::Top => "top",
+                    Position::Bottom => "bottom",
+                };
+                result.task = self.change(None, move |draft| {
+                    patch(draft, "bar", "position", Some(value.into()))
+                });
+            }
+            Message::Changed(field, changed) => {
                 self.busy = false;
-                match toggled {
+                match changed {
                     Ok((draft, preview)) => {
+                        self.invalidate_preview();
+                        if let Some(field) = field {
+                            self.fields.remove(&field);
+                        }
                         self.editor = text_editor::Content::with_text(&draft);
                         self.preview = Some(preview);
-                        self.dirty = true;
+                        self.preview_valid = true;
+                        self.dirty = self.source.as_deref().unwrap_or(config::EXAMPLE) != draft;
                         self.status = Some("Draft updated. Save to apply it.".into());
+                        result.task = self.load_diff();
                     }
                     Err(error) => self.status = Some(error),
                 }
+            }
+            Message::Preview(revision, outcome) if revision == self.revision => {
+                self.preview_job = None;
+                self.preview_valid = outcome.is_ok();
+                if let Ok(config) = outcome {
+                    self.preview = Some(config);
+                }
+            }
+            Message::Diff(revision, outcome) if revision == self.revision => {
+                self.diff = Some(outcome.unwrap_or_else(|error| error));
             }
             Message::Validate if self.loaded && !self.busy => {
                 self.busy = true;
@@ -222,12 +398,18 @@ impl Settings {
                 match validated {
                     Ok(config) => {
                         self.preview = Some(config);
+                        self.preview_valid = true;
                         self.status = Some("Configuration is valid.".into());
                     }
                     Err(error) => self.status = Some(error),
                 }
             }
-            Message::Save if self.loaded && !self.busy && (self.dirty || self.source.is_none()) => {
+            Message::Save
+                if self.loaded
+                    && !self.busy
+                    && self.fields.is_empty()
+                    && (self.dirty || self.source.is_none()) =>
+            {
                 self.busy = true;
                 let path = self.path.clone();
                 let previous = self.source.clone();
@@ -243,8 +425,11 @@ impl Settings {
                     Ok(config) => {
                         self.source = Some(self.editor.text());
                         self.dirty = false;
-                        self.preview = Some(Arc::clone(&config));
+                        self.invalidate_preview();
+                        self.preview = Some(config);
+                        self.preview_valid = true;
                         self.status = Some("Saved configuration.".into());
+                        result.task = self.load_diff();
                         // The file watcher applies the latest valid disk state. A separate update
                         // from the save result could replay stale values over a newer external edit.
                     }
@@ -272,7 +457,7 @@ impl Settings {
         result
     }
 
-    pub fn view<'a>(&'a self, theme: &'a Theme) -> Element<'a, Message> {
+    pub fn view<'a>(&'a self, theme: &'a Theme, sample: Option<Rgb>) -> Element<'a, Message> {
         let heading = row![
             text("Settings").size(22).width(Length::Fill),
             button("Close")
@@ -281,33 +466,56 @@ impl Settings {
         ]
         .align_y(iced::Alignment::Center);
         let active = self.loaded && !self.busy;
-        let choices = self.preview.as_deref();
-        let controls = row![
-            toggle_button("Seconds", Choice::Seconds, choices, theme, active),
-            toggle_button(
-                "24-hour clock",
-                Choice::TwentyFourHour,
-                choices,
-                theme,
-                active
-            ),
-            toggle_button("OSD", Choice::Osd, choices, theme, active)
-        ]
-        .spacing(8);
-        let editor = text_editor(&self.editor)
-            .font(Font::MONOSPACE)
-            .size(15)
+        let pages = Row::with_children(Page::ALL.map(|page| {
+            button(page.label())
+                .style(style::control(theme, page == self.page))
+                .on_press(Message::Page(page))
+                .into()
+        }))
+        .spacing(6);
+        let body: Element<'_, Message> = match self.page {
+            Page::Appearance | Page::Bar => column![
+                text_input("Search appearance and bar settings", &self.query)
+                    .style(style::input(theme))
+                    .on_input(Message::Search),
+                visual::fields(self, theme, sample, active),
+            ]
+            .spacing(8)
             .height(Length::Fill)
-            .style(move |base, status| {
-                let mut appearance = text_editor::default(base, status);
-                appearance.background = Background::Color(style::color(theme.background));
-                appearance.value = style::color(theme.foreground);
-                appearance.selection = style::color(theme.accent).scale_alpha(0.5);
-                appearance
-            })
-            .on_action(Message::Edited);
+            .into(),
+            Page::Toml => {
+                let editor = text_editor(&self.editor)
+                    .font(Font::MONOSPACE)
+                    .size(15)
+                    .height(Length::Fill)
+                    .style(move |base, status| {
+                        let mut appearance = text_editor::default(base, status);
+                        appearance.background = Background::Color(style::color(theme.background));
+                        appearance.value = style::color(theme.foreground);
+                        appearance.selection = style::selection(theme);
+                        appearance
+                    })
+                    .on_action(Message::Edited);
+                column![editor].height(Length::Fill).into()
+            }
+            Page::Changes => {
+                let note = if self.loaded {
+                    "Comparing the draft with the loaded file…"
+                } else {
+                    "Waiting for the configuration file."
+                };
+                scrollable(
+                    text(self.diff.as_deref().unwrap_or(note))
+                        .font(Font::MONOSPACE)
+                        .size(13),
+                )
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
+            }
+        };
         let actions = row![
-            button(if self.dirty {
+            button(if self.has_draft() {
                 "Discard draft and reload"
             } else {
                 "Reload from disk"
@@ -320,13 +528,17 @@ impl Settings {
             button("Save")
                 .style(style::control(theme, true))
                 .on_press_maybe(
-                    (active && (self.dirty || self.source.is_none())).then_some(Message::Save)
+                    (active && self.fields.is_empty() && (self.dirty || self.source.is_none()))
+                        .then_some(Message::Save)
                 ),
         ]
         .spacing(8);
-        let mut content = column![heading, controls, editor, actions]
+        let mut content = column![heading, pages, body, actions]
             .height(Length::Fill)
             .spacing(9);
+        if !self.fields.is_empty() {
+            content = content.push(text("Set edited fields before saving the draft.").size(13));
+        }
         if let Some(status) = &self.status {
             content = content.push(text(status).size(13));
         }
@@ -358,37 +570,40 @@ async fn worker<T: Send + 'static>(
 fn toggle(input: &str, choice: Choice) -> Result<(String, Arc<Config>), String> {
     let config = file::validate(input)?;
     let (section, key) = choice.key();
+    patch(
+        input,
+        section,
+        key,
+        Some(toml_edit::Value::from(!choice.value(&config))),
+    )
+}
+
+fn patch(
+    input: &str,
+    section: &str,
+    key: &str,
+    value: Option<toml_edit::Value>,
+) -> Result<(String, Arc<Config>), String> {
     let mut document: toml_edit::DocumentMut = input
         .parse()
         .map_err(|error: toml_edit::TomlError| error.to_string())?;
-    let item = &mut document[section][key];
-    let mut value = toml_edit::Value::from(!choice.value(&config));
-    if let Some(previous) = item.as_value() {
-        *value.decor_mut() = previous.decor().clone();
+    let item = document
+        .entry(section)
+        .or_insert(toml_edit::Item::Table(toml_edit::Table::new()));
+    let table = item
+        .as_table_like_mut()
+        .ok_or_else(|| format!("{section} must be a TOML table."))?;
+    if let Some(mut value) = value {
+        if let Some(previous) = table.get(key).and_then(toml_edit::Item::as_value) {
+            *value.decor_mut() = previous.decor().clone();
+        }
+        table.insert(key, toml_edit::Item::Value(value));
+    } else {
+        table.remove(key);
     }
-    *item = toml_edit::Item::Value(value);
     let text = document.to_string();
     let config = Arc::new(file::validate(&text)?);
     Ok((text, config))
-}
-
-fn toggle_button<'a>(
-    label: &str,
-    choice: Choice,
-    choice_config: Option<&Config>,
-    theme: &'a Theme,
-    active: bool,
-) -> Element<'a, Message> {
-    let value = choice_config.map(|config| choice.value(config));
-    let label = match value {
-        Some(true) => format!("{label}: on"),
-        Some(false) => format!("{label}: off"),
-        None => label.to_owned(),
-    };
-    button(text(label))
-        .style(style::control(theme, value == Some(true)))
-        .on_press_maybe(active.then_some(Message::Toggle(choice)))
-        .into()
 }
 
 fn restart_required(startup: &Config, candidate: &Config) -> bool {
@@ -413,6 +628,69 @@ mod tests {
         assert!(changed.contains("use_24_hour = false"));
         assert!(config.clock.show_seconds);
         assert!(!config.clock.use_24_hour);
+    }
+
+    #[test]
+    fn settings_fields_patch_one_leaf_and_keep_existing_comment_and_inline_table() {
+        let source = "# user preferences\nbar = { height = 38, padding = 8 } # dock\n[theme]\naccent = \"#88C0D0\" # my color\n";
+        let (draft, preview) = patch(
+            source,
+            "bar",
+            "padding",
+            Field::Padding.toml_value("9").unwrap(),
+        )
+        .unwrap();
+        assert_eq!(preview.bar.padding, 9);
+        assert!(draft.contains("height = 38"));
+        assert!(draft.contains("# dock"));
+        assert!(draft.contains("# my color"));
+
+        let (draft, preview) = patch(
+            &draft,
+            "theme",
+            "accent",
+            Field::Accent.toml_value("#C77840").unwrap(),
+        )
+        .unwrap();
+        assert_eq!(preview.theme.accent, Rgb(199, 120, 64));
+        assert!(draft.contains("accent = \"#C77840\" # my color"));
+        assert!(
+            patch(
+                &draft,
+                "bar",
+                "height",
+                Field::Height.toml_value("99999").unwrap()
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn editor_change_preview_does_not_modify_running_settings() {
+        let mut settings = Settings::new(PathBuf::from("unused.toml"), Config::default());
+        let theme = config::parse("[theme]\naccent_source = \"wallpaper\"").unwrap();
+        let update = settings.update(Message::Preview(0, Ok(Arc::new(theme))));
+        assert!(update.apply.is_none());
+        assert_eq!(
+            settings.draft().theme.accent_source,
+            AccentSource::Wallpaper
+        );
+        assert_eq!(
+            settings.current.theme.accent_source,
+            AccentSource::Configured
+        );
+        settings.invalidate_preview();
+        let invalid = settings.update(Message::Preview(1, Err("draft invalid".into())));
+        assert!(invalid.apply.is_none());
+        assert_eq!(
+            settings.draft().theme.accent_source,
+            AccentSource::Wallpaper
+        );
+        settings.update(Message::Preview(0, Ok(Arc::new(Config::default()))));
+        assert_eq!(
+            settings.draft().theme.accent_source,
+            AccentSource::Wallpaper
+        );
     }
 
     #[test]

@@ -16,7 +16,10 @@ use iced_exwlshell::reexport::{
 };
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 
-use crate::{config, ui::style};
+use crate::{
+    config,
+    ui::{accent, style},
+};
 
 const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_DIMENSION: u32 = 8192;
@@ -38,6 +41,7 @@ pub(crate) struct Action {
 pub(crate) struct DecodedImage {
     handle: widget_image::Handle,
     pixels: u64,
+    accent: Option<config::Rgb>,
 }
 
 enum ImageState {
@@ -84,10 +88,7 @@ impl Wallpaper {
     }
 
     pub fn output_changed(&mut self, output_id: u32, name: Option<&str>) -> Action {
-        let image = name
-            .and_then(|name| self.config.outputs.get(name))
-            .or(self.config.image.as_ref())
-            .map(|path| self.config_dir.join(path));
+        let image = self.image_path(&self.config, name);
         let mut open = None;
         let output = self.outputs.entry(output_id).or_insert_with(|| {
             let id = Id::unique();
@@ -220,6 +221,28 @@ impl Wallpaper {
         )
     }
 
+    fn image_path(&self, config: &config::Wallpaper, output: Option<&str>) -> Option<PathBuf> {
+        output
+            .and_then(|name| config.outputs.get(name))
+            .or(config.image.as_ref())
+            .map(|path| self.config_dir.join(path))
+    }
+
+    pub fn current_accent(&self, output: Option<&str>) -> Option<config::Rgb> {
+        self.accent(&self.config, output)
+    }
+
+    pub fn accent(&self, config: &config::Wallpaper, output: Option<&str>) -> Option<config::Rgb> {
+        if !config.enabled {
+            return None;
+        }
+        let path = self.image_path(config, output)?;
+        match self.images.get(&path)? {
+            ImageState::Ready(image) => image.accent,
+            _ => None,
+        }
+    }
+
     pub fn view(&self, id: Id, theme: &config::Theme) -> Option<Element<'_, Message>> {
         let output = self.outputs.values().find(|output| output.id == id)?;
         let background = style::color(self.config.background.unwrap_or(theme.background));
@@ -278,9 +301,11 @@ fn decode_image(path: &Path) -> Result<DecodedImage, String> {
     let rgba = DynamicImage::from_decoder(decoder)
         .map_err(|error| error.to_string())?
         .into_rgba8();
+    let accent = accent::sample(rgba.as_raw(), width, height);
     Ok(DecodedImage {
         handle: widget_image::Handle::from_rgba(width, height, rgba.into_raw()),
         pixels,
+        accent,
     })
 }
 
@@ -373,6 +398,7 @@ DP-4 = "fourth.png""#,
                 Ok(DecodedImage {
                     handle: widget_image::Handle::from_rgba(1, 1, vec![0; 4]),
                     pixels: MAX_PIXELS,
+                    accent: None,
                 }),
             )
         };
