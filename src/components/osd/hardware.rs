@@ -23,6 +23,7 @@ const DISCOVERY_INTERVAL: Duration = Duration::from_secs(10);
 const BACKLIGHT_FALLBACK: Duration = Duration::from_secs(1);
 const MAX_DEVICES: usize = 512;
 const MAX_UEVENT_BYTES: usize = 8192;
+const LOCK_KEYS: [LockKey; 3] = [LockKey::Caps, LockKey::Num, LockKey::Scroll];
 
 #[derive(Clone, Copy, Debug, Hash)]
 pub(super) struct Sources {
@@ -40,6 +41,35 @@ enum Device {
 struct Monitor {
     devices: BTreeMap<PathBuf, Device>,
     readings: BTreeMap<PathBuf, u16>,
+    locks: [Option<bool>; LOCK_KEYS.len()],
+}
+
+#[derive(Clone, Copy, Default)]
+struct LockReadings {
+    counts: [usize; 2],
+    changed: [bool; 2],
+    continuous: bool,
+}
+
+impl LockReadings {
+    fn observe(&mut self, current: u16, previous: Option<u16>) {
+        let state = usize::from(current != 0);
+        self.counts[state] += 1;
+        self.changed[state] |= previous.is_some_and(|previous| previous != current);
+        self.continuous |= previous.is_some();
+    }
+
+    fn resolve(self, previous: Option<bool>) -> Option<bool> {
+        // A new group establishes a silent majority baseline. After that, an
+        // agreeing change can come from a single working LED among stale mirrors.
+        match (previous, self.counts, self.changed) {
+            (Some(previous), _, [false, false]) => Some(previous),
+            (Some(_), _, [true, false]) => Some(false),
+            (Some(_), _, [false, true]) => Some(true),
+            (_, [off, on], _) if off != on => Some(on > off),
+            _ => previous,
+        }
+    }
 }
 
 pub(super) fn subscribe(sources: &Sources) -> impl Stream<Item = Event> + use<> {
@@ -183,25 +213,34 @@ impl Monitor {
         }
         let mut readings = BTreeMap::new();
         let mut events = Vec::new();
+        let mut locks = [LockReadings::default(); LOCK_KEYS.len()];
         for (path, device) in &self.devices {
             let Some(current) = read_device(path, *device) else {
                 continue;
             };
-            if let Some(&old) = self.readings.get(path)
-                && current != old
-            {
-                let event = match device {
-                    Device::Backlight => Event::Brightness(current),
-                    Device::Lock(key) => Event::Lock {
-                        key: *key,
-                        enabled: current != 0,
-                    },
-                };
-                if !events.contains(&event) {
-                    events.push(event);
+            let previous = self.readings.get(path).copied();
+            match device {
+                Device::Backlight if previous.is_some_and(|old| old != current) => {
+                    let event = Event::Brightness(current);
+                    if !events.contains(&event) {
+                        events.push(event);
+                    }
                 }
+                Device::Lock(key) => locks[*key as usize].observe(current, previous),
+                _ => {}
             }
             readings.insert(path.clone(), current);
+        }
+        for key in LOCK_KEYS {
+            let index = key as usize;
+            let previous = self.locks[index].filter(|_| locks[index].continuous);
+            let current = locks[index].resolve(previous);
+            if let (Some(previous), Some(enabled)) = (previous, current)
+                && previous != enabled
+            {
+                events.push(Event::Lock { key, enabled });
+            }
+            self.locks[index] = current;
         }
         self.readings = readings;
         events
@@ -345,6 +384,98 @@ mod tests {
             ]
         );
         assert!(monitor.poll(SOURCES, root, false).is_empty());
+    }
+
+    #[test]
+    fn first_caps_lock_transition_is_not_replaced_by_a_num_lock_mirror_catching_up() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let caps = write_device(root, "leds/input1::capslock", "0");
+        let num = write_device(root, "leds/input1::numlock", "1");
+        let num_mirror = write_device(root, "leds/input2::numlock", "1");
+        let stale_num = write_device(root, "leds/input3::numlock", "0");
+        let mut monitor = Monitor::default();
+        assert!(monitor.poll(SOURCES, root, true).is_empty());
+
+        fs::write(caps.join("brightness"), "1").unwrap();
+        fs::write(stale_num.join("brightness"), "1").unwrap();
+        assert_eq!(
+            monitor.poll(SOURCES, root, false),
+            vec![Event::Lock {
+                key: LockKey::Caps,
+                enabled: true,
+            }]
+        );
+
+        for device in [num, num_mirror, stale_num] {
+            fs::write(device.join("brightness"), "0").unwrap();
+        }
+        assert_eq!(
+            monitor.poll(SOURCES, root, false),
+            vec![Event::Lock {
+                key: LockKey::Num,
+                enabled: false,
+            }]
+        );
+    }
+
+    #[test]
+    fn one_changing_lock_led_stays_responsive_with_a_lagging_mirror() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let caps = write_device(root, "leds/input1::capslock", "0");
+        let caps_mirror = write_device(root, "leds/input2::capslock", "0");
+        let mut monitor = Monitor::default();
+        assert!(monitor.poll(SOURCES, root, true).is_empty());
+
+        let toggle = |monitor: &mut Monitor, enabled: bool| {
+            fs::write(caps.join("brightness"), if enabled { "1" } else { "0" }).unwrap();
+            assert_eq!(
+                monitor.poll(SOURCES, root, false),
+                vec![Event::Lock {
+                    key: LockKey::Caps,
+                    enabled,
+                }]
+            );
+        };
+        toggle(&mut monitor, true);
+        toggle(&mut monitor, false);
+        toggle(&mut monitor, true);
+
+        fs::write(caps_mirror.join("brightness"), "1").unwrap();
+        assert!(monitor.poll(SOURCES, root, false).is_empty());
+        toggle(&mut monitor, false);
+    }
+
+    #[test]
+    fn lock_led_hotplug_and_conflicting_deltas_stay_silent() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let num = write_device(root, "leds/input1::numlock", "0");
+        let mut monitor = Monitor::default();
+        assert!(monitor.poll(SOURCES, root, true).is_empty());
+
+        let mirror = write_device(root, "leds/input2::numlock", "1");
+        assert!(monitor.poll(SOURCES, root, true).is_empty());
+        fs::write(num.join("brightness"), "1").unwrap();
+        fs::write(mirror.join("brightness"), "0").unwrap();
+        assert!(monitor.poll(SOURCES, root, false).is_empty());
+
+        fs::remove_dir_all(mirror).unwrap();
+        assert!(monitor.poll(SOURCES, root, true).is_empty());
+        fs::remove_dir_all(num).unwrap();
+        assert!(monitor.poll(SOURCES, root, true).is_empty());
+
+        let replacement = write_device(root, "leds/input3::numlock", "1");
+        assert!(monitor.poll(SOURCES, root, true).is_empty());
+        fs::write(replacement.join("brightness"), "0").unwrap();
+        assert_eq!(
+            monitor.poll(SOURCES, root, false),
+            vec![Event::Lock {
+                key: LockKey::Num,
+                enabled: false,
+            }]
+        );
     }
 
     #[test]
