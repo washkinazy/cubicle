@@ -85,6 +85,7 @@ impl Tab {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Action {
     ControlCenter,
+    Wallpaper,
     Clipboard,
     Notifications,
     KeepAwake,
@@ -95,6 +96,7 @@ impl Action {
     fn label(self) -> &'static str {
         match self {
             Self::ControlCenter => "Control Center",
+            Self::Wallpaper => "Wallpaper",
             Self::Clipboard => "Clipboard history",
             Self::Notifications => "Notification history",
             Self::KeepAwake => "Toggle Keep Awake",
@@ -188,6 +190,7 @@ impl Launcher {
                 .control_center
                 .then_some(Action::ControlCenter),
         );
+        actions.push(Action::Wallpaper);
         actions.extend(config.clipboard.enabled.then_some(Action::Clipboard));
         actions.extend(
             config

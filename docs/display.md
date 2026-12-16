@@ -1,10 +1,10 @@
 # Night Light and wallpaper
 
-These features run inside Cubicle. Enable either section in your `config.toml`, validate with `cubicle check-config`, and restart Cubicle.
+Cubicle manages Night Light and wallpaper through the bar. Use `cubicle check-config` to validate your display settings.
 
 ## Night Light
 
-With Night Light enabled, open **Controls** to switch warmth on or off or select **Automatic** to return to the schedule. When `modules.control_center = false`, left-click the **Night Light** bar button to toggle warmth and right-click to return to the schedule. Without a schedule, automatic mode keeps warmth off. A manual setting lasts until a restart or until you switch back to automatic mode.
+Enable Night Light in `config.toml` and restart Cubicle. Open **Controls** to switch warmth on or off or select **Automatic** to return to the schedule. When `modules.control_center = false`, left-click the **Night Light** bar button to toggle warmth and right-click to return to the schedule. Without a schedule, automatic mode keeps warmth off. A manual setting lasts until a restart or until you switch back to automatic mode.
 
 ```toml
 [night_light]
@@ -36,17 +36,20 @@ Cubicle calculates the sun's position locally and checks it at minute boundaries
 
 ## Wallpaper
 
+Open **Controls → Wallpaper**, or search for **Wallpaper** in the launcher. When Control Center is disabled, use **Wallpaper** directly in the bar. Browse a folder, select a PNG or JPEG, and click **Apply** after its preview loads. The picker enables wallpaper and updates the default image immediately. Per-output overrides still take precedence.
+
+The picker saves to `wallpaper.toml` beside your main configuration. You can edit that file directly to choose a fit, set a fallback color, add per-output images, or disable Cubicle's wallpaper. Valid edits apply without restarting. [Wallpaper template](../wallpaper.example.toml)
+
 ```toml
-[wallpaper]
 enabled = true
 image = "wallpapers/default.png"
 fit = "cover"
 background = "#2E3440"
 
-[wallpaper.outputs]
+[outputs]
 "DP-1" = "wallpapers/desk.png"
 ```
 
-The default image applies to all outputs without an override. Paths may be absolute or relative to the config file's directory. PNG images can be at most 32 MiB, 8192 pixels on either side, and 16 million pixels total. Cubicle decodes one image at a time and caches up to 48 million pixels across the connected outputs. It uses the configured background color for an unset or unreadable image, or when an image exceeds the cache budget. Without a wallpaper background color, Cubicle uses `theme.background`.
+The default image applies to all outputs without an override. Paths may be absolute or relative to the wallpaper file's directory. PNG and JPEG images can be at most 32 MiB, 8192 pixels on either side, and 16 million pixels total. Cubicle decodes one image at a time and caches up to 48 million pixels across the connected outputs. It uses the configured background color for an unset or unreadable image, or when an image exceeds the cache budget. Without a wallpaper background color, Cubicle uses `theme.background`.
 
 The wallpaper opens at the Wayland background layer, leaves the panel's usable area intact, and allows pointer input to pass through. If another background tool is running, stop it when switching to Cubicle.

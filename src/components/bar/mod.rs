@@ -90,6 +90,7 @@ pub(crate) enum Message {
     OpenLauncher,
     OpenClipboard,
     OpenControlCenter,
+    OpenWallpaper,
 }
 
 pub(crate) enum Action {
@@ -111,6 +112,7 @@ pub(crate) enum Action {
     OpenLauncher,
     OpenClipboard,
     OpenControlCenter,
+    OpenWallpaper,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -343,6 +345,7 @@ impl Bar {
             Message::OpenLauncher => return Action::OpenLauncher,
             Message::OpenClipboard => return Action::OpenClipboard,
             Message::OpenControlCenter => return Action::OpenControlCenter,
+            Message::OpenWallpaper => return Action::OpenWallpaper,
             Message::ToggleAwake(timed) => return Action::ToggleAwake(timed),
             Message::ToggleNotifications => return Action::ToggleNotifications,
             Message::Tick => self.now = LocalTime::now(),
@@ -567,7 +570,12 @@ impl Bar {
             .align_y(Alignment::Center)
             .spacing(self.settings.spacing);
         }
-        let mut controls = Row::new();
+        let mut controls = row![
+            button(text("Wallpaper").size(13))
+                .on_press(Message::OpenWallpaper)
+                .style(style::control(&self.theme, false))
+                .padding([4, 8])
+        ];
         if self.clipboard_enabled {
             controls = controls.push(
                 button(text("Clipboard").size(13))

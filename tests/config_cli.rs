@@ -56,3 +56,35 @@ fn init_prefers_absolute_xdg_directory_and_explicit_path() {
     init(Some(&explicit));
     assert_eq!(fs::read_to_string(explicit).unwrap(), EXAMPLE);
 }
+
+#[test]
+fn check_config_reads_only_the_selected_configs_optional_wallpaper_sibling() {
+    let dir = tempfile::tempdir().unwrap();
+    let config_directory = dir.path().join("custom");
+    fs::create_dir(&config_directory).unwrap();
+    let main = config_directory.join("shell.toml");
+    let wallpaper = config_directory.join("wallpaper.toml");
+    fs::write(&main, "[bar]\nheight = 44\n").unwrap();
+    fs::write(dir.path().join("wallpaper.toml"), "invalid").unwrap();
+    let check = || {
+        Command::new(env!("CARGO_BIN_EXE_cubicle"))
+            .arg("--config")
+            .arg(&main)
+            .arg("check-config")
+            .output()
+            .unwrap()
+    };
+    assert!(check().status.success());
+    assert!(!wallpaper.exists());
+
+    fs::write(&wallpaper, "fit = \"invalid\"\n").unwrap();
+    let invalid = check();
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("wallpaper.toml"));
+
+    let example = include_str!("../wallpaper.example.toml");
+    fs::write(&wallpaper, example).unwrap();
+    assert!(check().status.success());
+    assert_eq!(fs::read_to_string(&wallpaper).unwrap(), example);
+    assert_eq!(fs::read_to_string(&main).unwrap(), "[bar]\nheight = 44\n");
+}

@@ -1,6 +1,6 @@
 use std::{
     ffi::OsStr,
-    fs::File,
+    fs::{File, Metadata},
     io::{self, Read},
     mem::MaybeUninit,
     os::unix::ffi::OsStrExt,
@@ -19,7 +19,7 @@ use crate::local_fd;
 
 use super::{Clock, Theme};
 
-const MAX_CONFIG_BYTES: usize = 256 * 1024;
+pub(super) const MAX_CONFIG_BYTES: usize = 256 * 1024;
 
 #[derive(Clone, Debug)]
 pub(crate) struct LiveConfig {
@@ -29,24 +29,46 @@ pub(crate) struct LiveConfig {
     pub bar_spacing: u32,
 }
 
-fn read(path: &Path) -> Result<Option<LiveConfig>, String> {
-    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK;
+pub(super) fn read_source(path: &Path, follow: bool) -> io::Result<Option<(String, Metadata)>> {
+    let mut flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    if !follow {
+        flags |= OFlags::NOFOLLOW;
+    }
     let file = match unix::open(path, flags, Mode::empty()).map_err(io::Error::from) {
         Ok(fd) => File::from(fd),
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.to_string()),
+        Err(error) => return Err(error),
     };
-    let metadata = file.metadata().map_err(|error| error.to_string())?;
+    let metadata = file.metadata()?;
     if !metadata.is_file() || metadata.len() > MAX_CONFIG_BYTES as u64 {
-        return Err("expected a regular TOML file of at most 256 KiB".into());
+        return Err(io::Error::other(
+            "expected a regular TOML file of at most 256 KiB",
+        ));
+    }
+    if !follow {
+        match unix::fgetxattr_query(&file, "system.posix_acl_access") {
+            Ok(_) => {
+                return Err(io::Error::other(
+                    "edit configurations with a POSIX access ACL by hand",
+                ));
+            }
+            Err(Errno::NODATA | Errno::NOTSUP) => {}
+            Err(error) => return Err(error.into()),
+        }
     }
     let mut source = String::new();
     file.take(MAX_CONFIG_BYTES as u64 + 1)
-        .read_to_string(&mut source)
-        .map_err(|error| error.to_string())?;
+        .read_to_string(&mut source)?;
     if source.len() > MAX_CONFIG_BYTES {
-        return Err("configuration exceeds 256 KiB".into());
+        return Err(io::Error::other("configuration exceeds 256 KiB"));
     }
+    Ok(Some((source, metadata)))
+}
+
+fn read(path: &Path) -> Result<Option<LiveConfig>, String> {
+    let Some((source, _)) = read_source(path, true).map_err(|error| error.to_string())? else {
+        return Ok(None);
+    };
     let config = super::parse(&source).map_err(|_| "configuration failed validation")?;
     Ok(Some(LiveConfig {
         theme: config.theme,
@@ -59,6 +81,13 @@ fn read(path: &Path) -> Result<Option<LiveConfig>, String> {
 pub(crate) fn stream(
     path: &Path,
 ) -> impl iced::futures::Stream<Item = Result<Option<LiveConfig>, String>> + use<> {
+    stream_with(path, read)
+}
+
+pub(super) fn stream_with<T: Send + 'static>(
+    path: &Path,
+    read: fn(&Path) -> Result<T, String>,
+) -> impl iced::futures::Stream<Item = Result<T, String>> + use<T> {
     let path = path.to_path_buf();
     stream::channel(1, async move |mut output| {
         loop {

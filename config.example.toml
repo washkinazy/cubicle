@@ -84,17 +84,8 @@ temperature = 4500 # Kelvin, 2000–6500
 # latitude = 51.507
 # longitude = -0.127
 
-[wallpaper]
-# Paint a native background on each connected output.
-enabled = false
-fit = "cover" # cover, contain, or fill
-# PNG paths can be absolute or relative to this config file.
-# image = "wallpapers/default.png"
-# background = "#2E3440" # falls back to theme.background
-
-# Wallpaper overrides keyed by Wayland output name.
-# [wallpaper.outputs]
-# "DP-1" = "wallpapers/main.png"
+# Wallpaper settings belong in wallpaper.toml beside this file.
+# See wallpaper.example.toml or open Wallpaper in Cubicle.
 
 [clipboard]
 # Store regular clipboard text in memory while Cubicle runs.
