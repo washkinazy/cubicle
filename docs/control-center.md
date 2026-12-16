@@ -1,6 +1,6 @@
 # Control Center
 
-Select **Controls** in the bar to adjust audio and session settings. The button shows output volume and adds indicators while the microphone is muted, Do Not Disturb is active, Keep Awake is active, or Night Light is warming a display. Close the popover with **Close**, Escape, or the same bar button.
+Select **Controls** in the bar to adjust audio and session settings. The button shows output volume and adds indicators while the microphone is muted, Do Not Disturb is active, Keep Awake is active, or Night Light is warming a display. Click outside the popover, press Escape, or select **Close** to dismiss it.
 
 - **Output** changes volume in five-point steps and toggles output mute. Volume changes preserve channel balance and stop increasing when a channel reaches 100%.
 - **Microphone** toggles mute for the default input device.

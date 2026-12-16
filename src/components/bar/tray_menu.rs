@@ -3,12 +3,9 @@ use iced::{
     widget::{button, column, container, rule, scrollable, text},
     window::{self, Id},
 };
-use iced_exwlshell::{
-    actions::IcedNewPopupSettings,
-    reexport::{PixelSize, PopupAnchor, PopupGravity, Position as PopupPosition},
-};
+use iced_exwlshell::reexport::PixelSize;
 
-use super::{Action, Bar, Message, Position, TrayAction};
+use super::{Action, Bar, Message, TrayAction};
 use crate::{
     components::tray::{Item, MenuEntry, Toggle, Tray},
     config::Theme,
@@ -169,27 +166,13 @@ impl Bar {
     }
 
     fn open_tray_window(&mut self, count: usize) -> Action {
-        let (Some(parent), Some(menu)) = (self.panel_id(), &mut self.tray_menu) else {
+        let height = (count as u32 * 33 + 16).clamp(118, 412);
+        let (Some(settings), Some(menu)) = (
+            self.right_popup(PixelSize::px(WIDTH, height)),
+            &mut self.tray_menu,
+        ) else {
             return Action::None;
         };
-        let (anchor, gravity, y) = match self.settings.position {
-            Position::Top => (
-                PopupAnchor::BottomRight,
-                PopupGravity::BottomLeft,
-                self.settings.height as i32 - 1,
-            ),
-            Position::Bottom => (PopupAnchor::TopRight, PopupGravity::TopLeft, 0),
-        };
-        let height = (count as u32 * 33 + 16).clamp(118, 412);
-        let right = (self.panel_width.round() as i32 - i32::from(self.settings.padding)).max(0);
-        let settings = IcedNewPopupSettings::new(
-            parent,
-            PixelSize::px(WIDTH, height),
-            PopupPosition::new(right, y),
-            PixelSize::px(1, 1),
-        )
-        .anchor(anchor)
-        .gravity(gravity);
         let id = Id::unique();
         menu.popup = Some(id);
         Action::OpenPopup { id, settings }
