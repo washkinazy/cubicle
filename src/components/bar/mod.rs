@@ -87,6 +87,7 @@ pub(crate) enum Message {
     ToggleAwake(bool),
     ToggleNotifications,
     NightLight { reset: bool },
+    ToggleNightLightPause,
     OpenLauncher,
     OpenClipboard,
     OpenControlCenter,
@@ -109,6 +110,7 @@ pub(crate) enum Action {
     NightLight {
         reset: bool,
     },
+    ToggleNightLightPause,
     OpenLauncher,
     OpenClipboard,
     OpenControlCenter,
@@ -336,6 +338,7 @@ impl Bar {
         match message {
             Message::OpenPanel => return self.open_panel(),
             Message::NightLight { reset } => return Action::NightLight { reset },
+            Message::ToggleNightLightPause => return Action::ToggleNightLightPause,
             Message::OpenLauncher => return Action::OpenLauncher,
             Message::OpenClipboard => return Action::OpenClipboard,
             Message::OpenControlCenter => return Action::OpenControlCenter,
@@ -589,7 +592,12 @@ impl Bar {
                     .style(style::control(&self.theme, control_center_open))
                     .padding([4, 8]),
             ]
-            .extend(self.tray_items.iter().map(|item| item.view(&self.theme)))
+            .extend(
+                self.night_light_status
+                    .and_then(|status| night_light_view::paused(status, &self.theme))
+                    .into_iter()
+                    .chain(self.tray_items.iter().map(|item| item.view(&self.theme))),
+            )
             .align_y(Alignment::Center)
             .spacing(self.settings.spacing);
         }

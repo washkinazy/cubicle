@@ -38,6 +38,7 @@ pub(crate) enum Icon {
     KeepAwakeTimed,
     Idle,
     NightLight,
+    NightLightPaused,
     Previous,
     Next,
     VolumeLow,
@@ -51,7 +52,7 @@ pub(crate) enum Icon {
 }
 
 impl Icon {
-    const ALL: [Self; 20] = [
+    const ALL: [Self; 21] = [
         Self::Launcher,
         Self::Controls,
         Self::Wallpaper,
@@ -62,6 +63,7 @@ impl Icon {
         Self::KeepAwakeTimed,
         Self::Idle,
         Self::NightLight,
+        Self::NightLightPaused,
         Self::Previous,
         Self::Next,
         Self::VolumeLow,
@@ -98,6 +100,7 @@ impl Icon {
             Self::KeepAwakeTimed => '\u{f051b}',
             Self::Idle => '\u{f04b2}',
             Self::NightLight => '\u{f0594}',
+            Self::NightLightPaused => '\u{f14e4}',
             Self::Previous => '\u{f0141}',
             Self::Next => '\u{f0142}',
             Self::VolumeLow => '\u{f057f}',

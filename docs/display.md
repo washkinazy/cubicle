@@ -18,6 +18,24 @@ end = "07:00"
 
 The two times use your local 24-hour clock and must differ. This example applies warmth from 21:00 until 07:00 the next morning. The service only holds gamma control while it applies warmth and releases it so the compositor can restore the display. The control shows availability and how many displays received the adjustment. Gamma control requires a compatible compositor and display backend. It is exclusive per output, so stop other color-temperature tools such as Gammastep before switching that output to Cubicle. [Wayland gamma control](https://wayland.app/protocols/wlr-gamma-control-unstable-v1)
 
+### Pause or resume from a keybind
+
+`cubicle night-light toggle` sends a request to the running Cubicle session. With a fixed or solar schedule, the shortcut pauses Night Light and the next press resumes the schedule. This follows Gammastep's toggle behavior and works during the day as well as at night. With no schedule, the shortcut toggles manual warmth. [Gammastep release notes](https://sources.debian.org/src/gammastep/2.0.9-1/NEWS.md)
+
+With Control Center enabled, the bar shows a separate Night Light icon while warmth is explicitly off. Click it to resume the schedule or turn manual warmth back on. Normal automatic operation stays in Control Center, including daytime when warmth is off. Set `night_light.enabled = true` and restart Cubicle before using the shortcut.
+
+In Umbriel, add this to your bindings table.
+
+```toml
+"Mod+Shift+G" = { action = "spawn cubicle night-light toggle", repeat = false }
+```
+
+In niri, add this to your `binds` block.
+
+```kdl
+Mod+Shift+G repeat=false hotkey-overlay-title="Toggle Night Light" { spawn "cubicle" "night-light" "toggle"; }
+```
+
 ### Follow sunset and sunrise
 
 Use `[night_light.solar]` in place of `[night_light.schedule]` to apply warmth between sunset and sunrise. Set `source = "geoclue"` to get an approximate location from the system GeoClue service.
