@@ -84,6 +84,15 @@ mod tests {
     use super::*;
     use zbus::fdo::DBusProxy;
 
+    struct NotificationsStub;
+
+    #[zbus::interface(name = "org.freedesktop.Notifications")]
+    impl NotificationsStub {
+        fn get_capabilities(&self) -> Vec<&'static str> {
+            Vec::new()
+        }
+    }
+
     #[tokio::test]
     #[ignore = "requires a private session D-Bus"]
     async fn launcher_control_round_trip() {
@@ -101,7 +110,12 @@ mod tests {
                 )
                 .await
                 .unwrap();
-            let client = Connection::session().await.unwrap();
+            let client = Builder::session()
+                .unwrap()
+                .method_timeout(BUS_TIMEOUT)
+                .build()
+                .await
+                .unwrap();
             let bus = DBusProxy::new(&client).await.unwrap();
             let (blocked, _) = mpsc::channel(1);
             assert!(matches!(
@@ -121,7 +135,14 @@ mod tests {
             incumbent.release_name(NAME).await.unwrap();
             let (sender, mut requests) = mpsc::channel(1);
             let launcher = connect(sender).await.unwrap();
-            let notification_service = Connection::session().await.unwrap();
+            // Builder waits for the object server before the fake peer owns its name.
+            let notification_service = Builder::session()
+                .unwrap()
+                .serve_at("/org/freedesktop/Notifications", NotificationsStub)
+                .unwrap()
+                .build()
+                .await
+                .unwrap();
             notification_service
                 .request_name_with_flags(
                     "org.freedesktop.Notifications",
@@ -133,7 +154,15 @@ mod tests {
             let wrong_route = Proxy::new(&client, "org.freedesktop.Notifications", PATH, NAME)
                 .await
                 .unwrap();
-            assert!(wrong_route.call::<_, _, ()>("Open", &()).await.is_err());
+            let rejection = wrong_route
+                .call::<_, _, ()>("Open", &())
+                .await
+                .expect_err("the notification service accepted the launcher shortcut");
+            assert!(
+                matches!(&rejection, zbus::Error::MethodError(name, ..)
+                    if name.as_str() == "org.freedesktop.DBus.Error.UnknownObject"),
+                "expected UnknownObject from the notification service, got {rejection:?}",
+            );
             assert!(matches!(
                 requests.try_recv(),
                 Err(mpsc::error::TryRecvError::Empty)
@@ -142,7 +171,7 @@ mod tests {
             let shortcut = Proxy::new(&client, NAME, PATH, NAME).await.unwrap();
             shortcut.call::<_, _, ()>("Open", &()).await.unwrap();
             shortcut.call::<_, _, ()>("Open", &()).await.unwrap();
-            assert_eq!(requests.recv().await, Some(()));
+            assert_eq!(requests.try_recv(), Ok(()));
             assert!(matches!(
                 requests.try_recv(),
                 Err(mpsc::error::TryRecvError::Empty)
