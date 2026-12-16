@@ -24,6 +24,25 @@ fmt:
 fmt-check:
     cargo fmt --all -- --check
 
+# Check that both Cargo files agree on the Cubicle version.
+version-check:
+    python3 scripts/version.py check
+
+# Prepare the patch or minor version for a pull request title.
+prepare-pr title:
+    git fetch origin main
+    python3 scripts/version.py prepare -- "$1"
+
+# Explicitly prepare the next major version for a release pull request.
+version-major:
+    git fetch origin main
+    python3 scripts/version.py major
+
+# Fast-forward local main and fetch release tags after a merge.
+sync-main:
+    git switch main
+    git pull --ff-only --tags origin main
+
 # Run Clippy with warnings treated as errors.
 lint:
     cargo clippy --locked --all-targets -- -D warnings
@@ -33,7 +52,7 @@ test:
     cargo test --locked
 
 # Run formatting, lint, build, and test checks.
-check: fmt-check lint build test
+check: version-check fmt-check lint build test
 
 # Validate the current config or a file selected with --config.
 check-config *args:

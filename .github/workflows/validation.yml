@@ -3,6 +3,7 @@ name: Validation
 on:
   pull_request:
     branches: [main]
+    types: [opened, reopened, synchronize, edited]
   push:
     branches: [main]
   merge_group:
@@ -21,6 +22,21 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check Cubicle version
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            python3 scripts/version.py check --base="$PR_BASE" --title="$PR_TITLE"
+          else
+            python3 scripts/version.py check
+          fi
+
+      - name: Test version preparation
+        run: python3 scripts/test_version.py
 
       - name: Install system dependencies
         run: |
@@ -62,3 +78,55 @@ jobs:
 
       - name: Test the Night Light shortcut on a private D-Bus session
         run: dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo +stable test --locked night_light_toggle_round_trip -- --ignored
+
+  release:
+    name: Publish Cubicle release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: cubicle-release-${{ github.sha }}
+      cancel-in-progress: false
+
+    steps:
+      - name: Check out validated main commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Publish version tag and GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 scripts/version.py check --number)
+          tag="v$version"
+          repo="$GITHUB_REPOSITORY"
+          tag_ref="repos/$repo/git/ref/tags/$tag"
+
+          if ! object=$(gh api "$tag_ref" --jq '.object | [.type, .sha] | @tsv' 2>/dev/null); then
+            gh api --method POST "repos/$repo/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null || :
+            object=$(gh api "$tag_ref" --jq '.object | [.type, .sha] | @tsv')
+          fi
+
+          read -r kind sha <<< "$object"
+          while [ "$kind" = tag ]; do
+            object=$(gh api "repos/$repo/git/tags/$sha" --jq '.object | [.type, .sha] | @tsv')
+            read -r kind sha <<< "$object"
+          done
+          if [ "$kind" != commit ] || [ "$sha" != "$GITHUB_SHA" ]; then
+            printf 'Tag %s already points to %s, expected commit %s\n' "$tag" "$sha" "$GITHUB_SHA" >&2
+            exit 1
+          fi
+
+          if draft=$(gh release view "$tag" --repo "$repo" --json isDraft --jq '.isDraft' 2>/dev/null); then
+            if [ "$draft" != false ]; then
+              printf 'Release %s already exists as a draft. Publish that draft and rerun validation.\n' "$tag" >&2
+              exit 1
+            fi
+          else
+            gh release create "$tag" --repo "$repo" --verify-tag --title "Cubicle $tag" --generate-notes
+          fi
