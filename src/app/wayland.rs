@@ -8,7 +8,7 @@ use wayland_client::{
 
 use crate::config;
 
-// iced_exwlshell 0.20 binds layer shell versions 3 through 4.
+// iced_exwlshell binds layer shell versions 3 through 4.
 const LAYER_SHELL_MIN_VERSION: u32 = 3;
 
 struct Probe;

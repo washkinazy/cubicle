@@ -6,10 +6,7 @@ use std::{
 };
 
 use tokio::time::timeout;
-use zbus::{
-    Connection,
-    zvariant::{Array, Dict, OwnedValue, Value},
-};
+use zbus::{Array, Connection, Dict, OwnedVariant, Variant};
 
 use super::{Item, bounded_body};
 
@@ -29,7 +26,7 @@ const PROPS: [&str; 7] = [
     "children-display",
 ];
 
-type RawLayout = (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>);
+type RawLayout = (i32, HashMap<String, OwnedVariant>, Vec<OwnedVariant>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Toggle {
@@ -101,7 +98,7 @@ pub(super) async fn click(bus: &Connection, item: &Item, id: i32) -> zbus::Resul
             path.as_str(),
             Some(MENU),
             "Event",
-            &(id, "clicked", Value::from(0_i32), 0_u32),
+            &(id, "clicked", Variant::from(0_i32), 0_u32),
         ),
     )
     .await
@@ -109,7 +106,7 @@ pub(super) async fn click(bus: &Connection, item: &Item, id: i32) -> zbus::Resul
     Ok(())
 }
 
-fn entries(children: &[OwnedValue], parent: i32) -> zbus::Result<Vec<MenuEntry>> {
+fn entries(children: &[OwnedVariant], parent: i32) -> zbus::Result<Vec<MenuEntry>> {
     let mut seen = HashSet::new();
     let mut entries = Vec::new();
     for child in children {
@@ -132,12 +129,12 @@ fn entries(children: &[OwnedValue], parent: i32) -> zbus::Result<Vec<MenuEntry>>
     Ok(entries)
 }
 
-fn entry(mut value: &Value<'_>) -> Option<MenuEntry> {
+fn entry(mut value: &Variant<'_>) -> Option<MenuEntry> {
     // Each GetLayout child is a variant containing (ia{sv}av).
-    if let Value::Value(inner) = value {
+    if let Variant::Variant(inner) = value {
         value = inner;
     }
-    let Value::Structure(node) = value else {
+    let Variant::Structure(node) = value else {
         return None;
     };
     let [id, props, children] = node.fields() else {
@@ -177,11 +174,11 @@ fn entry(mut value: &Value<'_>) -> Option<MenuEntry> {
     })
 }
 
-fn property<'a>(props: &'a Dict<'_, '_>, key: &str) -> Option<&'a Value<'a>> {
+fn property<'a>(props: &'a Dict<'_, '_>, key: &str) -> Option<&'a Variant<'a>> {
     let (_, value) = props
         .iter()
         .find(|(name, _)| <&str>::try_from(*name) == Ok(key))?;
-    if let Value::Value(value) = value {
+    if let Variant::Variant(value) = value {
         Some(value)
     } else {
         Some(value)
@@ -228,8 +225,8 @@ mod tests {
         );
     }
 
-    fn row(id: i32, properties: HashMap<&str, Value<'_>>) -> OwnedValue {
-        Value::new((id, properties, Vec::<OwnedValue>::new()))
+    fn row(id: i32, properties: HashMap<&str, Variant<'_>>) -> OwnedVariant {
+        Variant::new((id, properties, Vec::<OwnedVariant>::new()))
             .try_to_owned()
             .unwrap()
     }
@@ -237,28 +234,28 @@ mod tests {
     #[test]
     fn resolves_visible_rows_and_rejects_ambiguous_ids() {
         let rows = [
-            row(1, HashMap::from([("type", Value::from("separator"))])),
+            row(1, HashMap::from([("type", Variant::from("separator"))])),
             row(
                 2,
                 HashMap::from([
-                    ("label", Value::from("Hidden")),
-                    ("visible", Value::from(false)),
+                    ("label", Variant::from("Hidden")),
+                    ("visible", Variant::from(false)),
                 ]),
             ),
             row(
                 3,
                 HashMap::from([
-                    ("label", Value::from("_Play")),
-                    ("enabled", Value::from(false)),
-                    ("toggle-type", Value::from("checkmark")),
-                    ("toggle-state", Value::from(1_i32)),
+                    ("label", Variant::from("_Play")),
+                    ("enabled", Variant::from(false)),
+                    ("toggle-type", Variant::from("checkmark")),
+                    ("toggle-state", Variant::from(1_i32)),
                 ]),
             ),
             row(
                 4,
                 HashMap::from([
-                    ("label", Value::from("Options")),
-                    ("children-display", Value::from("submenu")),
+                    ("label", Variant::from("Options")),
+                    ("children-display", Variant::from("submenu")),
                 ]),
             ),
         ];
@@ -270,7 +267,7 @@ mod tests {
         assert!(parsed[1].submenu);
         assert!(
             entries(
-                &[row(4, HashMap::from([("label", Value::from("Invalid"))]))],
+                &[row(4, HashMap::from([("label", Variant::from("Invalid"))]))],
                 4
             )
             .is_err()

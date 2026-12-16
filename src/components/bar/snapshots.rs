@@ -122,15 +122,15 @@ fn narrow_bar_and_calendar_render_at_mixed_output_scales() {
         let PopupPlacement::Anchored { position, .. } = settings.placement else {
             panic!("calendar popup has no anchor");
         };
-        assert_eq!(position.0, width as i32 / 2);
+        assert_eq!(position.x, width as i32 / 2);
         match edge {
             Position::Top => {
-                assert_eq!(position.1, 35);
+                assert_eq!(position.y, 35);
                 assert_eq!(settings.anchor, PopupAnchor::Bottom);
                 assert_eq!(settings.gravity, PopupGravity::Bottom);
             }
             Position::Bottom => {
-                assert_eq!(position.1, 0);
+                assert_eq!(position.y, 0);
                 assert_eq!(settings.anchor, PopupAnchor::Top);
                 assert_eq!(settings.gravity, PopupGravity::Top);
             }

@@ -5,7 +5,7 @@ use iced::{
 };
 use iced_exwlshell::{
     actions::IcedNewPopupSettings,
-    reexport::{PixelSize, PopupAnchor, PopupGravity},
+    reexport::{PixelSize, PopupAnchor, PopupGravity, Position as PopupPosition},
 };
 
 use super::{Action, Bar, Message, Position, TrayAction};
@@ -183,7 +183,7 @@ impl Bar {
         let settings = IcedNewPopupSettings::new(
             parent,
             PixelSize::px(WIDTH, height),
-            (right, y),
+            PopupPosition::new(right, y),
             PixelSize::px(1, 1),
         )
         .anchor(anchor)

@@ -10,7 +10,7 @@ use iced::{
     window::{self, Id},
 };
 use iced_exwlshell::reexport::{
-    Anchor, KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings,
+    Anchor, KeyboardInteractivity, Layer, LayerSize, Margin, NewLayerShellSettings,
 };
 use tokio::time::{Instant, sleep_until};
 
@@ -196,7 +196,10 @@ impl Overlay {
             layer: Layer::Overlay,
             anchor: Anchor::Bottom,
             exclusive_zone: Some(0),
-            margin: Some((0, 0, i32::from(config.bottom_margin), 0)),
+            margin: Some(Margin {
+                bottom: i32::from(config.bottom_margin),
+                ..Margin::default()
+            }),
             keyboard_interactivity: KeyboardInteractivity::None,
             output_option: Default::default(),
             events_transparent: true,
