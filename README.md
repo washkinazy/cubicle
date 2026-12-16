@@ -2,7 +2,7 @@
 
 Cubicle is a modular Wayland shell written in Rust. The first surface is a panel with clickable workspaces on the left, a local clock and calendar in the center, and a StatusNotifier system tray on the right. Workspace support is available for Umbriel and niri.
 
-Open **Controls** in the bar for volume, microphone mute, Do Not Disturb, Keep Awake, Night Light, and links to other shell panels. [Control Center](docs/control-center.md)
+Open the speaker or **Controls** button in the bar for volume, microphone mute, Do Not Disturb, Keep Awake, Night Light, and links to other shell panels. [Control Center](docs/control-center.md)
 
 The on-screen display (OSD) shows volume, output mute, microphone mute, display brightness, and lock-key changes. It follows the state changes made by your existing media keys and desktop tools. Audio feedback requires `pactl` and a PulseAudio-compatible server, including PipeWire with `pipewire-pulse`. See [OSD setup and hardware support](docs/osd.md).
 

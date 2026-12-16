@@ -174,6 +174,7 @@ pub struct Fonts {
 
 impl Fonts {
     pub(crate) const BASE_SIZE: u16 = 16;
+    pub(crate) const DEFAULT_NERD_FAMILY: &str = "Symbols Nerd Font Mono";
 }
 
 impl Default for Fonts {
@@ -181,7 +182,7 @@ impl Default for Fonts {
         Self {
             standard: "sans-serif".into(),
             monospace: "monospace".into(),
-            nerd: "Symbols Nerd Font Mono".into(),
+            nerd: Self::DEFAULT_NERD_FAMILY.into(),
             standard_size: Self::BASE_SIZE,
             monospace_size: Self::BASE_SIZE,
             nerd_size: Self::BASE_SIZE,

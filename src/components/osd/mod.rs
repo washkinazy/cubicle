@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use iced::{
     Alignment, Element, Length, Subscription, Task, border,
-    widget::{column, container, progress_bar, row, space, text},
+    widget::{Row, Text, container, progress_bar, row, text},
     window::{self, Id},
 };
 use iced_exwlshell::reexport::{
@@ -20,8 +20,9 @@ use crate::{
     ui::{fonts, style},
 };
 
-const WIDTH: u32 = 288;
-const HEIGHT: u32 = 80;
+const WIDTH: u32 = 232;
+const HEIGHT: u32 = 52;
+const ICON_SIZE: u16 = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Event {
@@ -233,84 +234,89 @@ impl Overlay {
     }
 
     fn view<'a>(&self, theme: &'a Theme) -> Element<'a, Message> {
-        let (icon, label, status, meter) = match self.event {
-            Event::Volume { percent, muted } => (
-                fonts::Icon::Volume,
-                "Volume",
-                if muted {
-                    "Muted".to_owned()
+        let content = match self.event {
+            Event::Volume { percent, muted } => {
+                let meter = level(
+                    fonts::Icon::speaker(percent, muted),
+                    if muted { "Volume muted" } else { "Volume" },
+                    if muted { 0 } else { percent },
+                    muted,
+                    theme,
+                );
+                if !muted && percent > 100 {
+                    meter.push(
+                        text(format!("{percent}%"))
+                            .font(fonts::monospace())
+                            .size(fonts::monospace_size(13))
+                            .color(style::color(theme.accent)),
+                    )
                 } else {
-                    format!("{percent}%")
-                },
-                Some((percent, muted)),
-            ),
-            Event::Microphone { muted } => (
-                fonts::Icon::Microphone,
-                "Microphone",
-                if muted { "Muted" } else { "Unmuted" }.to_owned(),
-                None,
-            ),
-            Event::Brightness(percent) => (
-                fonts::Icon::Brightness,
-                "Brightness",
-                format!("{percent}%"),
-                Some((percent, false)),
-            ),
-            Event::Lock { key, enabled } => (
-                fonts::Icon::Keyboard,
-                key.label(),
-                if enabled { "On" } else { "Off" }.to_owned(),
-                None,
-            ),
+                    meter
+                }
+            }
+            Event::Brightness(percent) => {
+                level(fonts::Icon::Brightness, "Brightness", percent, false, theme)
+            }
+            Event::Microphone { muted } => {
+                let (icon, label) = if muted {
+                    (fonts::Icon::MicrophoneMuted, "Mic muted")
+                } else {
+                    (fonts::Icon::Microphone, "Mic on")
+                };
+                let color = state_color(theme, muted);
+                let icon = fonts::icon_glyph(icon, ICON_SIZE)
+                    .map(|glyph| Element::from(glyph.color(color)));
+                Row::with_children(icon)
+                    .push(text(label).size(fonts::standard_size(14)).color(color))
+            }
+            Event::Lock { key, enabled } => {
+                let icon = fonts::icon_glyph(fonts::Icon::Keyboard, ICON_SIZE).map(Element::from);
+                Row::with_children(icon)
+                    .push(text(key.label()).size(fonts::standard_size(14)))
+                    .push(
+                        text(if enabled { "On" } else { "Off" })
+                            .size(fonts::standard_size(14))
+                            .color(state_color(theme, !enabled)),
+                    )
+            }
         };
-
-        let status_color = if matches!(
-            self.event,
-            Event::Lock { enabled: false, .. }
-                | Event::Volume { muted: true, .. }
-                | Event::Microphone { muted: true }
-        ) {
-            theme.muted
-        } else {
-            theme.accent
-        };
-        let status = if matches!(
-            self.event,
-            Event::Volume { muted: false, .. } | Event::Brightness(_)
-        ) {
-            text(status)
-                .font(fonts::monospace())
-                .size(fonts::monospace_size(15))
-        } else {
-            text(status).size(fonts::standard_size(15))
-        };
-        let heading = row![
-            fonts::label(icon, label, 16),
-            space::horizontal(),
-            status.color(style::color(status_color)),
-        ]
-        .align_y(Alignment::Center);
-        let mut content = column![heading].spacing(10);
-        if let Some((percent, muted)) = meter {
-            let accent = style::color(if muted { theme.muted } else { theme.accent });
-            content = content.push(
-                progress_bar(0.0..=100.0, f32::from(percent).min(100.0))
-                    .girth(6)
-                    .style(move |_| progress_bar::Style {
-                        background: style::color(theme.background).into(),
-                        bar: accent.into(),
-                        border: border::rounded(3),
-                    }),
-            );
-        }
-
-        container(content)
-            .width(Length::Fill)
-            .center_y(Length::Fill)
-            .padding([12, 16])
-            .style(move |_| style::card(theme))
+        container(content.spacing(10).align_y(Alignment::Center))
+            .padding([4, 12])
+            .center(Length::Fill)
+            // The Wayland software buffer has no alpha channel. Paint it edge to edge.
+            .style(move |_| style::card(theme).border(border::rounded(0)))
             .into()
     }
+}
+
+fn level<'a>(
+    icon: fonts::Icon,
+    fallback: &'static str,
+    percent: u16,
+    muted: bool,
+    theme: &Theme,
+) -> Row<'a, Message> {
+    let accent = state_color(theme, muted);
+    let track = style::color(theme.background);
+    row![
+        symbol(icon, fallback).color(accent),
+        progress_bar(0.0..=100.0, f32::from(percent.min(100)))
+            .girth(8)
+            .style(move |_| progress_bar::Style {
+                background: track.into(),
+                bar: accent.into(),
+                border: border::rounded(4),
+            }),
+    ]
+}
+
+fn symbol(icon: fonts::Icon, fallback: &str) -> Text<'_> {
+    fonts::icon_glyph(icon, ICON_SIZE)
+        .unwrap_or_else(|| text(fallback).size(fonts::standard_size(14)))
+}
+
+fn state_color(theme: &Theme, inactive: bool) -> iced::Color {
+    style::color(if inactive { theme.muted } else { theme.accent })
 }
 
 fn deadline(config: config::Osd) -> Instant {
@@ -320,6 +326,71 @@ fn deadline(config: config::Osd) -> Instant {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overlay_renders_distinct_states_and_opaque_corners() {
+        use iced::{
+            Color, Font, Pixels, Rectangle, Size,
+            advanced::{
+                Layout, layout, mouse,
+                renderer::{Headless, Style},
+                widget::Tree,
+            },
+        };
+
+        let theme = Theme::default();
+        let render = |event| {
+            let (overlay, _) = Overlay::open(event, config::Osd::default());
+            let mut element = overlay.view(&theme);
+            let mut renderer = iced::Renderer::new(Font::DEFAULT, Pixels(16.0));
+            let mut tree = Tree::new(element.as_widget());
+            let bounds = Size::new(WIDTH as f32, HEIGHT as f32);
+            let node = element.as_widget_mut().layout(
+                &mut tree,
+                &renderer,
+                &layout::Limits::new(bounds, bounds),
+            );
+            element.as_widget().draw(
+                &tree,
+                &mut renderer,
+                &iced::Theme::Dark,
+                &Style {
+                    text_color: Color::WHITE,
+                },
+                Layout::new(&node),
+                mouse::Cursor::Unavailable,
+                &Rectangle::with_size(bounds),
+            );
+            let pixels = renderer.screenshot(Size::new(WIDTH, HEIGHT), 1.0, Color::TRANSPARENT);
+            let surface = [theme.surface.0, theme.surface.1, theme.surface.2, 255];
+            let stride = WIDTH as usize * 4;
+            for corner in [0, stride - 4, pixels.len() - stride, pixels.len() - 4] {
+                assert_eq!(pixels[corner..corner + 4], surface);
+            }
+            pixels
+        };
+
+        let meter_pixels = |level| {
+            let accent = [theme.accent.0, theme.accent.1, theme.accent.2, 255];
+            render(Event::Brightness(level))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|&&pixel| pixel == accent)
+                .count()
+        };
+        assert!(meter_pixels(80) > meter_pixels(20));
+
+        let volume = |percent, muted| Event::Volume { percent, muted };
+        assert!(render(volume(100, false)) != render(volume(126, false)));
+        assert!(render(volume(100, true)) == render(volume(126, true)));
+
+        let lock = |enabled| Event::Lock {
+            key: LockKey::Caps,
+            enabled,
+        };
+        assert!(render(lock(true)) != render(lock(false)));
+    }
 
     #[test]
     fn audio_osd_ignores_baselines_and_respects_disabled_sources() {

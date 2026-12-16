@@ -33,28 +33,57 @@ pub(crate) enum Icon {
     Wallpaper,
     Clipboard,
     Notifications,
+    NotificationsMuted,
+    KeepAwake,
+    KeepAwakeTimed,
+    Idle,
+    NightLight,
     Previous,
     Next,
-    Volume,
+    VolumeLow,
+    VolumeMedium,
+    VolumeHigh,
+    VolumeMuted,
     Microphone,
+    MicrophoneMuted,
     Brightness,
     Keyboard,
 }
 
 impl Icon {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 20] = [
         Self::Launcher,
         Self::Controls,
         Self::Wallpaper,
         Self::Clipboard,
         Self::Notifications,
+        Self::NotificationsMuted,
+        Self::KeepAwake,
+        Self::KeepAwakeTimed,
+        Self::Idle,
+        Self::NightLight,
         Self::Previous,
         Self::Next,
-        Self::Volume,
+        Self::VolumeLow,
+        Self::VolumeMedium,
+        Self::VolumeHigh,
+        Self::VolumeMuted,
         Self::Microphone,
+        Self::MicrophoneMuted,
         Self::Brightness,
         Self::Keyboard,
     ];
+
+    pub(crate) fn speaker(percent: u16, muted: bool) -> Self {
+        if muted {
+            return Self::VolumeMuted;
+        }
+        match percent {
+            0..=33 => Self::VolumeLow,
+            34..=66 => Self::VolumeMedium,
+            _ => Self::VolumeHigh,
+        }
+    }
 
     // Material Design code points from the Nerd Fonts glyph registry.
     const fn glyph(self) -> char {
@@ -64,10 +93,19 @@ impl Icon {
             Self::Wallpaper => '\u{f02e9}',
             Self::Clipboard => '\u{f014d}',
             Self::Notifications => '\u{f009a}',
+            Self::NotificationsMuted => '\u{f009b}',
+            Self::KeepAwake => '\u{f0176}',
+            Self::KeepAwakeTimed => '\u{f051b}',
+            Self::Idle => '\u{f04b2}',
+            Self::NightLight => '\u{f0594}',
             Self::Previous => '\u{f0141}',
             Self::Next => '\u{f0142}',
-            Self::Volume => '\u{f057e}',
+            Self::VolumeLow => '\u{f057f}',
+            Self::VolumeMedium => '\u{f0580}',
+            Self::VolumeHigh => '\u{f057e}',
+            Self::VolumeMuted => '\u{f0581}',
             Self::Microphone => '\u{f036c}',
+            Self::MicrophoneMuted => '\u{f036d}',
             Self::Brightness => '\u{f00df}',
             Self::Keyboard => '\u{f030c}',
         }
@@ -90,7 +128,7 @@ pub(crate) fn initialize(config: &Fonts) -> Font {
         let raw = system.raw();
         resolved.standard = installed_family(raw.db(), &config.standard);
         resolved.monospace = installed_family(raw.db(), &config.monospace);
-        resolved.icons = installed_family(raw.db(), &config.nerd).and_then(|family| {
+        resolved.icons = installed_nerd_family(raw.db(), &config.nerd).and_then(|family| {
             let id = raw.db().query(&fontdb::Query {
                 families: &[fontdb::Family::Name(&family)],
                 ..Default::default()
@@ -138,8 +176,8 @@ pub(crate) fn label<'a, Message: 'a>(
     size: u16,
 ) -> Row<'a, Message> {
     let row = Row::new().align_y(Alignment::Center).spacing(5);
-    let row = if let Some(font) = icon_font(icon) {
-        row.push(text(icon.glyph()).font(font).size(nerd_size(size)))
+    let row = if let Some(glyph) = icon_glyph(icon, size) {
+        row.push(glyph)
     } else {
         row
     };
@@ -147,10 +185,11 @@ pub(crate) fn label<'a, Message: 'a>(
 }
 
 pub(crate) fn glyph(icon: Icon, fallback: &str, size: u16) -> Text<'_> {
-    match icon_font(icon) {
-        Some(font) => text(icon.glyph()).font(font).size(nerd_size(size)),
-        None => text(fallback).size(standard_size(size)),
-    }
+    icon_glyph(icon, size).unwrap_or_else(|| text(fallback).size(standard_size(size)))
+}
+
+pub(crate) fn icon_glyph<'a>(icon: Icon, size: u16) -> Option<Text<'a>> {
+    icon_font(icon).map(|font| text(icon.glyph()).font(font).size(nerd_size(size)))
 }
 
 pub(crate) fn glyph_size(icon: Icon, size: u16) -> Pixels {
@@ -167,6 +206,21 @@ fn icon_font(icon: Icon) -> Option<Font> {
         .supported
         .contains(&icon)
         .then(|| Font::with_name(&icons.family))
+}
+
+fn installed_nerd_family(database: &fontdb::Database, requested: &str) -> Option<String> {
+    installed_family(database, requested).or_else(|| {
+        if !requested.eq_ignore_ascii_case(Fonts::DEFAULT_NERD_FAMILY) {
+            return None;
+        }
+        database
+            .faces()
+            .flat_map(|face| face.families.iter())
+            .map(|(family, _)| family)
+            .filter(|family| family.ends_with(" Nerd Font Mono"))
+            .min()
+            .cloned()
+    })
 }
 
 fn installed_family(database: &fontdb::Database, requested: &str) -> Option<String> {
@@ -191,4 +245,67 @@ fn text_font(name: Option<&'static str>, fallback: Font) -> Font {
         None => return fallback,
     };
     Font { family, ..fallback }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+
+    #[test]
+    fn missing_default_nerd_font_uses_installed_mono_family() {
+        let mut database = fontdb::Database::new();
+        let add_family = |database: &mut fontdb::Database, family: &str| {
+            database.push_face_info(fontdb::FaceInfo {
+                id: fontdb::ID::dummy(),
+                source: fontdb::Source::Binary(Arc::new(Vec::<u8>::new())),
+                index: 0,
+                families: vec![(family.into(), fontdb::Language::English_UnitedStates)],
+                post_script_name: family.into(),
+                style: fontdb::Style::Normal,
+                weight: fontdb::Weight::NORMAL,
+                stretch: fontdb::Stretch::Normal,
+                monospaced: true,
+            });
+        };
+
+        assert_eq!(
+            installed_nerd_family(&database, Fonts::DEFAULT_NERD_FAMILY),
+            None
+        );
+        for family in [
+            "Zulu Nerd Font Mono",
+            "Alpha Nerd Font",
+            "Bravo Nerd Font Mono",
+        ] {
+            add_family(&mut database, family);
+        }
+        assert_eq!(
+            installed_nerd_family(&database, Fonts::DEFAULT_NERD_FAMILY).as_deref(),
+            Some("Bravo Nerd Font Mono"),
+        );
+        assert_eq!(
+            installed_nerd_family(&database, "Zulu Nerd Font Mono").as_deref(),
+            Some("Zulu Nerd Font Mono"),
+        );
+        assert_eq!(
+            installed_nerd_family(&database, "Custom Missing Font"),
+            None
+        );
+        add_family(&mut database, Fonts::DEFAULT_NERD_FAMILY);
+        assert_eq!(
+            installed_nerd_family(&database, Fonts::DEFAULT_NERD_FAMILY).as_deref(),
+            Some(Fonts::DEFAULT_NERD_FAMILY),
+        );
+    }
+
+    #[test]
+    fn speaker_glyph_tracks_levels_and_prioritizes_mute() {
+        assert!(matches!(Icon::speaker(33, false), Icon::VolumeLow));
+        assert!(matches!(Icon::speaker(34, false), Icon::VolumeMedium));
+        assert!(matches!(Icon::speaker(66, false), Icon::VolumeMedium));
+        assert!(matches!(Icon::speaker(67, false), Icon::VolumeHigh));
+        assert!(matches!(Icon::speaker(100, true), Icon::VolumeMuted));
+    }
 }
