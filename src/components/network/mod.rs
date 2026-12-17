@@ -257,7 +257,6 @@ pub(crate) enum Message {
     Join(u64),
     CancelJoin(u64),
     Finished(u64, Result<(), &'static str>),
-    Close,
 }
 
 enum Operation {

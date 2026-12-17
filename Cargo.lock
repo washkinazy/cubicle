@@ -443,7 +443,7 @@ dependencies = [
 
 [[package]]
 name = "cubicle"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "cosmic-text",
  "futures",

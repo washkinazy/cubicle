@@ -1,3 +1,4 @@
+mod panel_backdrop;
 pub(crate) mod wayland;
 
 use std::{collections::BTreeMap, path::PathBuf, time::Duration};
@@ -166,7 +167,7 @@ enum Message {
     PopupOpened(Id),
     Resized(Id, Size),
     WindowClosed(Id),
-    OutputChanged(Id, Option<String>),
+    OutputChanged(Id, Option<(u32, Option<String>)>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,8 +186,6 @@ impl Tool {
     fn popup_size(self) -> Option<PixelSize> {
         match self {
             Self::ControlCenter => Some(PixelSize::px(430, 420)),
-            Self::Bluetooth => Some(PixelSize::px(bluetooth::WIDTH, bluetooth::HEIGHT)),
-            Self::Network => Some(PixelSize::px(network::WIDTH, network::HEIGHT)),
             Self::SessionBar => Some(PixelSize::px(session::view::WIDTH, session::view::HEIGHT)),
             _ => None,
         }
@@ -194,6 +193,18 @@ impl Tool {
 
     fn is_bar_popup(self) -> bool {
         self.popup_size().is_some()
+    }
+
+    fn management_size(self) -> Option<(&'static str, u32, u32)> {
+        match self {
+            Self::Bluetooth => Some(("cubicle-bluetooth", bluetooth::WIDTH, bluetooth::HEIGHT)),
+            Self::Network => Some(("cubicle-network", network::WIDTH, network::HEIGHT)),
+            _ => None,
+        }
+    }
+
+    fn is_bar_tool(self) -> bool {
+        self.is_bar_popup() || self.management_size().is_some()
     }
 
     fn is_session(self) -> bool {
@@ -219,6 +230,8 @@ enum BarPopup {
 
 struct App {
     bar: bar::Bar,
+    bar_output: Option<u32>,
+    panel_backdrop: panel_backdrop::Backdrop,
     bluetooth: Option<bluetooth::Panel>,
     osd: osd::Osd,
     audio: Option<audio::Service>,
@@ -276,6 +289,7 @@ impl App {
             wallpaper::Wallpaper::new(config::wallpaper::Config::default(), &wallpaper_path);
         let wallpaper_picker = wallpaper::picker::Picker::new(wallpaper_path.clone());
         let tool_bar = config.bar.clone();
+        let panel_backdrop = panel_backdrop::Backdrop::new(clipboard_connection.clone());
         let clipboard = config
             .clipboard
             .enabled
@@ -288,6 +302,8 @@ impl App {
         let (bar, task) = bar::Bar::new(config, compositor);
         let app = Self {
             bar,
+            bar_output: None,
+            panel_backdrop,
             bluetooth,
             osd,
             audio,
@@ -326,7 +342,7 @@ impl App {
             self.shell_events.listen().filter_map(|event| match event {
                 ShellEvent::WindowOutputChanged { window, output } => Some(Message::OutputChanged(
                     window,
-                    output.and_then(|output| output.name.clone()),
+                    output.map(|output| (output.id, output.name.clone())),
                 )),
                 ShellEvent::OutputAdded(output) | ShellEvent::OutputUpdated(output) => {
                     Some(Message::MonitorChanged {
@@ -372,6 +388,15 @@ impl App {
                         .map(|()| Message::ActivityObserverStopped)
                 }),
             self.bar.subscription().map(Message::Bar),
+            if self.bluetooth.is_some() || self.network.is_some() {
+                Subscription::run_with(
+                    self.panel_backdrop.clone(),
+                    panel_backdrop::Backdrop::stream,
+                )
+                .map(Message::CloseTool)
+            } else {
+                Subscription::none()
+            },
             if self.bluetooth.is_some() {
                 Subscription::run(bluetooth::watch).map(Message::BluetoothSnapshot)
             } else {
@@ -468,7 +493,7 @@ impl App {
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Bar(message @ (bar::Message::Switch(_) | bar::Message::TrayAction(_, _)))
-                if self.tool.is_some_and(|(_, tool)| tool.is_bar_popup()) =>
+                if self.tool.is_some_and(|(_, tool)| tool.is_bar_tool()) =>
             {
                 return self.close_tool().chain(Task::done(Message::Bar(message)));
             }
@@ -485,9 +510,6 @@ impl App {
                 return self.bar.set_bluetooth_status(status).map(Message::Bar);
             }
             Message::BluetoothPanel(id, message) if self.tool == Some((id, Tool::Bluetooth)) => {
-                if matches!(message, bluetooth::Message::Close) {
-                    return self.close_tool();
-                }
                 if let Some(bluetooth) = &mut self.bluetooth {
                     return bluetooth.update(message).map(Message::BluetoothEvent);
                 }
@@ -506,12 +528,12 @@ impl App {
                 }
                 bar::Action::OpenPopup { id, settings } => {
                     if self.closing_popup.is_some()
-                        || self.tool.is_some_and(|(_, tool)| tool.is_bar_popup())
+                        || self.tool.is_some_and(|(_, tool)| tool.is_bar_tool())
                     {
                         // The dismissal click can reach the bar. Do not open a sibling
                         // popup while the compositor still holds the previous grab.
                         let _ = self.bar.window_closed(id);
-                        if self.tool.is_some_and(|(_, tool)| tool.is_bar_popup()) {
+                        if self.tool.is_some_and(|(_, tool)| tool.is_bar_tool()) {
                             return self.close_tool();
                         }
                         return Task::none();
@@ -595,6 +617,7 @@ impl App {
             }
             Message::ConfigChanged(Ok(Some(config))) => {
                 self.bar.apply_config(&config);
+                self.tool_bar.padding = config.bar_padding;
                 self.configured_theme = config.theme;
                 self.resolve_theme();
             }
@@ -714,9 +737,6 @@ impl App {
             }
             Message::Network(id, message) => {
                 let opened = self.tool == Some((id, Tool::Network));
-                if opened && matches!(message, network::Message::Close) {
-                    return self.close_tool();
-                }
                 if (opened || matches!(message, network::Message::Finished(..)))
                     && let Some(panel) = &mut self.network
                 {
@@ -782,10 +802,21 @@ impl App {
             }
             Message::Resized(id, size) => self.bar.resized(id, size),
             Message::OutputChanged(id, output) => {
-                self.bar.output_changed(id, output);
+                let output_id = output.as_ref().map(|(output, _)| *output);
+                self.bar
+                    .output_changed(id, output.and_then(|(_, name)| name));
                 self.resolve_theme();
                 if self.bar.panel_id() == Some(id) {
-                    return self.bar.dismiss_hover().map(Message::Bar);
+                    let previous = std::mem::replace(&mut self.bar_output, output_id);
+                    let hover = self.bar.dismiss_hover().map(Message::Bar);
+                    if previous != output_id
+                        && self
+                            .tool
+                            .is_some_and(|(_, tool)| tool.management_size().is_some())
+                    {
+                        return Task::batch([hover, self.close_tool()]);
+                    }
+                    return hover;
                 }
             }
             Message::WindowClosed(id) => {
@@ -793,8 +824,9 @@ impl App {
                     self.closing_popup = None;
                 }
                 if let Some(task) = self.bar.window_closed(id) {
+                    self.bar_output = None;
                     self.resolve_theme();
-                    let close = if self.tool.is_some_and(|(_, tool)| tool.is_bar_popup()) {
+                    let close = if self.tool.is_some_and(|(_, tool)| tool.is_bar_tool()) {
                         self.close_tool()
                     } else {
                         Task::none()
@@ -932,7 +964,7 @@ impl App {
         if self.tool.is_some_and(|(_, current)| current == tool) {
             return self.close_tool();
         }
-        if tool.is_bar_popup() {
+        if tool.is_bar_tool() {
             if self.closing_popup.is_some() {
                 return Task::none();
             }
@@ -951,17 +983,15 @@ impl App {
         let (namespace, width, height) = match tool {
             Tool::Launcher => ("cubicle-launcher", 590, 440),
             Tool::Clipboard => ("cubicle-clipboard", 610, 460),
-            Tool::ControlCenter | Tool::Bluetooth | Tool::Network | Tool::SessionBar => {
+            Tool::ControlCenter | Tool::SessionBar => {
                 let Some(bar) = self.bar.panel_id() else {
                     return close;
                 };
                 self.tool = Some((id, tool));
-                if tool == Tool::Network
-                    && let Some(panel) = &mut self.network
-                {
-                    panel.opened();
-                }
                 return close.chain(Task::done(Message::FocusBarPopupParent(id, bar)));
+            }
+            Tool::Bluetooth | Tool::Network => {
+                return close.chain(self.open_management_panel(id, tool));
             }
             Tool::SessionCentered => (
                 "cubicle-session",
@@ -1041,6 +1071,56 @@ impl App {
         close.chain(open)
     }
 
+    fn open_management_panel(&mut self, id: Id, tool: Tool) -> Task<Message> {
+        let Some((namespace, width, height)) = tool.management_size() else {
+            return Task::none();
+        };
+        if self.bar.panel_id().is_none() {
+            return Task::none();
+        }
+        self.tool = Some((id, tool));
+        if tool == Tool::Network
+            && let Some(panel) = &mut self.network
+        {
+            panel.opened();
+        }
+        let output = self.bar_output.or_else(|| {
+            let name = self.bar.output()?;
+            self.monitors
+                .iter()
+                .find_map(|(id, output)| (output.as_deref() == Some(name)).then_some(*id))
+        });
+        self.panel_backdrop.open(id, output);
+        let mut margin = Margin {
+            right: i32::from(self.tool_bar.padding),
+            ..Margin::default()
+        };
+        let edge = match self.tool_bar.position {
+            config::Position::Top => {
+                margin.top = self.tool_bar.height as i32;
+                Anchor::Top
+            }
+            config::Position::Bottom => {
+                margin.bottom = self.tool_bar.height as i32;
+                Anchor::Bottom
+            }
+        };
+        // The sized card receives keyboard input. The backdrop independently
+        // receives outside presses without an opaque fullscreen render.
+        let settings = NewLayerShellSettings {
+            size: LayerSize::px(width, height),
+            layer: Layer::Overlay,
+            anchor: edge | Anchor::Right,
+            exclusive_zone: Some(-1),
+            margin: Some(margin),
+            keyboard_interactivity: KeyboardInteractivity::Exclusive,
+            output_option: output.map_or(OutputOption::LastOutput, OutputOption::GlobalName),
+            namespace: Some(namespace.into()),
+            ..Default::default()
+        };
+        Task::done(Message::NewLayerShell { id, settings })
+    }
+
     fn take_tool(&mut self) -> Option<(Id, Task<Message>)> {
         let (id, tool) = self.tool.take()?;
         if tool == Tool::Clipboard
@@ -1062,6 +1142,9 @@ impl App {
             && let Some(panel) = &mut self.network
         {
             panel.closed();
+        }
+        if tool.management_size().is_some() {
+            self.panel_backdrop.close();
         }
         let cleanup = if tool.is_bar_popup() {
             self.bar_popup = BarPopup::Closed;

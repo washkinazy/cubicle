@@ -18,16 +18,7 @@ pub(crate) const HEIGHT: u32 = 416;
 
 impl Panel {
     pub(crate) fn view<'a>(&'a self, theme: &'a Theme) -> Element<'a, Message> {
-        let mut body = column![
-            row![
-                text("Bluetooth")
-                    .size(fonts::standard_size(17))
-                    .width(Length::Fill),
-                control("Close", theme, Some(Message::Close)),
-            ]
-            .align_y(Alignment::Center),
-        ]
-        .spacing(10);
+        let mut body = column![text("Bluetooth").size(fonts::standard_size(17))].spacing(10);
         if let Some(error) = self.error {
             body = body.push(text(error.detail()).size(fonts::standard_size(13)));
         }

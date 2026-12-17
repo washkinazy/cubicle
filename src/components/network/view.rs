@@ -1,5 +1,5 @@
 use iced::{
-    Alignment, Element, Length,
+    Element, Length,
     widget::{button, column, container, row, scrollable, text, text_input},
 };
 
@@ -16,13 +16,7 @@ pub(super) const PASSWORD_FIELD: &str = "cubicle-wifi-password";
 
 pub(super) fn view<'a>(panel: &'a Panel, theme: &'a Theme) -> Element<'a, Message> {
     let mut content = column![
-        row![
-            text("Network")
-                .size(fonts::standard_size(17))
-                .width(Length::Fill),
-            control("Close", theme, Some(Message::Close)),
-        ]
-        .align_y(Alignment::Center),
+        text("Network").size(fonts::standard_size(17)),
         text(panel.status().detail()).size(fonts::standard_size(13))
     ]
     .spacing(8);
@@ -158,7 +152,7 @@ pub(super) fn view<'a>(panel: &'a Panel, theme: &'a Theme) -> Element<'a, Messag
         .width(Length::Fill)
         .height(Length::Fill)
         .padding(12)
-        .style(move |_| style::card(theme))
+        .style(move |_| style::panel(theme))
         .into()
 }
 
