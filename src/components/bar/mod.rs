@@ -40,6 +40,7 @@ use self::{
     tray_view::TrayItem,
 };
 use super::{
+    bluetooth,
     control_center::ControlCenter,
     idle,
     night_light::Status as NightLightStatus,
@@ -88,6 +89,7 @@ pub(crate) enum Message {
     ClosePopup,
     TrayAction(String, TrayAction),
     OperationDone(Result<(), String>),
+    OpenBluetooth,
     ShowCalendar,
     CloseCalendar,
     ShiftMonth(i32),
@@ -124,6 +126,7 @@ pub(crate) enum Action {
         reset: bool,
     },
     ResumeNightLight,
+    OpenBluetooth,
     OpenLauncher,
     OpenClipboard,
     OpenControlCenter,
@@ -159,6 +162,7 @@ pub(crate) struct Bar {
     idle_status: idle::Status,
     notifications_enabled: bool,
     night_light_status: Option<NightLightStatus>,
+    bluetooth_status: Option<bluetooth::Status>,
     tray: Option<Tray>,
     tray_items: Vec<TrayItem>,
     tray_menu: Option<Menu>,
@@ -188,6 +192,7 @@ impl Bar {
             idle_status: idle::Status::default(),
             notifications_enabled: config.notifications.enabled,
             night_light_status: config.night_light.enabled.then(NightLightStatus::default),
+            bluetooth_status: None,
             tray: None,
             tray_items: Vec::new(),
             tray_menu: None,
@@ -339,6 +344,15 @@ impl Bar {
         self.theme = theme;
     }
 
+    pub fn set_bluetooth_status(&mut self, status: Option<bluetooth::Status>) -> Task<Message> {
+        self.bluetooth_status = status;
+        if status.is_none() && self.hover.target() == Some(HoverTarget::Bluetooth) {
+            self.dismiss_hover()
+        } else {
+            Task::none()
+        }
+    }
+
     pub fn set_idle_status(&mut self, status: idle::Status) {
         self.idle_status = status;
     }
@@ -422,6 +436,7 @@ impl Bar {
             }
             Message::NightLight { reset } => return Action::NightLight { reset },
             Message::ResumeNightLight => return Action::ResumeNightLight,
+            Message::OpenBluetooth => return Action::OpenBluetooth,
             Message::OpenLauncher => return Action::OpenLauncher,
             Message::OpenClipboard => return Action::OpenClipboard,
             Message::OpenControlCenter => return Action::OpenControlCenter,
@@ -589,6 +604,7 @@ impl Bar {
                 HoverTarget::Idle => Some(self.idle_status.detail()),
                 HoverTarget::NightLight => self.night_light_status.map(|status| status.detail()),
                 HoverTarget::Controls => controls.bar_detail(),
+                HoverTarget::Bluetooth => self.bluetooth_status.map(bluetooth::Status::detail),
                 _ => None,
             };
             return Some(hover::view(target, detail, &self.theme));
@@ -630,6 +646,10 @@ impl Bar {
         let right = container(
             scrollable(
                 self.controls_view(controls, control_center_open)
+                    .extend(
+                        self.bluetooth_status
+                            .map(|status| bluetooth_button(status, theme)),
+                    )
                     .extend(tray_view::section(&self.tray_items, theme))
                     .push(hover::area(
                         HoverTarget::Session,
@@ -763,6 +783,25 @@ impl Bar {
             .align_y(Alignment::Center)
             .spacing(self.settings.spacing)
     }
+}
+
+fn bluetooth_button(status: bluetooth::Status, theme: &config::Theme) -> Element<'_, Message> {
+    use bluetooth::Status;
+    let icon = match status {
+        Status::Off => fonts::Icon::BluetoothOff,
+        Status::On => fonts::Icon::Bluetooth,
+        Status::Connected(_) => fonts::Icon::BluetoothConnected,
+    };
+    hover::area(
+        HoverTarget::Bluetooth,
+        button(fonts::glyph(icon, "Bluetooth", 14))
+            .style(style::control(
+                theme,
+                matches!(status, Status::Connected(_)),
+            ))
+            .padding([4, 8])
+            .on_press(Message::OpenBluetooth),
+    )
 }
 
 fn clock_ticks(show_seconds: &bool) -> impl Stream<Item = ()> + use<> {

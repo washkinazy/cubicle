@@ -134,6 +134,7 @@ pub struct Modules {
     pub clock: bool,
     pub tray: bool,
     pub control_center: bool,
+    pub bluetooth: bool,
 }
 
 impl Default for Modules {
@@ -143,6 +144,7 @@ impl Default for Modules {
             clock: true,
             tray: true,
             control_center: true,
+            bluetooth: true,
         }
     }
 }

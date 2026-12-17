@@ -19,6 +19,7 @@ The running shell reloads the selected theme, clock formatting, bar padding, and
 | `bar.modules.clock` | `true` | Show the clock and allow opening the calendar. |
 | `bar.modules.tray` | `true` | Connect to the session D-Bus and show tray items. |
 | `bar.modules.control_center` | `true` | Group shell controls in the Controls popover. Set to `false` to show Wallpaper and any enabled Clipboard, Notifications, Keep Awake, and Night Light controls directly in the bar. |
+| `bar.modules.bluetooth` | `true` | Show the Bluetooth status icon and its management panel when BlueZ reports an adapter. |
 | `bar.clock.show_seconds` | `false` | Include seconds in the time. |
 | `bar.clock.use_24_hour` | `true` | Use a 24-hour clock. Set `false` for a 12-hour clock with AM or PM. |
 | `osd.enabled` | `true` | Enable the on-screen display and its observers. |

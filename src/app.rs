@@ -22,8 +22,8 @@ use iced_wayland_subscriber::shell::{self, ShellEvent, ShellReceiver, ShellType}
 
 use crate::{
     components::{
-        audio, bar, clipboard, control_center, idle, launcher, media, night_light, notifications,
-        osd, session, toplevel, wallpaper,
+        audio, bar, bluetooth, clipboard, control_center, idle, launcher, media, night_light,
+        notifications, osd, session, toplevel, wallpaper,
     },
     compositor::Discovery,
     config::{self, Config, Fonts},
@@ -152,6 +152,9 @@ enum Message {
     ActivityObserverStopped,
     IdleStatus(idle::Status),
     NightLightStatus(night_light::Status),
+    BluetoothSnapshot(bluetooth::Snapshot),
+    BluetoothEvent(bluetooth::Message),
+    BluetoothPanel(Id, bluetooth::Message),
     Wallpaper(wallpaper::Message),
     WallpaperConfig(Result<config::wallpaper::Config, String>),
     WallpaperPicker(wallpaper::picker::Message),
@@ -169,6 +172,7 @@ enum Tool {
     Launcher,
     Clipboard,
     ControlCenter,
+    Bluetooth,
     SessionBar,
     SessionCentered,
     Wallpaper,
@@ -178,6 +182,7 @@ impl Tool {
     fn popup_size(self) -> Option<PixelSize> {
         match self {
             Self::ControlCenter => Some(PixelSize::px(430, 420)),
+            Self::Bluetooth => Some(PixelSize::px(bluetooth::WIDTH, bluetooth::HEIGHT)),
             Self::SessionBar => Some(PixelSize::px(session::view::WIDTH, session::view::HEIGHT)),
             _ => None,
         }
@@ -210,6 +215,7 @@ enum BarPopup {
 
 struct App {
     bar: bar::Bar,
+    bluetooth: Option<bluetooth::Panel>,
     osd: osd::Osd,
     audio: Option<audio::Service>,
     control_center: control_center::ControlCenter,
@@ -272,9 +278,11 @@ impl App {
             .launcher
             .enabled
             .then(|| launcher::Launcher::new(&config));
+        let bluetooth = config.bar.modules.bluetooth.then(bluetooth::Panel::default);
         let (bar, task) = bar::Bar::new(config, compositor);
         let app = Self {
             bar,
+            bluetooth,
             osd,
             audio,
             control_center,
@@ -357,6 +365,11 @@ impl App {
                         .map(|()| Message::ActivityObserverStopped)
                 }),
             self.bar.subscription().map(Message::Bar),
+            if self.bluetooth.is_some() {
+                Subscription::run(bluetooth::watch).map(Message::BluetoothSnapshot)
+            } else {
+                Subscription::none()
+            },
             Subscription::run(session::watch).map(|()| Message::OpenSession),
             Subscription::run_with(self.config_path.clone(), |path| config::watch::stream(path))
                 .map(Message::ConfigChanged),
@@ -451,6 +464,26 @@ impl App {
             {
                 return self.bar.dismiss_hover().map(Message::Bar);
             }
+            Message::BluetoothSnapshot(snapshot) => {
+                let status = snapshot.status();
+                if let Some(bluetooth) = &mut self.bluetooth {
+                    bluetooth.set_snapshot(snapshot);
+                }
+                return self.bar.set_bluetooth_status(status).map(Message::Bar);
+            }
+            Message::BluetoothPanel(id, message) if self.tool == Some((id, Tool::Bluetooth)) => {
+                if matches!(message, bluetooth::Message::Close) {
+                    return self.close_tool();
+                }
+                if let Some(bluetooth) = &mut self.bluetooth {
+                    return bluetooth.update(message).map(Message::BluetoothEvent);
+                }
+            }
+            Message::BluetoothEvent(message) => {
+                if let Some(bluetooth) = &mut self.bluetooth {
+                    return bluetooth.update(message).map(Message::BluetoothEvent);
+                }
+            }
             Message::Bar(message) => match self.bar.update(message) {
                 bar::Action::None => {}
                 bar::Action::Task(task) => return task.map(Message::Bar),
@@ -487,6 +520,7 @@ impl App {
                 }
                 bar::Action::OpenClipboard => {}
                 bar::Action::OpenControlCenter => return self.open_tool(Tool::ControlCenter),
+                bar::Action::OpenBluetooth => return self.open_tool(Tool::Bluetooth),
                 bar::Action::OpenSession => return self.open_tool(Tool::SessionBar),
                 bar::Action::OpenWallpaper => return self.open_tool(Tool::Wallpaper),
                 bar::Action::ToggleAwake(timed) => {
@@ -875,7 +909,7 @@ impl App {
         let (namespace, width, height) = match tool {
             Tool::Launcher => ("cubicle-launcher", 590, 440),
             Tool::Clipboard => ("cubicle-clipboard", 610, 460),
-            Tool::ControlCenter | Tool::SessionBar => {
+            Tool::ControlCenter | Tool::Bluetooth | Tool::SessionBar => {
                 let Some(bar) = self.bar.panel_id() else {
                     return close;
                 };
@@ -972,6 +1006,11 @@ impl App {
         {
             launcher.closed();
         }
+        if tool == Tool::Bluetooth
+            && let Some(bluetooth) = &mut self.bluetooth
+        {
+            bluetooth.closed();
+        }
         let cleanup = if tool.is_bar_popup() {
             self.bar_popup = BarPopup::Closed;
             self.bar_popup_keyboard(KeyboardInteractivity::None)
@@ -1041,6 +1080,13 @@ impl App {
                         .control_center
                         .view(&self.theme)
                         .map(Message::ControlCenter);
+                }
+                Tool::Bluetooth => {
+                    if let Some(bluetooth) = &self.bluetooth {
+                        return bluetooth
+                            .view(&self.theme)
+                            .map(move |message| Message::BluetoothPanel(id, message));
+                    }
                 }
                 Tool::SessionBar | Tool::SessionCentered => {
                     return session::view::view(&self.theme, self.session_error)

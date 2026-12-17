@@ -4,6 +4,8 @@ Cubicle is a modular Wayland shell written in Rust. The first surface is a panel
 
 Open the speaker or **Controls** button in the bar for volume, microphone mute, Do Not Disturb, Keep Awake, Night Light, and links to other shell panels. [Control Center](docs/control-center.md)
 
+The Bluetooth bar icon opens a panel for adapter power, discovery, pairing, and connections through BlueZ. [Bluetooth](docs/bluetooth.md)
+
 The on-screen display (OSD) shows volume, output mute, microphone mute, display brightness, and lock-key changes. It follows the state changes made by your existing media keys and desktop tools. Audio feedback requires `pactl` and a PulseAudio-compatible server, including PipeWire with `pipewire-pulse`. See [OSD setup and hardware support](docs/osd.md).
 
 Cubicle's idle manager provides **Keep Awake** in Control Center and optional timers for display blanking, lock, and suspend. Fullscreen windows, media, and configured game IDs can pause the timers automatically. See [idle management and Keep Awake](docs/idle.md).
