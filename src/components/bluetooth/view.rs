@@ -177,7 +177,10 @@ impl Panel {
                         "Turn on"
                     },
                     theme,
-                    (!self.busy()).then_some(Message::Power(!adapter.powered))
+                    (!self.busy()).then(|| Message::Power {
+                        adapter: adapter.id.clone(),
+                        enabled: !adapter.powered,
+                    })
                 ),
             ]
             .align_y(Alignment::Center),
@@ -190,10 +193,14 @@ impl Panel {
                 text("Devices")
                     .size(fonts::standard_size(14))
                     .width(Length::Fill),
-                if self.scan.is_some() {
-                    control("Stop scan", theme, Some(Message::StopScan))
+                if let Some(scan) = &self.scan {
+                    control("Stop scan", theme, Some(Message::StopScan(scan.operation)))
                 } else {
-                    control("Scan", theme, (!self.busy()).then_some(Message::StartScan))
+                    control(
+                        "Scan",
+                        theme,
+                        (!self.busy()).then(|| Message::StartScan(adapter.id.clone())),
+                    )
                 },
             ]
             .align_y(Alignment::Center),

@@ -130,9 +130,12 @@ impl fmt::Debug for CodeInput {
 pub(crate) enum Message {
     Close,
     SelectAdapter(String),
-    Power(bool),
-    StartScan,
-    StopScan,
+    Power {
+        adapter: String,
+        enabled: bool,
+    },
+    StartScan(String),
+    StopScan(u64),
     Pair(String),
     Connect(String),
     Disconnect(String),
@@ -234,6 +237,10 @@ impl Panel {
         })
     }
 
+    fn selected_for(&self, id: &str) -> Option<&Adapter> {
+        self.selected().filter(|adapter| adapter.id == id)
+    }
+
     fn device(&self, id: &str) -> Option<&Device> {
         let selected = self.selected()?;
         self.snapshot
@@ -269,16 +276,24 @@ impl Panel {
                     self.error = None;
                 }
             }
-            Message::Power(enabled) => {
-                if let Some(adapter) = self.selected().filter(|adapter| adapter.powered != enabled)
+            Message::Power { adapter, enabled } => {
+                if self
+                    .selected_for(&adapter)
+                    .is_some_and(|selected| selected.powered != enabled)
+                    && !self.busy()
+                    && self.forget.is_none()
                 {
-                    let adapter = adapter.id.clone();
                     self.scan = None;
                     return self.apply(backend::Action::SetPower { adapter, enabled });
                 }
             }
-            Message::StartScan => return self.start_scan(),
-            Message::StopScan => {
+            Message::StartScan(adapter) => return self.start_scan(&adapter),
+            Message::StopScan(operation)
+                if self
+                    .scan
+                    .as_ref()
+                    .is_some_and(|scan| scan.operation == operation) =>
+            {
                 self.scan = None;
             }
             Message::Pair(id) => return self.start_pair(&id),
@@ -408,13 +423,13 @@ impl Panel {
         })
     }
 
-    fn start_scan(&mut self) -> Task<Message> {
+    fn start_scan(&mut self, adapter: &str) -> Task<Message> {
         if self.busy() || self.scan.is_some() || self.forget.is_some() {
             return Task::none();
         }
         let (Some(owner), Some(adapter)) = (
             self.snapshot.owner().cloned(),
-            self.selected().filter(|adapter| adapter.powered),
+            self.selected_for(adapter).filter(|adapter| adapter.powered),
         ) else {
             return Task::none();
         };
@@ -467,5 +482,58 @@ impl Panel {
             )
         });
         Task::run(stream::select(prompts, worker), |message| message)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FIRST: &str = "/org/bluez/hci0";
+    const SECOND: &str = "/org/bluez/hci1";
+
+    fn snapshot(adapter: &str) -> Snapshot {
+        Snapshot {
+            adapters: vec![Adapter {
+                id: adapter.to_owned(),
+                label: "Fixture adapter".into(),
+                powered: true,
+            }],
+            ..Snapshot::default()
+        }
+    }
+
+    #[test]
+    fn adapter_controls_do_not_follow_a_replacement_adapter() {
+        let mut panel = Panel::default();
+        panel.set_snapshot(snapshot(FIRST));
+        assert!(panel.selected_for(FIRST).is_some());
+        panel.set_snapshot(snapshot(SECOND));
+        assert!(panel.selected_for(FIRST).is_none());
+        assert!(panel.selected_for(SECOND).is_some());
+
+        let (cancel, mut scan) = oneshot::channel();
+        panel.scan = Some(Scan {
+            operation: 2,
+            _cancel: cancel,
+        });
+        drop(panel.update(Message::Power {
+            adapter: FIRST.to_owned(),
+            enabled: false,
+        }));
+        drop(panel.update(Message::StartScan(FIRST.to_owned())));
+        drop(panel.update(Message::StopScan(1)));
+        assert!(matches!(
+            scan.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        ));
+        assert_eq!(panel.scan.as_ref().map(|scan| scan.operation), Some(2));
+
+        drop(panel.update(Message::StopScan(2)));
+        assert!(matches!(
+            scan.try_recv(),
+            Err(oneshot::error::TryRecvError::Closed)
+        ));
+        assert!(panel.scan.is_none());
     }
 }
