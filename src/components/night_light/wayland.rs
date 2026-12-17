@@ -18,9 +18,12 @@ use wayland_protocols_wlr::gamma_control::v1::client::{
     zwlr_gamma_control_manager_v1 as manager, zwlr_gamma_control_v1 as gamma,
 };
 
-use crate::config::{NightLight, NightLightSolar};
+use crate::{
+    components::{media, toplevel},
+    config::{NightLight, NightLightSolar},
+};
 
-use super::{Location, LocationStatus, Mode, NEUTRAL_KELVIN, Status};
+use super::{Location, LocationStatus, Mode, NEUTRAL_KELVIN, PauseReason, Status, pause_reason};
 
 const MAX_RAMP_SIZE: u32 = 1 << 16;
 type Result = std::result::Result<(), Box<dyn std::error::Error + Send + Sync>>;
@@ -83,7 +86,13 @@ impl State {
         }
     }
 
-    fn status(&self, mode: Mode, warm: bool, location: Option<LocationStatus>) -> Status {
+    fn status(
+        &self,
+        mode: Mode,
+        warm: bool,
+        location: Option<LocationStatus>,
+        paused_for: Option<PauseReason>,
+    ) -> Status {
         Status {
             mode,
             warm,
@@ -97,6 +106,7 @@ impl State {
                 .filter(|control| control.applied.is_some())
                 .count(),
             location,
+            paused_for,
         }
     }
 }
@@ -257,6 +267,10 @@ pub(super) async fn run(
     mut updates: mpsc::Sender<Status>,
     mut locations: watch::Receiver<Location>,
     track_location: watch::Sender<bool>,
+    (mut media, mut toplevel): (
+        watch::Receiver<media::Activity>,
+        watch::Receiver<toplevel::ToplevelActivity>,
+    ),
 ) -> Result {
     let mut queue = connection.new_event_queue();
     let handle = queue.handle();
@@ -286,7 +300,15 @@ pub(super) async fn run(
             .send_if_modified(|active| std::mem::replace(active, needs_location) != needs_location);
         let location = *locations.borrow_and_update();
         let (temperature, next_check) = mode.evaluate(config, location);
-        state.reconcile(temperature, &handle);
+        let paused = pause_reason(
+            mode,
+            config,
+            temperature,
+            *media.borrow_and_update(),
+            *toplevel.borrow_and_update(),
+        );
+        let effective = temperature.filter(|_| paused.is_none());
+        state.reconcile(effective, &handle);
 
         if let Err(error) = state.connection.flush()
             && !matches!(&error, WaylandError::Io(error) if error.kind() == io::ErrorKind::WouldBlock)
@@ -295,8 +317,9 @@ pub(super) async fn run(
         }
         let status = state.status(
             mode,
-            temperature.is_some(),
+            effective.is_some(),
             needs_location.then(|| location.status()).flatten(),
+            paused,
         );
         if status != previous {
             previous = status;
@@ -317,6 +340,8 @@ pub(super) async fn run(
                     return Ok(());
                 }
             }
+            _ = media.changed() => {}
+            _ = toplevel.changed() => {}
             event = poll_fn(|context| {
                 if let Poll::Ready(Err(error)) = queue.poll_dispatch_pending(context, &mut state) {
                     return Poll::Ready(Err(error));

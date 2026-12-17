@@ -9,19 +9,32 @@ use crate::{
     ui::{fonts, style},
 };
 
-use super::Message;
+use super::{
+    Message,
+    hover::{self, Target},
+};
+
+pub(super) fn is_paused(status: Status) -> bool {
+    status.available && (status.mode == Mode::Off || status.paused_for.is_some())
+}
 
 pub(super) fn paused(status: Status, theme: &Theme) -> Option<Element<'_, Message>> {
-    (status.available && status.mode == Mode::Off).then(|| {
-        button(fonts::glyph(
-            fonts::Icon::NightLightPaused,
-            "Night Light off",
-            14,
-        ))
-        .style(style::control(theme, false))
-        .padding([4, 8])
-        .on_press(Message::ResumeNightLight)
-        .into()
+    is_paused(status).then(|| {
+        hover::area(
+            Target::NightLight,
+            button(fonts::glyph(
+                fonts::Icon::NightLightPaused,
+                "Night Light paused",
+                14,
+            ))
+            .style(style::control(theme, false))
+            .padding([4, 8])
+            .on_press(if status.mode == Mode::Off {
+                Message::ResumeNightLight
+            } else {
+                Message::OpenControlCenter
+            }),
+        )
     })
 }
 
@@ -35,10 +48,11 @@ pub(super) fn view(status: Status, theme: &Theme) -> Element<'_, Message> {
                 .then_some(Message::NightLight { reset: false }),
         );
     if status.available {
-        mouse_area(control)
-            .on_right_press(Message::NightLight { reset: true })
-            .into()
+        hover::area(
+            Target::NightLight,
+            mouse_area(control).on_right_press(Message::NightLight { reset: true }),
+        )
     } else {
-        control.into()
+        hover::area(Target::NightLight, control)
     }
 }

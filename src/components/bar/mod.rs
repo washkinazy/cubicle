@@ -1,4 +1,5 @@
 mod clock;
+mod hover;
 mod keep_awake;
 mod night_light_view;
 mod tray_menu;
@@ -14,7 +15,8 @@ use iced::futures::{SinkExt, Stream};
 use iced::{
     Alignment, Element, Length, Size, Subscription, Task, event,
     keyboard::{self, Key, key::Named},
-    widget::{Row, button, container, row, scrollable, space, text},
+    mouse, touch,
+    widget::{Row, button, container, mouse_area, row, scrollable, space, text},
     window::{self, Id},
 };
 use iced_exwlshell::{
@@ -33,6 +35,7 @@ use crate::{
 
 use self::{
     clock::{CALENDAR_WIDTH, LocalTime, Month},
+    hover::Target as HoverTarget,
     tray_menu::Menu,
     tray_view::TrayItem,
 };
@@ -70,6 +73,11 @@ fn layer_settings(bar: &config::Bar) -> NewLayerShellSettings {
 #[derive(Clone, Debug)]
 pub(crate) enum Message {
     OpenPanel,
+    HoverEnter(HoverTarget),
+    HoverExit(HoverTarget),
+    HoverReady(u64),
+    HoverCursor(f32),
+    HideHover,
     Tick,
     Workspace(compositor::Update),
     Switch(Target),
@@ -99,6 +107,10 @@ pub(crate) enum Action {
     None,
     Task(Task<Message>),
     OpenPanel {
+        id: Id,
+        settings: NewLayerShellSettings,
+    },
+    OpenHover {
         id: Id,
         settings: NewLayerShellSettings,
     },
@@ -140,6 +152,7 @@ pub(crate) struct Bar {
     connection: Option<Connection>,
     now: Option<LocalTime>,
     calendar: Option<(Id, Month)>,
+    hover: hover::Hover,
     keep_awake_enabled: bool,
     clipboard_enabled: bool,
     launcher_enabled: bool,
@@ -168,6 +181,7 @@ impl Bar {
             connection: None,
             now: LocalTime::now(),
             calendar: None,
+            hover: hover::Hover::default(),
             keep_awake_enabled: config.idle.enabled,
             clipboard_enabled: config.clipboard.enabled,
             launcher_enabled: config.launcher.enabled,
@@ -258,7 +272,32 @@ impl Bar {
         self.panel_output.as_deref()
     }
 
+    pub fn owns_hover(&self, id: Id) -> bool {
+        self.hover.id() == Some(id)
+    }
+
+    pub fn dismiss_hover(&mut self) -> Task<Message> {
+        self.hover.dismiss()
+    }
+
+    pub fn dismiss_hidden_hover(&mut self) -> Task<Message> {
+        if self.settings.modules.control_center {
+            let gone = match self.hover.target() {
+                Some(HoverTarget::Idle) => !keep_awake::inhibited(self.idle_status),
+                Some(HoverTarget::NightLight) => !self
+                    .night_light_status
+                    .is_some_and(night_light_view::is_paused),
+                _ => false,
+            };
+            if gone {
+                return self.dismiss_hover();
+            }
+        }
+        Task::none()
+    }
+
     pub fn window_closed(&mut self, id: Id) -> Option<Task<Message>> {
+        self.hover.closed(id);
         if self.panel == Panel::Open(id) || self.panel == Panel::Pending(id) {
             self.panel = Panel::Absent;
             self.panel_width = 0.0;
@@ -268,6 +307,7 @@ impl Bar {
             return Some(Task::batch([
                 calendar.map_or_else(Task::none, window::close),
                 menu.map_or_else(Task::none, window::close),
+                self.dismiss_hover(),
                 self.schedule_panel(),
             ]));
         }
@@ -324,6 +364,21 @@ impl Bar {
                     .map(Message::Workspace),
             );
         }
+        if let Some(panel) = self.panel_id() {
+            subscriptions.push(
+                event::listen_with(|event, _, id| {
+                    matches!(
+                        event,
+                        iced::Event::Mouse(
+                            mouse::Event::ButtonPressed(_) | mouse::Event::WheelScrolled { .. }
+                        ) | iced::Event::Touch(touch::Event::FingerPressed { .. })
+                    )
+                    .then_some(id)
+                })
+                .with(panel)
+                .filter_map(|(panel, event)| (panel == event).then_some(Message::HideHover)),
+            );
+        }
         if self.calendar.is_some() || self.tray_menu.is_some() {
             subscriptions.push(event::listen_with(|event, _, _| match event {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {
@@ -339,6 +394,32 @@ impl Bar {
     pub fn update(&mut self, message: Message) -> Action {
         match message {
             Message::OpenPanel => return self.open_panel(),
+            Message::HoverCursor(x) => self.hover.cursor(x),
+            Message::HoverEnter(target) => {
+                if self.calendar.is_none() && self.tray_menu.is_none() {
+                    return Action::Task(self.hover.enter(target));
+                }
+            }
+            Message::HoverExit(target) => {
+                if self.hover.target() == Some(target) {
+                    return Action::Task(self.dismiss_hover());
+                }
+            }
+            Message::HideHover => return Action::Task(self.dismiss_hover()),
+            Message::HoverReady(revision) => {
+                if self.panel_id().is_some()
+                    && self.calendar.is_none()
+                    && self.tray_menu.is_none()
+                    && let Some((id, settings)) = self.hover.ready(
+                        revision,
+                        &self.settings,
+                        self.panel_width,
+                        self.panel_output.as_deref(),
+                    )
+                {
+                    return Action::OpenHover { id, settings };
+                }
+            }
             Message::NightLight { reset } => return Action::NightLight { reset },
             Message::ResumeNightLight => return Action::ResumeNightLight,
             Message::OpenLauncher => return Action::OpenLauncher,
@@ -501,6 +582,17 @@ impl Bar {
         control_center_open: bool,
         session_open: bool,
     ) -> Option<Element<'_, Message>> {
+        if self.owns_hover(id)
+            && let Some(target) = self.hover.target()
+        {
+            let detail = match target {
+                HoverTarget::Idle => Some(self.idle_status.detail()),
+                HoverTarget::NightLight => self.night_light_status.map(|status| status.detail()),
+                HoverTarget::Controls => controls.bar_detail(),
+                _ => None,
+            };
+            return Some(hover::view(target, detail, &self.theme));
+        }
         if let Some(menu) = &self.tray_menu
             && menu.popup == Some(id)
         {
@@ -523,13 +615,13 @@ impl Bar {
             ))
             .width(Length::Fill);
         let clock: Element<'_, _> = match (self.settings.modules.clock, self.now) {
-            (true, Some(now)) => {
+            (true, Some(now)) => hover::area(
+                HoverTarget::Calendar,
                 button(text(now.label(&self.settings.clock)).size(fonts::standard_size(14)))
                     .style(style::control(theme, self.calendar.is_some()))
                     .padding([4, 10])
-                    .on_press(Message::ShowCalendar)
-                    .into()
-            }
+                    .on_press(Message::ShowCalendar),
+            ),
             (true, None) => text("Clock unavailable")
                 .size(fonts::standard_size(14))
                 .into(),
@@ -539,12 +631,13 @@ impl Bar {
             scrollable(
                 self.controls_view(controls, control_center_open)
                     .extend(tray_view::section(&self.tray_items, theme))
-                    .push(
+                    .push(hover::area(
+                        HoverTarget::Session,
                         button(fonts::glyph(fonts::Icon::Power, "Session", 14))
                             .on_press(Message::OpenSession)
                             .style(style::control(theme, session_open))
                             .padding([4, 8]),
-                    ),
+                    )),
             )
             .direction(scrollable::Direction::Horizontal(
                 scrollable::Scrollbar::hidden(),
@@ -554,16 +647,20 @@ impl Bar {
         .align_right(Length::Fill);
 
         Some(
-            container(
-                row![workspaces, clock, right]
-                    .align_y(Alignment::Center)
-                    .spacing(bar.spacing),
+            mouse_area(
+                container(
+                    row![workspaces, clock, right]
+                        .align_y(Alignment::Center)
+                        .spacing(bar.spacing),
+                )
+                .padding([0, bar.padding])
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_y(Alignment::Center)
+                .style(move |_| style::backdrop(theme)),
             )
-            .padding([0, bar.padding])
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_y(Alignment::Center)
-            .style(move |_| style::backdrop(theme))
+            .on_move(|point| Message::HoverCursor(point.x))
+            .on_exit(Message::HideHover)
             .into(),
         )
     }
@@ -586,11 +683,13 @@ impl Bar {
                     .into()
             });
         let launcher = self.launcher_enabled.then(|| {
-            button(fonts::glyph(fonts::Icon::Launcher, "Launcher", 14))
-                .on_press(Message::OpenLauncher)
-                .style(style::control(theme, false))
-                .padding([4, 8])
-                .into()
+            hover::area(
+                HoverTarget::Launcher,
+                button(fonts::glyph(fonts::Icon::Launcher, "Launcher", 14))
+                    .on_press(Message::OpenLauncher)
+                    .style(style::control(theme, false))
+                    .padding([4, 8]),
+            )
         });
         Row::with_children(launcher.into_iter().chain(buttons))
             .align_y(Alignment::Center)
@@ -603,12 +702,13 @@ impl Bar {
         control_center_open: bool,
     ) -> Row<'_, Message> {
         if self.settings.modules.control_center {
-            return row![
+            return row![hover::area(
+                HoverTarget::Controls,
                 button(controls.bar_indicator())
                     .on_press(Message::OpenControlCenter)
                     .style(style::control(&self.theme, control_center_open))
                     .padding([4, 8]),
-            ]
+            ),]
             .extend(
                 self.night_light_status
                     .and_then(|status| night_light_view::paused(status, &self.theme)),
@@ -621,19 +721,21 @@ impl Bar {
             .align_y(Alignment::Center)
             .spacing(self.settings.spacing);
         }
-        let mut controls = row![
+        let mut controls = row![hover::area(
+            HoverTarget::Wallpaper,
             button(fonts::glyph(fonts::Icon::Wallpaper, "Wallpaper", 14))
                 .on_press(Message::OpenWallpaper)
                 .style(style::control(&self.theme, false))
-                .padding([4, 8])
-        ];
+                .padding([4, 8]),
+        )];
         if self.clipboard_enabled {
-            controls = controls.push(
+            controls = controls.push(hover::area(
+                HoverTarget::Clipboard,
                 button(fonts::glyph(fonts::Icon::Clipboard, "Clipboard", 14))
                     .on_press(Message::OpenClipboard)
                     .style(style::control(&self.theme, false))
                     .padding([4, 8]),
-            );
+            ));
         }
         controls
             .extend(
@@ -641,15 +743,17 @@ impl Bar {
                     .into_iter()
                     .map(|status| night_light_view::view(status, &self.theme))
                     .chain(self.notifications_enabled.then(|| {
-                        button(fonts::glyph(
-                            fonts::Icon::Notifications,
-                            "Notifications",
-                            14,
-                        ))
-                        .style(style::control(&self.theme, false))
-                        .padding([4, 8])
-                        .on_press(Message::ToggleNotifications)
-                        .into()
+                        hover::area(
+                            HoverTarget::Notifications,
+                            button(fonts::glyph(
+                                fonts::Icon::Notifications,
+                                "Notifications",
+                                14,
+                            ))
+                            .style(style::control(&self.theme, false))
+                            .padding([4, 8])
+                            .on_press(Message::ToggleNotifications),
+                        )
                     }))
                     .chain(
                         self.keep_awake_enabled

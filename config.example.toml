@@ -88,6 +88,9 @@ enabled = false
 # Enable warmer display colors where Wayland gamma control is supported.
 enabled = false
 temperature = 4500 # Kelvin, 2000–6500
+# Automatic mode can pause for active media, fullscreen apps, and configured games.
+pause_on_media = true
+pause_for_fullscreen_and_games = true
 
 # Choose one schedule table. With both omitted, Night Light is manual.
 # Automatic warmth reaches the configured temperature 30 minutes after the start.

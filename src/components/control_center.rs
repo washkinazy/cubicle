@@ -58,6 +58,24 @@ impl ControlCenter {
         }
     }
 
+    pub fn bar_detail(&self) -> Option<String> {
+        let mut status = Vec::new();
+        if let Some(output) = &self.audio.output {
+            status.push(if output.state.muted {
+                "Volume muted".to_owned()
+            } else {
+                format!("Volume {}%", output.state.percent)
+            });
+        }
+        if self.audio.microphone.as_ref().is_some_and(|mic| mic.state) {
+            status.push("Mic muted".into());
+        }
+        if self.do_not_disturb == Some(true) {
+            status.push("Do Not Disturb on".into());
+        }
+        (!status.is_empty()).then(|| status.join(" · "))
+    }
+
     pub fn bar_indicator<'a, Message: 'a>(&self) -> Row<'a, Message> {
         let mut content = match self.audio.output.as_ref().map(|device| &device.state) {
             Some(volume) => {
@@ -285,16 +303,7 @@ impl ControlCenter {
             let phase = self.idle.phase;
             let awake = matches!(phase, idle::Phase::Awake { .. });
             let enabled = !matches!(phase, idle::Phase::Connecting | idle::Phase::Unavailable);
-            let label = match phase {
-                idle::Phase::Connecting => "Checking idle support",
-                idle::Phase::Unavailable => "Idle controls unavailable",
-                idle::Phase::Awake { timed: true } => "Timed",
-                idle::Phase::Awake { timed: false } => "On",
-                idle::Phase::Idle | idle::Phase::Active if self.idle.activity_paused => {
-                    "Automatic idle pause"
-                }
-                idle::Phase::Idle | idle::Phase::Active => "Off",
-            };
+            let label = self.idle.detail();
             session = session.push(
                 row![
                     column![
@@ -321,30 +330,10 @@ impl ControlCenter {
             );
         }
         let night_light = self.night_light;
-        let label = match (
-            self.has_night_light,
-            night_light.discovered,
-            night_light.available,
-        ) {
-            (false, _, _) => "Disabled in configuration".to_owned(),
-            (_, false, _) => "Checking display support".to_owned(),
-            (_, true, false) => "Gamma control unavailable".to_owned(),
-            (_, true, true) if night_light.warm => {
-                format!(
-                    "Warmth applied on {} of {} outputs",
-                    night_light.applied, night_light.outputs
-                )
-            }
-            _ if night_light.location == Some(night_light::LocationStatus::Waiting) => {
-                "Waiting for location".to_owned()
-            }
-            _ if night_light.location == Some(night_light::LocationStatus::Unavailable) => {
-                "GeoClue location unavailable".to_owned()
-            }
-            _ if night_light.mode == night_light::Mode::Automatic => {
-                "Automatic · warmth off".to_owned()
-            }
-            _ => "Warmth off".to_owned(),
+        let label = if self.has_night_light {
+            night_light.detail()
+        } else {
+            "Disabled in configuration".to_owned()
         };
         session = session.push(
             row![

@@ -227,9 +227,13 @@ fn grouped_idle_indicator_only_shows_active_inhibition_and_opens_controls() {
         (Phase::Awake { timed: true }, false, true),
         (Phase::Awake { timed: true }, true, true),
     ] {
+        let mut inhibitors = idle::Inhibitors::default();
+        if activity_paused {
+            inhibitors.add(config::IdleInhibitor::Media, Some(true));
+        }
         let status = idle::Status {
             phase,
-            activity_paused,
+            inhibitors,
             ..Default::default()
         };
         bar.set_idle_status(status);

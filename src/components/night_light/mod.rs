@@ -14,6 +14,7 @@ use tokio::{sync::watch, time::sleep};
 use wayland_client::Connection;
 
 use crate::{
+    components::{media, toplevel},
     config::{NightLight, NightLightSchedule, NightLightSolar, SolarCoordinates},
     local_time,
 };
@@ -108,6 +109,47 @@ fn fixed_elapsed(schedule: &NightLightSchedule, clock: &libc::tm) -> Option<u32>
     (elapsed < duration).then_some(elapsed)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PauseReason {
+    Playback(media::PauseReason),
+    Fullscreen,
+    Game,
+}
+
+impl PauseReason {
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Playback(reason) => reason.label(),
+            Self::Fullscreen => "Fullscreen app",
+            Self::Game => "Game running",
+        }
+    }
+}
+
+fn pause_reason(
+    mode: Mode,
+    config: &NightLight,
+    temperature: Option<u16>,
+    playback: media::Activity,
+    windows: toplevel::ToplevelActivity,
+) -> Option<PauseReason> {
+    if mode != Mode::Automatic || temperature.is_none() {
+        return None;
+    }
+    if config.pause_for_fullscreen_and_games && windows.ready && windows.game {
+        return Some(PauseReason::Game);
+    }
+    if config.pause_on_media
+        && let Some(reason) = playback.pause
+    {
+        return Some(PauseReason::Playback(reason));
+    }
+    if config.pause_for_fullscreen_and_games && windows.ready && windows.fullscreen {
+        return Some(PauseReason::Fullscreen);
+    }
+    None
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Status {
     pub mode: Mode,
@@ -117,6 +159,35 @@ pub(crate) struct Status {
     pub outputs: usize,
     pub applied: usize,
     pub location: Option<LocationStatus>,
+    pub paused_for: Option<PauseReason>,
+}
+
+impl Status {
+    pub(crate) fn detail(self) -> String {
+        if !self.discovered {
+            return "Checking display support".into();
+        }
+        if !self.available {
+            return "Gamma control unavailable".into();
+        }
+        if self.mode == Mode::Off {
+            return "Paused manually".into();
+        }
+        if let Some(reason) = self.paused_for {
+            return format!("Paused · {}", reason.label());
+        }
+        if self.warm {
+            return format!(
+                "Warmth applied on {} of {} outputs",
+                self.applied, self.outputs
+            );
+        }
+        match self.location {
+            Some(LocationStatus::Waiting) => "Waiting for location".into(),
+            Some(LocationStatus::Unavailable) => "GeoClue location unavailable".into(),
+            None => "Automatic · warmth off".into(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -127,6 +198,8 @@ struct Setup {
     config: NightLight,
     requests: watch::Sender<Mode>,
     location: watch::Sender<Location>,
+    media: watch::Receiver<media::Activity>,
+    toplevel: watch::Receiver<toplevel::ToplevelActivity>,
 }
 
 impl Hash for Service {
@@ -136,12 +209,19 @@ impl Hash for Service {
 }
 
 impl Service {
-    pub fn new(connection: Connection, config: NightLight) -> Self {
+    pub fn new(
+        connection: Connection,
+        config: NightLight,
+        media: watch::Receiver<media::Activity>,
+        toplevel: watch::Receiver<toplevel::ToplevelActivity>,
+    ) -> Self {
         Self(Arc::new(Setup {
             connection,
             config,
             requests: watch::channel(Mode::Automatic).0,
             location: watch::channel(Location::Waiting).0,
+            media,
+            toplevel,
         }))
     }
 
@@ -157,6 +237,7 @@ impl Service {
                 sender.clone(),
                 service.0.location.subscribe(),
                 track_location,
+                (service.0.media.clone(), service.0.toplevel.clone()),
             );
             let outcome = tokio::select! {
                 biased;
@@ -183,17 +264,18 @@ impl Service {
 
     pub fn toggle(&self) {
         self.0.requests.send_modify(|mode| {
-            *mode = match *mode {
-                Mode::On => Mode::Off,
-                Mode::Automatic
-                    if mode
-                        .evaluate(&self.0.config, *self.0.location.borrow())
-                        .0
-                        .is_some() =>
-                {
-                    Mode::Off
-                }
-                _ => Mode::On,
+            let temperature = mode.evaluate(&self.0.config, *self.0.location.borrow()).0;
+            let paused = pause_reason(
+                *mode,
+                &self.0.config,
+                temperature,
+                *self.0.media.borrow(),
+                *self.0.toplevel.borrow(),
+            );
+            *mode = if *mode == Mode::On || (temperature.is_some() && paused.is_none()) {
+                Mode::Off
+            } else {
+                Mode::On
             };
         });
     }
@@ -370,6 +452,60 @@ mod tests {
             scheduled_temperature(4500, fixed_elapsed(&short, &at_end), &at_end),
             (None, 60),
         );
+    }
+
+    #[test]
+    fn only_scheduled_warmth_is_suppressed_by_playback_and_windows() {
+        let config = NightLight::default();
+        let playback = media::Activity {
+            playing: Some(true),
+            pause: Some(media::PauseReason::Video),
+        };
+        let fullscreen = toplevel::ToplevelActivity {
+            ready: true,
+            fullscreen: true,
+            game: false,
+        };
+        let game = toplevel::ToplevelActivity {
+            game: true,
+            ..fullscreen
+        };
+        let no_window = toplevel::ToplevelActivity {
+            fullscreen: false,
+            ..fullscreen
+        };
+        let reason =
+            |mode, temp, playback, windows| pause_reason(mode, &config, temp, playback, windows);
+
+        assert_eq!(
+            reason(Mode::Automatic, Some(4500), playback, game),
+            Some(PauseReason::Game)
+        );
+        assert_eq!(
+            reason(Mode::Automatic, Some(4500), playback, fullscreen),
+            Some(PauseReason::Playback(media::PauseReason::Video)),
+        );
+        assert_eq!(
+            reason(
+                Mode::Automatic,
+                Some(4500),
+                media::Activity::default(),
+                fullscreen
+            ),
+            Some(PauseReason::Fullscreen),
+        );
+        assert_eq!(
+            reason(
+                Mode::Automatic,
+                Some(4500),
+                media::Activity::default(),
+                no_window
+            ),
+            None
+        );
+        assert_eq!(reason(Mode::Automatic, None, playback, game), None);
+        assert_eq!(reason(Mode::On, Some(4500), playback, game), None);
+        assert_eq!(reason(Mode::Off, None, playback, game), None);
     }
 
     #[test]
