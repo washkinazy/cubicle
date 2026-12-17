@@ -98,7 +98,7 @@ fn narrow_bar_and_calendar_render_at_mixed_output_scales() {
         let controls = ControlCenter::new(&Config::default());
         let background = [29, 47, 69, 255];
         let panel = snapshot(
-            bar.view(panel, &controls, false, false).unwrap(),
+            bar.view(panel, &controls, None).unwrap(),
             width,
             36,
             scale,
@@ -144,7 +144,7 @@ fn narrow_bar_and_calendar_render_at_mixed_output_scales() {
             }
         }
         let calendar = snapshot(
-            bar.view(id, &controls, false, false).unwrap(),
+            bar.view(id, &controls, None).unwrap(),
             CALENDAR_WIDTH,
             clock::popup_height(),
             scale,
@@ -161,6 +161,37 @@ fn narrow_bar_and_calendar_render_at_mixed_output_scales() {
         );
         assert!(calendar.as_chunks::<4>().0.contains(&[136, 192, 208, 255]));
     }
+}
+
+#[test]
+fn bar_status_buttons_leave_the_background_continuous() {
+    let width = 1200;
+    let (mut bar, id) = fixture(Position::Top, width);
+    let controls = ControlCenter::new(&Config::default());
+    bar.settings.layout.left.clear();
+    bar.settings.layout.right = vec![
+        BarItem::ControlCenter,
+        BarItem::Bluetooth,
+        BarItem::SessionMenu,
+    ];
+    drop(bar.set_bluetooth_status(Some(bluetooth::Status::Connected(1))));
+
+    let pixels = snapshot(
+        bar.view(id, &controls, Some(BarItem::ControlCenter))
+            .unwrap(),
+        width,
+        36,
+        1.0,
+        |_| {},
+    );
+    assert!(!pixels.as_chunks::<4>().0.contains(&[58, 71, 92, 255]));
+    assert!(
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|pixel| *pixel != [29, 47, 69, 255])
+    );
 }
 
 fn right_controls(layout: Layout<'_>) -> Layout<'_> {
@@ -253,7 +284,7 @@ fn grouped_idle_indicator_only_shows_active_inhibition_and_opens_controls() {
         bar.set_idle_status(status);
         controls.idle = status;
         let (bounds, messages) = inspect_right_controls(
-            bar.view(id, &controls, false, false).unwrap(),
+            bar.view(id, &controls, None).unwrap(),
             logical,
             2 + usize::from(indicated),
             true,
@@ -282,7 +313,7 @@ fn grouped_idle_indicator_only_shows_active_inhibition_and_opens_controls() {
         ..Default::default()
     });
     let (_, messages) = inspect_right_controls(
-        bar.view(id, &controls, false, false).unwrap(),
+        bar.view(id, &controls, None).unwrap(),
         logical,
         5,
         false,
@@ -304,7 +335,7 @@ fn placed_controls_render_in_order_and_moved_clock_opens_at_the_pointer() {
     let controls = ControlCenter::new(&Config::default());
     let logical = Size::new(width as f32, 36.0);
     let (bounds, messages) = inspect_right_controls(
-        bar.view(id, &controls, false, false).unwrap(),
+        bar.view(id, &controls, None).unwrap(),
         logical,
         3,
         false,
@@ -363,7 +394,7 @@ fn session_button_stays_after_tray_in_grouped_and_ungrouped_bars() {
             ];
         }
         let (_, messages) = inspect_right_controls(
-            bar.view(id, &controls, false, false).unwrap(),
+            bar.view(id, &controls, None).unwrap(),
             logical,
             controls_count,
             grouped,
@@ -376,7 +407,7 @@ fn session_button_stays_after_tray_in_grouped_and_ungrouped_bars() {
 
         bar.tray_items = tray_pixmaps();
         let (bounds, messages) = inspect_right_controls(
-            bar.view(id, &controls, false, false).unwrap(),
+            bar.view(id, &controls, None).unwrap(),
             logical,
             controls_count + 1,
             grouped,
