@@ -40,7 +40,7 @@ use self::{
     tray_view::TrayItem,
 };
 use super::{
-    bluetooth,
+    audio, bluetooth,
     control_center::ControlCenter,
     idle, network,
     night_light::Status as NightLightStatus,
@@ -102,6 +102,7 @@ pub(crate) enum Message {
     OpenClipboard,
     OpenControlCenter,
     OpenNetwork,
+    OpenAudio,
     OpenSession,
     OpenWallpaper,
 }
@@ -132,6 +133,7 @@ pub(crate) enum Action {
     OpenClipboard,
     OpenControlCenter,
     OpenNetwork,
+    OpenAudio,
     OpenSession,
     OpenWallpaper,
 }
@@ -287,6 +289,14 @@ impl Bar {
 
     pub fn dismiss_hover(&mut self) -> Task<Message> {
         self.hover.dismiss()
+    }
+
+    pub fn dismiss_audio_hover(&mut self) -> Task<Message> {
+        if self.hover.target() == Some(HoverTarget::Audio) {
+            self.dismiss_hover()
+        } else {
+            Task::none()
+        }
     }
 
     pub fn dismiss_hidden_hover(&mut self) -> Task<Message> {
@@ -452,6 +462,7 @@ impl Bar {
             Message::OpenClipboard => return Action::OpenClipboard,
             Message::OpenControlCenter => return Action::OpenControlCenter,
             Message::OpenNetwork => return Action::OpenNetwork,
+            Message::OpenAudio => return Action::OpenAudio,
             Message::OpenSession => return Action::OpenSession,
             Message::OpenWallpaper => return Action::OpenWallpaper,
             Message::ToggleAwake(timed) => return Action::ToggleAwake(timed),
@@ -616,6 +627,7 @@ impl Bar {
                 HoverTarget::Idle => Some(self.idle_status.detail()),
                 HoverTarget::NightLight => self.night_light_status.map(|status| status.detail()),
                 HoverTarget::Controls => controls.bar_detail(),
+                HoverTarget::Audio => Some(controls.audio.detail()),
                 HoverTarget::Bluetooth => self.bluetooth_status.map(bluetooth::Status::detail),
                 HoverTarget::Network => Some(self.network_status.detail()),
                 _ => None,
@@ -659,6 +671,19 @@ impl Bar {
         let right = container(
             scrollable(
                 self.controls_view(controls, control_center_open)
+                    .extend(controls.separate_audio_visible().then(|| {
+                        hover::area(
+                            HoverTarget::Audio,
+                            button(audio::view::indicator(
+                                &controls.audio,
+                                fonts::Icon::speaker(0, false),
+                                "Audio",
+                            ))
+                            .on_press(Message::OpenAudio)
+                            .style(style::control(theme, false))
+                            .padding([4, 8]),
+                        )
+                    }))
                     .extend(
                         self.bluetooth_status
                             .map(|status| bluetooth_button(status, theme)),

@@ -136,6 +136,7 @@ pub struct Modules {
     pub network: bool,
     pub control_center: bool,
     pub bluetooth: bool,
+    pub audio: bool,
 }
 
 impl Default for Modules {
@@ -147,6 +148,7 @@ impl Default for Modules {
             network: true,
             control_center: true,
             bluetooth: true,
+            audio: true,
         }
     }
 }
