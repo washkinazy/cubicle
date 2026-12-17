@@ -51,10 +51,13 @@ pub(crate) enum Icon {
     MicrophoneMuted,
     Brightness,
     Keyboard,
+    Bluetooth,
+    BluetoothOff,
+    BluetoothConnected,
 }
 
 impl Icon {
-    const ALL: [Self; 23] = [
+    const ALL: [Self; 26] = [
         Self::Launcher,
         Self::Controls,
         Self::Power,
@@ -78,6 +81,9 @@ impl Icon {
         Self::MicrophoneMuted,
         Self::Brightness,
         Self::Keyboard,
+        Self::Bluetooth,
+        Self::BluetoothOff,
+        Self::BluetoothConnected,
     ];
 
     pub(crate) fn speaker(percent: u16, muted: bool) -> Self {
@@ -117,6 +123,9 @@ impl Icon {
             Self::MicrophoneMuted => '\u{f036d}',
             Self::Brightness => '\u{f00df}',
             Self::Keyboard => '\u{f030c}',
+            Self::Bluetooth => '\u{f00af}',
+            Self::BluetoothOff => '\u{f00b2}',
+            Self::BluetoothConnected => '\u{f00b1}',
         }
     }
 }

@@ -27,6 +27,7 @@ pub(crate) enum Target {
     Clipboard,
     Notifications,
     Session,
+    Bluetooth,
 }
 
 impl Target {
@@ -41,11 +42,15 @@ impl Target {
             Self::Clipboard => "Clipboard history",
             Self::Notifications => "Notification history",
             Self::Session => "Session menu",
+            Self::Bluetooth => "Bluetooth",
         }
     }
 
     const fn has_detail(self) -> bool {
-        matches!(self, Self::Controls | Self::Idle | Self::NightLight)
+        matches!(
+            self,
+            Self::Controls | Self::Idle | Self::NightLight | Self::Bluetooth
+        )
     }
 }
 

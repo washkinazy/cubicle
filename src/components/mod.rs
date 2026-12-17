@@ -1,5 +1,6 @@
 pub(crate) mod audio;
 pub(crate) mod bar;
+pub(crate) mod bluetooth;
 pub(crate) mod clipboard;
 pub(crate) mod control_center;
 pub(crate) mod idle;

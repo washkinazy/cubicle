@@ -81,6 +81,8 @@ jobs:
 
       - name: Test the Night Light shortcut on a private D-Bus session
         run: dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo +stable test --locked night_light_toggle_round_trip -- --ignored
+      - name: Test Bluetooth pairing on a private D-Bus session
+        run: dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo +stable test --locked bluetooth_pairing_round_trip -- --ignored
 
   release:
     name: Publish Cubicle release
