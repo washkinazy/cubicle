@@ -27,7 +27,7 @@ use crate::{
         night_light, notifications, osd, session, toplevel, wallpaper,
     },
     compositor::Discovery,
-    config::{self, Config, Fonts},
+    config::{self, BarItem, Config, Fonts},
     ui::{accent, fonts, style},
 };
 
@@ -212,6 +212,19 @@ impl Tool {
 
     fn is_session(self) -> bool {
         matches!(self, Self::SessionBar | Self::SessionCentered)
+    }
+
+    fn bar_item(self) -> BarItem {
+        match self {
+            Self::Launcher => BarItem::Launcher,
+            Self::Clipboard => BarItem::Clipboard,
+            Self::ControlCenter => BarItem::ControlCenter,
+            Self::Audio => BarItem::Audio,
+            Self::Bluetooth => BarItem::Bluetooth,
+            Self::Network => BarItem::Network,
+            Self::SessionBar | Self::SessionCentered => BarItem::SessionMenu,
+            Self::Wallpaper => BarItem::Wallpaper,
+        }
     }
 }
 
@@ -1280,9 +1293,7 @@ impl App {
             .view(
                 id,
                 &self.control_center,
-                self.tool
-                    .is_some_and(|(_, tool)| tool == Tool::ControlCenter),
-                self.tool.is_some_and(|(_, tool)| tool == Tool::SessionBar),
+                self.tool.map(|(_, tool)| tool.bar_item()),
             )
             .map(|view| view.map(Message::Bar))
             .unwrap_or_else(|| space::Space::new().into())

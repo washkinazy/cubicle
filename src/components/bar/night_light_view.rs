@@ -27,7 +27,7 @@ pub(super) fn paused(status: Status, theme: &Theme) -> Option<Element<'_, Messag
                 "Night Light paused",
                 14,
             ))
-            .style(style::control(theme, false))
+            .style(style::bar_control(theme, false))
             .padding([4, 8])
             .on_press(if status.mode == Mode::Off {
                 Message::ResumeNightLight
@@ -40,7 +40,7 @@ pub(super) fn paused(status: Status, theme: &Theme) -> Option<Element<'_, Messag
 
 pub(super) fn view(status: Status, theme: &Theme) -> Element<'_, Message> {
     let control = button(fonts::glyph(fonts::Icon::NightLight, "Night Light", 14))
-        .style(style::control(theme, status.applied != 0))
+        .style(style::bar_control(theme, status.applied != 0))
         .padding([4, 8])
         .on_press_maybe(
             status

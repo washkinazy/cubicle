@@ -623,8 +623,7 @@ impl Bar {
         &'a self,
         id: Id,
         controls: &'a ControlCenter,
-        control_center_open: bool,
-        session_open: bool,
+        open_item: Option<BarItem>,
     ) -> Option<Element<'a, Message>> {
         if self.owns_hover(id)
             && let Some(target) = self.hover.target()
@@ -658,8 +657,7 @@ impl Bar {
         let bar = &self.settings;
         let view = RegionView {
             controls,
-            control_center_open,
-            session_open,
+            open_item,
         };
         let left = self.region_view(&bar.layout.left, alignment::Horizontal::Left, &view);
         let middle = self.region_view(&bar.layout.middle, alignment::Horizontal::Center, &view);
@@ -746,13 +744,14 @@ impl Bar {
 
         let theme = &self.theme;
         let controls = view.controls;
+        let open = view.open_item == Some(item);
         match item {
             Workspaces => self.workspaces_view(),
             Clock => Some(match self.now {
                 Some(now) => hover::area(
                     HoverTarget::Calendar,
                     button(text(now.label(&self.settings.clock)).size(fonts::standard_size(14)))
-                        .style(style::control(theme, self.calendar.is_some()))
+                        .style(style::bar_control(theme, self.calendar.is_some()))
                         .padding([4, 10])
                         .on_press(Message::ShowCalendar),
                 ),
@@ -760,7 +759,7 @@ impl Bar {
                     .size(fonts::standard_size(14))
                     .into(),
             }),
-            ControlCenter => Some(self.grouped_controls(controls, view.control_center_open)),
+            ControlCenter => Some(self.grouped_controls(controls, open)),
             Audio => controls.separate_audio_visible().then(|| {
                 hover::area(
                     HoverTarget::Audio,
@@ -770,13 +769,13 @@ impl Bar {
                         "Audio",
                     ))
                     .on_press(Message::OpenAudio)
-                    .style(style::control(theme, false))
+                    .style(style::bar_control(theme, open))
                     .padding([4, 8]),
                 )
             }),
             Bluetooth => self
                 .bluetooth_status
-                .map(|status| bluetooth_button(status, theme)),
+                .map(|status| bluetooth_button(status, open, theme)),
             Network if self.network_status.available => {
                 let (icon, fallback) = self.network_status.icon();
                 Some(bar_button(
@@ -784,7 +783,7 @@ impl Bar {
                     icon,
                     fallback,
                     Message::OpenNetwork,
-                    false,
+                    open,
                     theme,
                 ))
             }
@@ -796,7 +795,7 @@ impl Bar {
                 fonts::Icon::Power,
                 "Session",
                 Message::OpenSession,
-                view.session_open,
+                open,
                 theme,
             )),
             Launcher if self.launcher_enabled => Some(bar_button(
@@ -804,7 +803,7 @@ impl Bar {
                 fonts::Icon::Launcher,
                 "Launcher",
                 Message::OpenLauncher,
-                false,
+                open,
                 theme,
             )),
             Wallpaper => Some(bar_button(
@@ -812,7 +811,7 @@ impl Bar {
                 fonts::Icon::Wallpaper,
                 "Wallpaper",
                 Message::OpenWallpaper,
-                false,
+                open,
                 theme,
             )),
             Clipboard if self.clipboard_enabled => Some(bar_button(
@@ -820,7 +819,7 @@ impl Bar {
                 fonts::Icon::Clipboard,
                 "Clipboard",
                 Message::OpenClipboard,
-                false,
+                open,
                 theme,
             )),
             Notifications if self.notifications_enabled => Some(bar_button(
@@ -852,7 +851,7 @@ impl Bar {
             .map(|workspace| {
                 button(text(&workspace.label).size(fonts::standard_size(13)))
                     .on_press(Message::Switch(workspace.target.clone()))
-                    .style(style::control(theme, workspace.active))
+                    .style(style::workspace(theme, workspace.active))
                     .padding([4, 8])
                     .into()
             })
@@ -877,7 +876,7 @@ impl Bar {
             HoverTarget::Controls,
             button(controls.bar_indicator())
                 .on_press(Message::OpenControlCenter)
-                .style(style::control(theme, open))
+                .style(style::bar_control(theme, open))
                 .padding([4, 8]),
         )]
         .extend(
@@ -898,8 +897,7 @@ impl Bar {
 
 struct RegionView<'a> {
     controls: &'a ControlCenter,
-    control_center_open: bool,
-    session_open: bool,
+    open_item: Option<BarItem>,
 }
 
 fn bar_button<'a>(
@@ -914,12 +912,16 @@ fn bar_button<'a>(
         hover,
         button(fonts::glyph(icon, label, 14))
             .on_press(message)
-            .style(style::control(theme, active))
+            .style(style::bar_control(theme, active))
             .padding([4, 8]),
     )
 }
 
-fn bluetooth_button(status: bluetooth::Status, theme: &config::Theme) -> Element<'_, Message> {
+fn bluetooth_button(
+    status: bluetooth::Status,
+    open: bool,
+    theme: &config::Theme,
+) -> Element<'_, Message> {
     use bluetooth::Status;
     let icon = match status {
         Status::Off => fonts::Icon::BluetoothOff,
@@ -929,9 +931,9 @@ fn bluetooth_button(status: bluetooth::Status, theme: &config::Theme) -> Element
     hover::area(
         HoverTarget::Bluetooth,
         button(fonts::glyph(icon, "Bluetooth", 14))
-            .style(style::control(
+            .style(style::bar_control(
                 theme,
-                matches!(status, Status::Connected(_)),
+                open || matches!(status, Status::Connected(_)),
             ))
             .padding([4, 8])
             .on_press(Message::OpenBluetooth),
