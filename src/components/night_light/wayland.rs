@@ -20,14 +20,15 @@ use wayland_protocols_wlr::gamma_control::v1::client::{
 
 use crate::config::{NightLight, NightLightSolar};
 
-use super::{Location, LocationStatus, Mode, Status};
+use super::{Location, LocationStatus, Mode, NEUTRAL_KELVIN, Status};
 
 const MAX_RAMP_SIZE: u32 = 1 << 16;
 type Result = std::result::Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
 struct Control {
     gamma: gamma::ZwlrGammaControlV1,
-    applied: bool,
+    size: Option<u32>,
+    applied: Option<u16>,
 }
 
 impl Drop for Control {
@@ -43,26 +44,42 @@ struct State {
     controls: BTreeMap<u32, Option<Control>>,
     discovered: bool,
     dirty: bool,
-    temperature: u16,
 }
 
 impl State {
-    fn reconcile(&mut self, warm: bool, queue: &QueueHandle<Self>) {
-        if !warm {
+    fn reconcile(&mut self, temperature: Option<u16>, queue: &QueueHandle<Self>) {
+        let Some(temperature) = temperature.filter(|&value| value < NEUTRAL_KELVIN) else {
             self.controls.clear();
             return;
-        }
+        };
         let Some((_, manager)) = &self.manager else {
             return;
         };
         for (&name, output) in &self.outputs {
-            self.controls.entry(name).or_insert_with(|| {
+            let entry = self.controls.entry(name).or_insert_with(|| {
                 let gamma = manager.get_gamma_control(output, queue, name);
                 Some(Control {
                     gamma,
-                    applied: false,
+                    size: None,
+                    applied: None,
                 })
             });
+            let Some(control) = entry else {
+                continue;
+            };
+            let Some(size) = control.size else {
+                continue;
+            };
+            if control.applied == Some(temperature) {
+                continue;
+            }
+            match set_gamma(&control.gamma, size, temperature) {
+                Ok(()) => control.applied = Some(temperature),
+                Err(error) => {
+                    *entry = None;
+                    eprintln!("cubicle: Night Light could not set an output's gamma: {error}");
+                }
+            }
         }
     }
 
@@ -77,7 +94,7 @@ impl State {
                 .controls
                 .values()
                 .flatten()
-                .filter(|control| control.applied)
+                .filter(|control| control.applied.is_some())
                 .count(),
             location,
         }
@@ -183,13 +200,7 @@ impl Dispatch<gamma::ZwlrGammaControlV1, u32> for State {
             return;
         };
         match event {
-            gamma::Event::GammaSize { size } => match set_gamma(gamma, size, state.temperature) {
-                Ok(()) => control.applied = true,
-                Err(error) => {
-                    *entry = None;
-                    eprintln!("cubicle: Night Light could not set an output's gamma: {error}");
-                }
-            },
+            gamma::Event::GammaSize { size } => control.size = Some(size),
             gamma::Event::Failed => {
                 // Keep a failed entry until the next Off → On transition or
                 // hotplug. The protocol may already be owned by another app.
@@ -212,7 +223,7 @@ fn table(size: u32, kelvin: u16) -> io::Result<Vec<u8>> {
 
     // Keep red at full strength. Attenuate green and blue progressively at
     // lower temperatures, with all channels neutral at 6500 K.
-    let warmth = f64::from(6500 - kelvin.clamp(2000, 6500)) / 4500.;
+    let warmth = f64::from(NEUTRAL_KELVIN - kelvin.clamp(2000, NEUTRAL_KELVIN)) / 4500.;
     let factors = [
         1.,
         1. - 0.44 * warmth.powf(1.2),
@@ -259,7 +270,6 @@ pub(super) async fn run(
         controls: BTreeMap::new(),
         discovered: false,
         dirty: false,
-        temperature: config.temperature,
     };
 
     let mut previous = Status::default();
@@ -267,7 +277,7 @@ pub(super) async fn run(
         let mode = *requests.borrow_and_update();
         let needs_location = mode == Mode::Automatic
             && config.enabled
-            && config.temperature < 6500
+            && config.temperature < NEUTRAL_KELVIN
             && config.solar == Some(NightLightSolar::GeoClue)
             && state.discovered
             && state.manager.is_some()
@@ -275,8 +285,8 @@ pub(super) async fn run(
         track_location
             .send_if_modified(|active| std::mem::replace(active, needs_location) != needs_location);
         let location = *locations.borrow_and_update();
-        let (warm, next_check) = mode.evaluate(config, location);
-        state.reconcile(warm, &handle);
+        let (temperature, next_check) = mode.evaluate(config, location);
+        state.reconcile(temperature, &handle);
 
         if let Err(error) = state.connection.flush()
             && !matches!(&error, WaylandError::Io(error) if error.kind() == io::ErrorKind::WouldBlock)
@@ -285,7 +295,7 @@ pub(super) async fn run(
         }
         let status = state.status(
             mode,
-            warm,
+            temperature.is_some(),
             needs_location.then(|| location.status()).flatten(),
         );
         if status != previous {
