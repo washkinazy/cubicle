@@ -8,6 +8,8 @@ Select the speaker or **Controls** button in the bar to adjust audio and session
 - **Keep Awake** pauses inactivity handling until you turn it off or the configured timed preset expires.
 - **Night Light** switches display warmth on or off. **Automatic** returns to the configured schedule. A separate bar icon appears while you have explicitly switched it off. [Night Light keybind](display.md#pause-or-resume-from-a-keybind)
 
+The [Session menu](session.md) has its own button after the tray and reuses the bar popup behavior.
+
 The popover links to **Clipboard** and **Notifications** when enabled. Audio needs `pactl` and a PulseAudio-compatible server. Cubicle shares its audio observer with the OSD. This keeps the popover current when you use a media key or another audio tool. Session switches use the same services as their dedicated panels and need those services enabled and supported.
 
 Audio controls check the displayed device and state again before sending a command to that device. If the check finds a change, retry with the refreshed control.

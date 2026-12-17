@@ -26,6 +26,10 @@ pub fn subscribe() -> Value {
     json!("EventStream")
 }
 
+pub(super) fn logout() -> Value {
+    json!({ "Action": { "Quit": { "skip_confirmation": false } } })
+}
+
 pub(super) fn set_outputs_powered(powered: bool) -> Value {
     if powered {
         json!({ "Action": { "PowerOnMonitors": {} } })

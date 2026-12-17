@@ -93,7 +93,7 @@ fn narrow_bar_and_calendar_render_at_mixed_output_scales() {
         let controls = ControlCenter::new(&Config::default());
         let background = [29, 47, 69, 255];
         let panel = snapshot(
-            bar.view(panel, &controls, false).unwrap(),
+            bar.view(panel, &controls, false, false).unwrap(),
             width,
             36,
             scale,
@@ -139,7 +139,7 @@ fn narrow_bar_and_calendar_render_at_mixed_output_scales() {
             }
         }
         let calendar = snapshot(
-            bar.view(id, &controls, false).unwrap(),
+            bar.view(id, &controls, false, false).unwrap(),
             CALENDAR_WIDTH,
             clock::popup_height(),
             scale,
@@ -165,12 +165,12 @@ fn right_controls(layout: Layout<'_>) -> Layout<'_> {
     scrollable.children().next().unwrap()
 }
 
-fn inspect_idle_control(
+fn inspect_right_controls(
     mut element: Element<'_, Message>,
     logical: Size,
     expected_controls: usize,
-    click_last: bool,
-) -> (f32, Vec<Message>) {
+    click_index: Option<usize>,
+) -> (Vec<Rectangle>, Vec<Message>) {
     let renderer = iced::Renderer::new(Font::DEFAULT, Pixels(15.0));
     let mut tree = Tree::new(element.as_widget());
     let node = element.as_widget_mut().layout(
@@ -178,12 +178,14 @@ fn inspect_idle_control(
         &renderer,
         &layout::Limits::new(logical, logical),
     );
-    let controls: Vec<_> = right_controls(Layout::new(&node)).children().collect();
+    let controls: Vec<_> = right_controls(Layout::new(&node))
+        .children()
+        .map(|child| child.bounds())
+        .collect();
     assert_eq!(controls.len(), expected_controls);
-    let controls_width = controls[0].bounds().width;
     let mut messages = Vec::new();
-    if click_last {
-        let cursor = mouse::Cursor::Available(controls.last().unwrap().bounds().center());
+    if let Some(index) = click_index {
+        let cursor = mouse::Cursor::Available(controls[index].center());
         let viewport = Rectangle::with_size(logical);
         for button_event in [
             mouse::Event::ButtonPressed(mouse::Button::Left),
@@ -202,7 +204,7 @@ fn inspect_idle_control(
             );
         }
     }
-    (controls_width, messages)
+    (controls, messages)
 }
 
 #[test]
@@ -232,12 +234,13 @@ fn grouped_idle_indicator_only_shows_active_inhibition_and_opens_controls() {
         };
         bar.set_idle_status(status);
         controls.idle = status;
-        let (width, messages) = inspect_idle_control(
-            bar.view(id, &controls, false).unwrap(),
+        let (bounds, messages) = inspect_right_controls(
+            bar.view(id, &controls, false, false).unwrap(),
             logical,
-            1 + usize::from(indicated),
-            indicated,
+            2 + usize::from(indicated),
+            indicated.then_some(1),
         );
+        let width = bounds[0].width;
         assert_eq!(width, *plain_controls_width.get_or_insert(width));
         if indicated {
             assert!(
@@ -253,89 +256,117 @@ fn grouped_idle_indicator_only_shows_active_inhibition_and_opens_controls() {
         phase: Phase::Active,
         ..Default::default()
     });
-    let (_, messages) =
-        inspect_idle_control(bar.view(id, &controls, false).unwrap(), logical, 4, true);
+    let (_, messages) = inspect_right_controls(
+        bar.view(id, &controls, false, false).unwrap(),
+        logical,
+        5,
+        Some(3),
+    );
     assert!(
         matches!(messages.as_slice(), [Message::ToggleAwake(false)]),
         "{messages:?}"
     );
 }
 
+const TRAY_FIRST: [u8; 4] = [239, 75, 94, 255];
+const TRAY_SECOND: [u8; 4] = [70, 210, 153, 255];
+const TRAY_WIDTH: u32 = 5 + 18 + 8 + 18 + 5;
+
+fn tray_pixmaps() -> Vec<TrayItem> {
+    [TRAY_FIRST, TRAY_SECOND]
+        .into_iter()
+        .enumerate()
+        .map(|(index, color)| {
+            TrayItem::new(tray::Item::pixmap_fixture(
+                index as u32 + 1,
+                Pixmap {
+                    width: 32,
+                    height: 32,
+                    rgba: color.repeat(32 * 32),
+                },
+            ))
+        })
+        .collect()
+}
+
 #[test]
-fn tray_pixmaps_share_the_bar_background_and_leave_no_empty_section() {
+fn session_button_stays_after_tray_in_grouped_and_ungrouped_bars() {
     let width = 1200;
-    let height = 36;
-    let first = [239, 75, 94, 255];
-    let second = [70, 210, 153, 255];
-    let background = [29, 47, 69, 255];
+    let logical = Size::new(width as f32, 36.0);
     let controls = ControlCenter::new(&Config::default());
 
-    for (grouped, controls_count) in [(true, 1), (false, 4)] {
+    for (grouped, controls_count) in [(true, 2), (false, 5)] {
         let (mut bar, id) = fixture(Position::Top, width);
         bar.settings.modules.control_center = grouped;
-        snapshot(
-            bar.view(id, &controls, false).unwrap(),
-            width,
-            height,
-            1.0,
-            |layout| {
-                let controls = right_controls(layout);
-                assert_eq!(controls.children().count(), controls_count);
-                let last = controls.children().last().unwrap().bounds();
-                assert_eq!(
-                    last.x + last.width,
-                    (width - u32::from(bar.settings.padding)) as f32
-                );
-            },
+        let (_, messages) = inspect_right_controls(
+            bar.view(id, &controls, false, false).unwrap(),
+            logical,
+            controls_count,
+            Some(controls_count - 1),
+        );
+        assert!(
+            matches!(messages.as_slice(), [Message::OpenSession]),
+            "{messages:?}"
         );
 
-        bar.tray_items = [first, second]
-            .into_iter()
-            .enumerate()
-            .map(|(index, color)| {
-                TrayItem::new(tray::Item::pixmap_fixture(
-                    index as u32 + 1,
-                    Pixmap {
-                        width: 32,
-                        height: 32,
-                        rgba: color.repeat(32 * 32),
-                    },
-                ))
-            })
-            .collect();
-
-        let right = width - u32::from(bar.settings.padding);
-        let group_left = right - (5 + 18 + 8 + 18 + 5);
-        let frame = snapshot(
-            bar.view(id, &controls, false).unwrap(),
-            width,
-            height,
-            1.0,
-            |layout| {
-                let controls = right_controls(layout);
-                assert_eq!(controls.children().count(), controls_count + 1);
-                let group = controls.children().last().unwrap().bounds();
-                assert_eq!(group.x, group_left as f32);
-                assert_eq!(group.x + group.width, right as f32);
-            },
+        bar.tray_items = tray_pixmaps();
+        let (bounds, messages) = inspect_right_controls(
+            bar.view(id, &controls, false, false).unwrap(),
+            logical,
+            controls_count + 1,
+            Some(controls_count),
         );
+        assert!(
+            matches!(messages.as_slice(), [Message::OpenSession]),
+            "{messages:?}"
+        );
+        let tray = bounds[controls_count - 1];
+        let session = bounds[controls_count];
+        assert_eq!(tray.width, TRAY_WIDTH as f32);
+        let gap = session.x - (tray.x + tray.width);
+        let spacing = bar.settings.spacing as f32;
+        assert!(
+            gap >= 0.0 && (gap - spacing).abs() <= 1.0,
+            "grouped={grouped}: tray {tray:?} and Session {session:?} have {gap}px gap, expected {spacing}px"
+        );
+    }
+}
 
-        let first_x = group_left + 5;
-        let second_x = first_x + 18 + 8;
-        let pixels = frame.as_chunks::<4>().0;
-        for y in 0..height {
-            for x in group_left..right {
-                let expected = match ((9..27).contains(&y), x) {
-                    (true, x) if (first_x..first_x + 18).contains(&x) => first,
-                    (true, x) if (second_x..second_x + 18).contains(&x) => second,
-                    _ => background,
-                };
-                assert_eq!(
-                    pixels[(y * width + x) as usize],
-                    expected,
-                    "pixel ({x}, {y})"
-                );
-            }
+#[test]
+fn tray_pixmaps_share_the_bar_background_and_leave_no_empty_section() {
+    let height = 36;
+    let background = [29, 47, 69, 255];
+    let theme = config::Theme {
+        background: Rgb(background[0], background[1], background[2]),
+        opacity: 1.0,
+        ..Default::default()
+    };
+    assert!(tray_view::section(&[], &theme).is_none());
+
+    // Render the section alone so text metrics and neighboring buttons cannot
+    // shift the pixmaps or paint over the surrounding bar background.
+    let items = tray_pixmaps();
+    let section = tray_view::section(&items, &theme).unwrap();
+    let bar_background = container(section)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_y(Alignment::Center)
+        .style(|_| style::backdrop(&theme));
+    let frame = snapshot(bar_background.into(), TRAY_WIDTH, height, 1.0, |_| {});
+
+    let pixels = frame.as_chunks::<4>().0;
+    for y in 0..height {
+        for x in 0..TRAY_WIDTH {
+            let expected = match ((9..27).contains(&y), x) {
+                (true, 5..23) => TRAY_FIRST,
+                (true, 31..49) => TRAY_SECOND,
+                _ => background,
+            };
+            assert_eq!(
+                pixels[(y * TRAY_WIDTH + x) as usize],
+                expected,
+                "pixel ({x}, {y})"
+            );
         }
     }
 }

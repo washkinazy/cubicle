@@ -81,37 +81,44 @@ impl Discovery {
     }
 
     pub(crate) fn output_power_available(&self) -> bool {
-        self.power_connection().is_some()
+        self.current_display_connection().is_ok()
     }
 
-    fn power_connection(&self) -> Option<Connection> {
+    fn current_display_connection(&self) -> io::Result<Connection> {
         select_display_socket(
             self.backend,
             self.display.as_deref(),
             self.niri.as_deref(),
             |path| fs::symlink_metadata(path).is_ok_and(|entry| entry.file_type().is_socket()),
         )
-    }
-
-    pub(crate) async fn set_outputs_powered(&self, powered: bool) -> io::Result<()> {
-        let connection = self.power_connection().ok_or_else(|| {
+        .ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::Unsupported,
                 "no compositor IPC for the current Wayland display",
             )
-        })?;
+        })
+    }
 
+    pub(crate) async fn set_outputs_powered(&self, powered: bool) -> io::Result<()> {
+        let connection = self.current_display_connection()?;
         let request = match connection.backend {
             Backend::Niri => niri::set_outputs_powered(powered),
             Backend::Umbriel => umbriel::set_outputs_powered(powered),
             _ => return Err(io::Error::other("compositor output power is unavailable")),
         };
-        timeout(IPC_TIMEOUT, async {
-            let mut reader = open(&connection.path, request).await?;
-            let response = read_frame(&mut reader).await?;
-            validate_power_response(connection.backend, &response)
-        })
-        .await?
+        connection
+            .request_action(request, "output power change")
+            .await
+    }
+
+    pub(crate) async fn logout(&self) -> io::Result<()> {
+        let connection = self.current_display_connection()?;
+        let request = match connection.backend {
+            Backend::Niri => niri::logout(),
+            Backend::Umbriel => umbriel::logout(),
+            _ => return Err(io::Error::other("compositor logout is unavailable")),
+        };
+        connection.request_action(request, "logout request").await
     }
 
     fn connection(&self) -> Option<Connection> {
@@ -139,6 +146,15 @@ pub enum Update {
 }
 
 impl Connection {
+    async fn request_action(&self, request: Value, description: &str) -> io::Result<()> {
+        timeout(IPC_TIMEOUT, async {
+            let mut reader = open(&self.path, request).await?;
+            let response = read_frame(&mut reader).await?;
+            validate_action_response(self.backend, &response, description)
+        })
+        .await?
+    }
+
     pub async fn activate(self, target: Target) -> io::Result<()> {
         let request = match target {
             Target::Niri(id) if self.backend == Backend::Niri => niri::activate(id),
@@ -276,7 +292,7 @@ fn select_socket(
     }
 }
 
-// A power action must target the current Wayland display even if the user
+// Session actions must target the current Wayland display even if the user
 // selected a workspace adapter or inherited an IPC socket from a parent session.
 fn select_display_socket(
     backend: Backend,
@@ -314,7 +330,11 @@ fn connect_socket(
     })
 }
 
-fn validate_power_response(backend: Backend, response: &Value) -> io::Result<()> {
+fn validate_action_response(
+    backend: Backend,
+    response: &Value,
+    description: &str,
+) -> io::Result<()> {
     let accepted = match backend {
         Backend::Niri => response.get("Ok").and_then(Value::as_str) == Some("Handled"),
         // Native actions reply with {"ok": null}; some IPC handlers reply with true.
@@ -339,7 +359,7 @@ fn validate_power_response(backend: Backend, response: &Value) -> io::Result<()>
     };
     Err(io::Error::new(
         kind,
-        "compositor did not acknowledge output power change",
+        format!("compositor did not acknowledge {description}"),
     ))
 }
 
@@ -395,8 +415,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn output_power_uses_native_requests_and_requires_acknowledgment() {
-        use serde_json::json;
+    fn session_actions_require_native_acknowledgments() {
+        let accepted = |backend, response| {
+            validate_action_response(backend, &response, "session action").is_ok()
+        };
 
         assert_eq!(
             niri::set_outputs_powered(true),
@@ -414,12 +436,20 @@ mod tests {
             umbriel::set_outputs_powered(false),
             json!({"cmd": "action", "action": "dpms-off"}),
         );
-        assert!(validate_power_response(Backend::Niri, &json!({"Ok": "Handled"})).is_ok());
-        assert!(validate_power_response(Backend::Niri, &json!({"Err": "denied"})).is_err());
-        assert!(validate_power_response(Backend::Niri, &json!({"Ok": null})).is_err());
-        assert!(validate_power_response(Backend::Umbriel, &json!({"ok": null})).is_ok());
-        assert!(validate_power_response(Backend::Umbriel, &json!({"ok": true})).is_ok());
-        assert!(validate_power_response(Backend::Umbriel, &json!({"ok": false})).is_err());
+        assert_eq!(
+            niri::logout(),
+            json!({"Action": {"Quit": {"skip_confirmation": false}}}),
+        );
+        assert_eq!(
+            umbriel::logout(),
+            json!({"cmd": "action", "action": "session-quit", "skip_confirmation": false}),
+        );
+        assert!(accepted(Backend::Niri, json!({"Ok": "Handled"})));
+        assert!(!accepted(Backend::Niri, json!({"Err": "denied"})));
+        assert!(!accepted(Backend::Niri, json!({"Ok": null})));
+        assert!(accepted(Backend::Umbriel, json!({"ok": null})));
+        assert!(accepted(Backend::Umbriel, json!({"ok": true})));
+        assert!(!accepted(Backend::Umbriel, json!({"ok": false})));
     }
 
     #[test]

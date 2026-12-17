@@ -91,6 +91,7 @@ pub(crate) enum Message {
     OpenLauncher,
     OpenClipboard,
     OpenControlCenter,
+    OpenSession,
     OpenWallpaper,
 }
 
@@ -114,6 +115,7 @@ pub(crate) enum Action {
     OpenLauncher,
     OpenClipboard,
     OpenControlCenter,
+    OpenSession,
     OpenWallpaper,
 }
 
@@ -342,6 +344,7 @@ impl Bar {
             Message::OpenLauncher => return Action::OpenLauncher,
             Message::OpenClipboard => return Action::OpenClipboard,
             Message::OpenControlCenter => return Action::OpenControlCenter,
+            Message::OpenSession => return Action::OpenSession,
             Message::OpenWallpaper => return Action::OpenWallpaper,
             Message::ToggleAwake(timed) => return Action::ToggleAwake(timed),
             Message::ToggleNotifications => return Action::ToggleNotifications,
@@ -496,6 +499,7 @@ impl Bar {
         id: Id,
         controls: &ControlCenter,
         control_center_open: bool,
+        session_open: bool,
     ) -> Option<Element<'_, Message>> {
         if let Some(menu) = &self.tray_menu
             && menu.popup == Some(id)
@@ -534,7 +538,13 @@ impl Bar {
         let right = container(
             scrollable(
                 self.controls_view(controls, control_center_open)
-                    .extend(tray_view::section(&self.tray_items, theme)),
+                    .extend(tray_view::section(&self.tray_items, theme))
+                    .push(
+                        button(fonts::glyph(fonts::Icon::Power, "Session", 14))
+                            .on_press(Message::OpenSession)
+                            .style(style::control(theme, session_open))
+                            .padding([4, 8]),
+                    ),
             )
             .direction(scrollable::Direction::Horizontal(
                 scrollable::Scrollbar::hidden(),
