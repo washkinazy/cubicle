@@ -57,11 +57,11 @@ fn validates_independent_stages_and_existing_rules() {
 fn rejects_unavailable_locker_conflicting_lock_modes_and_invalid_deadlines() {
     for (config, message) in [
         (
-            "[idle.timers]\nsuspend_seconds = 5\n".to_owned(),
+            "[lock_screen]\nenabled = false\n[idle.timers]\nsuspend_seconds = 5\n".to_owned(),
             "lock_screen.enabled",
         ),
         (
-            "[idle.timers]\nlock_seconds = 5\n".to_owned(),
+            "[lock_screen]\nenabled = false\n[idle.timers]\nlock_seconds = 5\n".to_owned(),
             "lock_screen.enabled",
         ),
         (

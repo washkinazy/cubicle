@@ -8,45 +8,40 @@ backend = "auto"
 # Logical pixels. The default output is chosen by the Wayland compositor.
 position = "top" # top or bottom
 height = 36
-reserve_space = true
+# reserve_space = false # Overlay windows instead of reserving bar space.
 padding = 8
 spacing = 6
 # output = "DP-1"
 
-[bar.modules]
-workspaces = true
-clock = true
-tray = true
-network = true
-audio = true # Show the speaker status and Audio panel.
-# Group shell controls behind the Controls button.
-control_center = true
-bluetooth = true # Shown when BlueZ reports a Bluetooth adapter.
+# Placement enables a bar module. Use [] for an empty region and "|" for a divider.
+left = ["launcher", "workspaces"]
+middle = ["clock"]
+right = ["control-center", "audio", "bluetooth", "network", "system-tray", "|", "session-menu"]
 
 [bar.clock]
 show_seconds = false
-use_24_hour = true
+# use_24_hour = false # Show the time with AM or PM.
 
 [osd]
-# Show temporary overlays when system settings change.
-enabled = true
-volume = true
-microphone = true
-brightness = true
-lock_keys = true # Caps Lock, Num Lock, and Scroll Lock
+# Overlays and their event sources are enabled by default.
+# enabled = false
+# volume = false
+# microphone = false
+# brightness = false
+# lock_keys = false # Caps Lock, Num Lock, and Scroll Lock
 timeout_ms = 1500
 bottom_margin = 80 # logical pixels
 
 [notifications]
-# Enable after preparing to replace the current desktop notification service.
-enabled = false
+# Takes desktop notifications if the session has no other notification daemon.
+# enabled = false
 timeout_ms = 5000
 history_limit = 50
 do_not_disturb = false
 
 [idle]
 # Track desktop inactivity and make the Keep Awake control available.
-enabled = true
+# enabled = false
 status_seconds = 300
 keep_awake_minutes = 30
 # Enable any of these stages. Unset stages are skipped.
@@ -83,17 +78,17 @@ keep_awake_minutes = 30
 # inhibit_when = ["playback", "recording", "media"]
 
 [lock_screen]
-# Enable with Fedora's password-auth or a dedicated Cubicle PAM policy.
+# Requires Fedora's password-auth or a dedicated Cubicle PAM policy.
 # Uses the bar's clock format and the enabled default image from wallpaper.toml.
-enabled = false
+# enabled = false
 
 [night_light]
-# Enable warmer display colors where Wayland gamma control is supported.
-enabled = false
+# Manual Night Light is available where Wayland gamma control is supported.
+# enabled = false
 temperature = 4500 # Kelvin, 2000–6500
 # Automatic mode can pause for active media, fullscreen apps, and configured games.
-pause_on_media = true
-pause_for_fullscreen_and_games = true
+# pause_on_media = false
+# pause_for_fullscreen_and_games = false
 
 # Choose one schedule table. With both omitted, Night Light is manual.
 # Automatic warmth reaches the configured temperature 30 minutes after the start.
@@ -116,11 +111,11 @@ pause_for_fullscreen_and_games = true
 
 [clipboard]
 # Store regular clipboard text in memory while Cubicle runs.
-enabled = false
+# enabled = false
 history_limit = 30 # 1–100
 
 [launcher]
-enabled = true
+# enabled = false
 # By default the Files tab searches HOME. Use up to eight absolute directory paths.
 # file_roots = ["/home/example/Documents"]
 

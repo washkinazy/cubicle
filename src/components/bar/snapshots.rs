@@ -51,6 +51,11 @@ fn snapshot(
 fn fixture(position: Position, width: u32) -> (Bar, Id) {
     let mut config = Config::default();
     config.bar.position = position;
+    config
+        .bar
+        .layout
+        .right
+        .retain(|item| *item != BarItem::Divider);
     config.notifications.enabled = true;
     config.clipboard.enabled = true;
     config.theme.background = Rgb(29, 47, 69);
@@ -169,6 +174,7 @@ fn inspect_right_controls(
     mut element: Element<'_, Message>,
     logical: Size,
     expected_controls: usize,
+    grouped: bool,
     click_index: Option<usize>,
 ) -> (Vec<Rectangle>, Vec<Message>) {
     let renderer = iced::Renderer::new(Font::DEFAULT, Pixels(15.0));
@@ -178,10 +184,18 @@ fn inspect_right_controls(
         &renderer,
         &layout::Limits::new(logical, logical),
     );
-    let controls: Vec<_> = right_controls(Layout::new(&node))
-        .children()
-        .map(|child| child.bounds())
-        .collect();
+    let mut children = right_controls(Layout::new(&node)).children();
+    let mut controls = Vec::new();
+    if grouped {
+        controls.extend(
+            children
+                .next()
+                .unwrap()
+                .children()
+                .map(|child| child.bounds()),
+        );
+    }
+    controls.extend(children.map(|child| child.bounds()));
     assert_eq!(controls.len(), expected_controls);
     let mut messages = Vec::new();
     if let Some(index) = click_index {
@@ -242,6 +256,7 @@ fn grouped_idle_indicator_only_shows_active_inhibition_and_opens_controls() {
             bar.view(id, &controls, false, false).unwrap(),
             logical,
             2 + usize::from(indicated),
+            true,
             indicated.then_some(1),
         );
         let width = bounds[0].width;
@@ -255,7 +270,13 @@ fn grouped_idle_indicator_only_shows_active_inhibition_and_opens_controls() {
     }
 
     // The ungrouped bar still provides the direct toggle when no inhibitor is active.
-    bar.settings.modules.control_center = false;
+    bar.settings.layout.right = vec![
+        BarItem::Wallpaper,
+        BarItem::Clipboard,
+        BarItem::Notifications,
+        BarItem::KeepAwake,
+        BarItem::SessionMenu,
+    ];
     bar.set_idle_status(idle::Status {
         phase: Phase::Active,
         ..Default::default()
@@ -264,12 +285,42 @@ fn grouped_idle_indicator_only_shows_active_inhibition_and_opens_controls() {
         bar.view(id, &controls, false, false).unwrap(),
         logical,
         5,
+        false,
         Some(3),
     );
     assert!(
         matches!(messages.as_slice(), [Message::ToggleAwake(false)]),
         "{messages:?}"
     );
+}
+
+#[test]
+fn placed_controls_render_in_order_and_moved_clock_opens_at_the_pointer() {
+    let width = 1200;
+    let (mut bar, id) = fixture(Position::Top, width);
+    bar.settings.layout.left.clear();
+    bar.settings.layout.middle.clear();
+    bar.settings.layout.right = vec![BarItem::SessionMenu, BarItem::Divider, BarItem::Clock];
+    let controls = ControlCenter::new(&Config::default());
+    let logical = Size::new(width as f32, 36.0);
+    let (bounds, messages) = inspect_right_controls(
+        bar.view(id, &controls, false, false).unwrap(),
+        logical,
+        3,
+        false,
+        Some(2),
+    );
+    assert!(matches!(messages.as_slice(), [Message::ShowCalendar]));
+    assert_eq!(bounds[1].width, 1.0);
+    assert!(bounds[0].x < bounds[1].x && bounds[1].x < bounds[2].x);
+    drop(bar.update(Message::HoverCursor(bounds[2].center().x)));
+    let Action::OpenPopup { settings, .. } = bar.update(Message::ShowCalendar) else {
+        panic!("moved calendar popup did not open");
+    };
+    let PopupPlacement::Anchored { position, .. } = settings.placement else {
+        panic!("calendar popup has no anchor");
+    };
+    assert_eq!(position.x, bounds[2].center().x.round() as i32);
 }
 
 const TRAY_FIRST: [u8; 4] = [239, 75, 94, 255];
@@ -301,11 +352,21 @@ fn session_button_stays_after_tray_in_grouped_and_ungrouped_bars() {
 
     for (grouped, controls_count) in [(true, 2), (false, 5)] {
         let (mut bar, id) = fixture(Position::Top, width);
-        bar.settings.modules.control_center = grouped;
+        if !grouped {
+            bar.settings.layout.right = vec![
+                BarItem::Wallpaper,
+                BarItem::Clipboard,
+                BarItem::Notifications,
+                BarItem::KeepAwake,
+                BarItem::SystemTray,
+                BarItem::SessionMenu,
+            ];
+        }
         let (_, messages) = inspect_right_controls(
             bar.view(id, &controls, false, false).unwrap(),
             logical,
             controls_count,
+            grouped,
             Some(controls_count - 1),
         );
         assert!(
@@ -318,6 +379,7 @@ fn session_button_stays_after_tray_in_grouped_and_ungrouped_bars() {
             bar.view(id, &controls, false, false).unwrap(),
             logical,
             controls_count + 1,
+            grouped,
             Some(controls_count),
         );
         assert!(

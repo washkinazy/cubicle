@@ -10,14 +10,7 @@ Run `just install` to install the lock screen user service template, then run `s
 
 Cubicle uses `/etc/pam.d/cubicle` when an administrator has installed a dedicated policy. Otherwise it can use Fedora's system `password-auth` profile. On distributions without `password-auth`, install a dedicated PAM policy. For Debian or Ubuntu, use `auth include common-auth` and `account include common-account` in a local copy of [the sample policy](../packaging/cubicle.pam). Ask your administrator to install it as `/etc/pam.d/cubicle` with root ownership and mode `0644`. Use a policy with a single password prompt.
 
-In `~/.config/cubicle/config.toml`, enable the built-in lock screen.
-
-```toml
-[lock_screen]
-enabled = true
-```
-
-Restart the Cubicle shell after changing this option to start its idle and logind integration. The lock screen reads the current theme, clock settings, and wallpaper each time it starts. To select the built-in lock screen on an existing installation, remove the optional external override under `[idle.logind]`.
+The built-in lock screen is enabled by default. Set `lock_screen.enabled = false` in the main config to disable it. Restart Cubicle after changing that setting to update idle and logind integration. The lock screen reads the current theme, clock settings, and wallpaper each time it starts. To select the built-in lock screen on an existing installation, remove the optional external override under `[idle.logind]`.
 
 Run `cubicle lock` from the session or bind it to a compositor shortcut. Add this entry under `[keybinds]` in Umbriel.
 

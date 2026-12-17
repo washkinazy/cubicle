@@ -9,4 +9,4 @@ Volume and gain buttons adjust in five-point steps, preserve channel balance, an
 
 The panel and [Control Center](control-center.md) share an observer with the [OSD](osd.md). They use `pactl` with a PulseAudio-compatible server, including PipeWire with `pipewire-pulse`. Device selection requires a `pactl` version that supports JSON listings. When a listing cannot be read, available controls for the current default devices still work. [pactl manual](https://manpages.debian.org/trixie/pulseaudio-utils/pactl.1.en.html)
 
-Set `audio = false` under `[bar.modules]` to hide the dedicated button. When enabled separately, Control Center and OSD remain available.
+Remove `audio` from the bar placement lists and restart Cubicle to hide the dedicated button. When enabled separately, Control Center and OSD remain available.

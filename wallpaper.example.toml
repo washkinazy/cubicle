@@ -1,4 +1,5 @@
 # Place this file beside the main Cubicle config and name it wallpaper.toml.
+# An existing wallpaper.toml is active by default. This template starts disabled.
 # Applying an image in the Wallpaper picker enables wallpaper.
 enabled = false
 

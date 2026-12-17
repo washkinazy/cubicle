@@ -2,7 +2,7 @@
 
 Run `cubicle init` to install [config.example.toml](../config.example.toml) as `~/.config/cubicle/config.toml` and add the bundled themes in `~/.config/cubicle/themes/`. An absolute `XDG_CONFIG_HOME` puts both under `$XDG_CONFIG_HOME/cubicle/`. Run `cubicle init` again to add missing preset files while keeping your existing config and themes.
 
-Edit the TOML file in your text editor and validate it with `cubicle check-config`. Use `cubicle --config ./local.toml run` to select another file. `init` and `check-config` also accept `--config PATH`. Use regular files of at most 256 KiB for the main config and palettes. Omitted settings use built-in defaults. Unknown settings and invalid values produce an error.
+Edit the TOML file in your text editor and validate it with `cubicle check-config`. Use `cubicle --config ./local.toml run` to select another file. `init` and `check-config` also accept `--config PATH`. Use regular files of at most 256 KiB for the main config and palettes. Omitted settings use built-in defaults. Features with an `enabled` switch are on by default. Set that feature’s `enabled = false` to disable it. Unknown settings and invalid values produce an error.
 
 The running shell reloads the selected theme, clock formatting, bar padding, and bar spacing after valid edits, including when an editor replaces a file on save. It keeps the last valid values while the main config or selected theme is missing or invalid. Restart Cubicle to apply other changes to the main config.
 
@@ -15,13 +15,9 @@ The running shell reloads the selected theme, clock formatting, bar padding, and
 | `bar.padding` | `8` | Horizontal inset in logical pixels, from 0 to 48. |
 | `bar.spacing` | `6` | Space between controls in logical pixels, from 0 to 24. |
 | `bar.output` | Compositor selects output | Connector name, such as `"DP-1"`. Omit this key to use the session's default output. |
-| `bar.modules.workspaces` | `true` | Show workspace buttons. |
-| `bar.modules.clock` | `true` | Show the clock and allow opening the calendar. |
-| `bar.modules.tray` | `true` | Connect to the session D-Bus and show tray items. |
-| `bar.modules.network` | `true` | Show NetworkManager status and open the [network panel](network.md). |
-| `bar.modules.audio` | `true` | Show speaker volume and microphone mute status with access to the [Audio panel](audio.md). |
-| `bar.modules.control_center` | `true` | Group shell controls in the Controls popover. Set to `false` to show Wallpaper and any enabled Clipboard, Notifications, Keep Awake, and Night Light controls directly in the bar. |
-| `bar.modules.bluetooth` | `true` | Show the Bluetooth status icon and its management panel when BlueZ reports an adapter. |
+| `bar.left` | `["launcher", "workspaces"]` | Ordered items in the left region. |
+| `bar.middle` | `["clock"]` | Ordered items centered in the bar. |
+| `bar.right` | `["control-center", "audio", "bluetooth", "network", "system-tray", "|", "session-menu"]` | Ordered items in the right region. |
 | `bar.clock.show_seconds` | `false` | Include seconds in the time. |
 | `bar.clock.use_24_hour` | `true` | Use a 24-hour clock. Set `false` for a 12-hour clock with AM or PM. |
 | `osd.enabled` | `true` | Enable the on-screen display and its observers. |
@@ -31,7 +27,7 @@ The running shell reloads the selected theme, clock formatting, bar padding, and
 | `osd.lock_keys` | `true` | Show Caps Lock, Num Lock, and Scroll Lock transitions reported by Linux input LEDs. |
 | `osd.timeout_ms` | `1500` | Time in milliseconds to keep the display visible after the latest change, from 250 to 10000. |
 | `osd.bottom_margin` | `80` | Bottom inset in logical pixels, from 0 to 240. |
-| `notifications.enabled` | `false` | Offer a desktop notification service, popups, and a history panel. |
+| `notifications.enabled` | `true` | Offer a desktop notification service, popups, and a history panel. |
 | `notifications.timeout_ms` | `5000` | Default notification lifetime in milliseconds, from 1000 to 30000. |
 | `notifications.history_limit` | `50` | Number of entries retained in memory, from 1 to 200. |
 | `notifications.do_not_disturb` | `false` | Start with ordinary popups silenced. Critical popups still appear and all entries go to history. |
@@ -51,8 +47,8 @@ The running shell reloads the selected theme, clock formatting, bar padding, and
 | `idle.rules[].action` | Optional | Built-in `"lock"` or `"suspend"`. Requires `lock_screen.enabled` or `idle.logind.lock_unit`. |
 | `idle.rules[].inhibit_when` | `[]` | Activity that pauses this rule. Choose from `"fullscreen"`, `"playback"`, `"recording"`, `"media"`, and `"game"`. |
 | `idle.rules[].resume` | `[]` | Optional executable and arguments to run when activity resumes after that rule fired. |
-| `lock_screen.enabled` | `false` | Opt in to the [Cubicle lock screen](lock-screen.md) with a compatible system PAM password policy. |
-| `night_light.enabled` | `false` | Enable the Night Light control and service where gamma control is available. |
+| `lock_screen.enabled` | `true` | Use the [Cubicle lock screen](lock-screen.md) with a compatible system PAM password policy and Wayland session lock support. |
+| `night_light.enabled` | `true` | Enable the Night Light control and service where gamma control is available. |
 | `night_light.temperature` | `4500` | Warm gamma target in Kelvin, from 2000 to 6500. Automatic warmth builds from neutral to this target over 30 minutes. 6500 leaves the gamma unchanged. |
 | `night_light.pause_on_media` | `true` | Pause automatic warmth for MPRIS video and players that report active playback without identifying its type. Known audio-only players and tracks keep their scheduled warmth. |
 | `night_light.pause_for_fullscreen_and_games` | `true` | Pause automatic warmth for active fullscreen apps or windows that match `idle.activity.game_app_ids`, where the compositor reports window state. |
@@ -61,9 +57,9 @@ The running shell reloads the selected theme, clock formatting, bar padding, and
 | `night_light.solar.source` | Unset | Set to `"geoclue"` for automatic location. Use this key or a manual coordinate pair in the solar table. Solar mode replaces the fixed schedule. |
 | `night_light.solar.latitude` | Unset | Manual latitude in decimal degrees from -90 to 90, positive north. Provide both coordinates for a manual solar schedule. |
 | `night_light.solar.longitude` | Unset | Longitude in decimal degrees from -180 to 180, positive east. |
-| `clipboard.enabled` | `false` | Track the regular Wayland clipboard and show its history button. |
+| `clipboard.enabled` | `true` | Track regular text from the Wayland clipboard in memory. Set to `false` to disable capture. |
 | `clipboard.history_limit` | `30` | Keep 1–100 recent text entries, subject to the total memory limit. |
-| `launcher.enabled` | `true` | Add the launcher to the bar and enable its session shortcut endpoint. |
+| `launcher.enabled` | `true` | Make the launcher available to the bar and enable its session shortcut endpoint. |
 | `launcher.file_roots` | `[]` | Search under home by default. Set up to eight absolute directory paths to scope file name search. |
 | `theme.file` | Built-in Nord | Select a single `.toml` filename in `themes/` beside the main config. |
 | `fonts.standard` | `"sans-serif"` | Installed family for labels, prompts, and message text. |
@@ -75,7 +71,20 @@ The running shell reloads the selected theme, clock formatting, bar padding, and
 
 Cubicle scales each role from its base size, preserving the relative sizes of labels, headings, and icons. Increase `bar.height` if larger text or icons need more room in the bar. The standard and monospace roles fall back to their generic system families. If the default Symbols Nerd Font Mono family is missing, Cubicle uses the first installed patched Nerd Font Mono family in alphabetical order. When the icon font or a glyph is unavailable, Cubicle shows text or a standard symbol at the standard text size. Tray icons supplied by applications keep their artwork and open their menus on click where supported. Restart Cubicle after changing a font family or size.
 
-Previous configs may still use `[modules]`, `[clock]`, and inline theme values. To use the new layout, move the first two tables to `[bar.modules]` and `[bar.clock]`. Move inline palette values into a file under `themes/` and set `theme.file` to its filename. Use one form for each section.
+## Bar placement
+
+List a module to show it and omit it to hide it. An omitted region uses its default. Use `[]` to leave a region empty and `"|"` to divide visible items. Place a module only once across the three regions. Restart Cubicle after changing placements.
+
+```toml
+[bar]
+left = ["workspaces"]
+middle = ["clock"]
+right = ["control-center", "system-tray", "|", "session-menu"]
+```
+
+The bar accepts `launcher`, `workspaces`, `clock`, `control-center`, `audio`, `bluetooth`, `network`, `system-tray`, `session-menu`, `wallpaper`, `clipboard`, `notifications`, `keep-awake`, and `night-light`. Items that need a service or protocol appear when that service is available. Control Center groups quick settings. Place `keep-awake` or `night-light` to show its own control instead of Control Center's conditional status icon. Bar placement controls visibility. A feature's `enabled = false` turns the feature itself off.
+
+Existing `[bar.modules]` and `[modules]` boolean layouts still work. Replace the whole legacy table when adopting placement lists. Previous configs can still use `[clock]` or inline theme values. Use `[bar.clock]` for clock options and set `theme.file` to a palette in `themes/` when migrating.
 
 With `backend = "auto"`, Cubicle looks for the standard IPC socket beside the Wayland display socket. For niri, the `NIRI_SOCKET` filename must match the current display. For Umbriel, Cubicle looks for `umbriel-<display>.sock` in the display directory. To use a custom IPC socket or a Wayland display supplied through an inherited file descriptor, select the compositor explicitly and set `NIRI_SOCKET` or `UMBRIEL_SOCKET` to its IPC socket.
 
@@ -114,7 +123,7 @@ For an existing configuration, move the settings out of `[wallpaper]` in the mai
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `enabled` | `false` | Create a non-interactive background layer on every connected output. |
+| `enabled` | `true` when the file exists | Create a non-interactive background layer on every connected output. |
 | `image` | Unset | Default PNG or JPEG path, either absolute or relative to `wallpaper.toml`. |
 | `fit` | `"cover"` | Scale and crop to fit. Use `"contain"` to show the whole image or `"fill"` to stretch it. |
 | `background` | `theme.background` | Color behind the image or when an image is unavailable. |

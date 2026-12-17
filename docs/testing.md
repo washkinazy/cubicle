@@ -53,7 +53,7 @@ dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo test --locked mpris_sig
 
 ## Lock screen smoke test
 
-Run in disposable nested Umbriel and niri sessions with an isolated PAM test account. Use a temporary Cubicle config with `lock_screen.enabled = true` and a fixture image in `wallpaper.toml`. Run `cubicle --config PATH lock-screen` from inside each nested session.
+Run in disposable nested Umbriel and niri sessions with an isolated PAM test account. Use a temporary Cubicle config with the default lock screen and a fixture image in `wallpaper.toml`. Run `cubicle --config PATH lock-screen` from inside each nested session.
 
 1. Check that the lock covers every output and the password field masks input. Add or remove an output while locked.
 2. Check that the clock displays the same time format as the bar, including its seconds and 12-hour or 24-hour settings.

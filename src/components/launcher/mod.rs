@@ -190,8 +190,8 @@ impl Launcher {
         actions.extend(
             config
                 .bar
-                .modules
-                .control_center
+                .layout
+                .contains(config::BarItem::ControlCenter)
                 .then_some(Action::ControlCenter),
         );
         actions.push(Action::Wallpaper);

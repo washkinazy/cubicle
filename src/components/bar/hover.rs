@@ -85,7 +85,7 @@ pub(super) fn area<'a>(
 #[derive(Default)]
 pub(super) struct Hover {
     current: Current,
-    cursor_x: f32,
+    cursor_x: Option<f32>,
     revision: u64,
 }
 
@@ -105,7 +105,11 @@ enum Current {
 
 impl Hover {
     pub(super) fn cursor(&mut self, x: f32) {
-        self.cursor_x = x;
+        self.cursor_x = Some(x);
+    }
+
+    pub(super) fn cursor_position(&self) -> Option<f32> {
+        self.cursor_x
     }
 
     pub(super) fn target(&self) -> Option<Target> {
@@ -170,7 +174,13 @@ impl Hover {
         self.current = Current::Open { target, id };
         Some((
             id,
-            settings(target, self.cursor_x, bar, panel_width, output),
+            settings(
+                target,
+                self.cursor_x.unwrap_or(0.0),
+                bar,
+                panel_width,
+                output,
+            ),
         ))
     }
 }

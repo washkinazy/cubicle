@@ -20,6 +20,7 @@ const EXAMPLE: &str = include_str!("../../wallpaper.example.toml");
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Config {
+    #[serde(default = "enabled_for_file")]
     pub enabled: bool,
     pub image: Option<PathBuf>,
     pub fit: Fit,
@@ -34,6 +35,10 @@ pub(crate) enum Fit {
     Cover,
     Contain,
     Fill,
+}
+
+fn enabled_for_file() -> bool {
+    true
 }
 
 impl Config {
@@ -106,15 +111,39 @@ pub(crate) fn save_image(
 ) -> super::Result<String> {
     let image = image.to_str().ok_or("the image path must be valid UTF-8")?;
     let mut document: toml_edit::DocumentMut = expected.unwrap_or(EXAMPLE).parse()?;
-    for (key, value) in [
-        ("enabled", toml_edit::Value::from(true)),
-        ("image", toml_edit::Value::from(image)),
-    ] {
-        let mut value = value;
-        if let Some(previous) = document.get(key).and_then(toml_edit::Item::as_value) {
-            *value.decor_mut() = previous.decor().clone();
+    let removed = document.as_table_mut().remove_entry("enabled");
+    let mut value = toml_edit::Value::from(image);
+    if let Some(previous) = document.get("image").and_then(toml_edit::Item::as_value) {
+        *value.decor_mut() = previous.decor().clone();
+    }
+    document["image"] = toml_edit::Item::Value(value);
+    if let Some((key, old)) = removed
+        && let Some(mut image_key) = document.as_table_mut().key_mut("image")
+    {
+        // Move comments from the obsolete setting to the image key.
+        let prefix = key
+            .leaf_decor()
+            .prefix()
+            .and_then(toml_edit::RawString::as_str)
+            .unwrap_or("");
+        let inline = old
+            .as_value()
+            .and_then(|value| value.decor().suffix())
+            .and_then(toml_edit::RawString::as_str)
+            .unwrap_or("")
+            .trim();
+        let decor = image_key.leaf_decor_mut();
+        let current = decor
+            .prefix()
+            .and_then(toml_edit::RawString::as_str)
+            .unwrap_or("");
+        let mut comments = prefix.to_owned();
+        if !inline.is_empty() {
+            comments.push_str(inline);
+            comments.push('\n');
         }
-        document[key] = toml_edit::Item::Value(value);
+        comments.push_str(current);
+        decor.set_prefix(comments);
     }
     let source = document.to_string();
     if source.len() > watch::MAX_CONFIG_BYTES {
@@ -214,6 +243,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn existing_wallpaper_is_enabled_by_default_but_absent_file_is_inert() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallpaper.toml");
+        assert!(!load(&path).unwrap().enabled);
+
+        fs::write(&path, "image = 'fixture.png'").unwrap();
+        assert!(load(&path).unwrap().enabled);
+
+        fs::write(&path, "enabled = false\nimage = 'fixture.png'").unwrap();
+        assert!(!load(&path).unwrap().enabled);
+    }
+
+    #[test]
     fn creates_wallpaper_without_replacing_an_unexpected_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("wallpaper.toml");
@@ -253,7 +295,8 @@ background = "#112233"
         assert_eq!(replaced_contents, original);
         assert_eq!(fs::read_to_string(&path).unwrap(), saved);
         assert!(saved.contains("# Keep this comment."));
-        assert!(saved.contains("enabled = true # Keep this one too."));
+        assert!(saved.contains("# Keep this one too."));
+        assert!(!saved.contains("enabled ="));
         let config = load(&path).unwrap();
         assert_eq!(config.image.as_deref(), Some(image));
         assert_eq!(config.fit, Fit::Contain);

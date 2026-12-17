@@ -145,7 +145,8 @@ fn check_config_accepts_legacy_layout_and_rejects_mixed_sections_or_theme_escape
             .status
             .success()
     );
-    let modern = "[bar.modules]\ntray = false\n[bar.clock]\nshow_seconds = true\n\
+    assert!(check("[bar.modules]\ntray = false").status.success());
+    let modern = "[bar]\nright = ['audio', '|', 'session-menu']\n[bar.clock]\nshow_seconds = true\n\
                   [theme]\nfile = \"custom.toml\"\n[fonts]\nstandard = \"sans-serif\"\n";
     let missing = check(modern);
     assert!(!missing.status.success());
@@ -154,6 +155,14 @@ fn check_config_accepts_legacy_layout_and_rejects_mixed_sections_or_theme_escape
     assert!(check(modern).status.success());
 
     for (invalid, diagnostic) in [
+        (
+            "[bar]\nleft = ['clock']",
+            "place the bar module 'clock' only once",
+        ),
+        (
+            "[bar]\nright = []\n[bar.modules]\ntray = true",
+            "choose bar.left",
+        ),
         (
             "[bar.modules]\ntray = false\n[modules]\ntray = true\n",
             "[bar.modules]",

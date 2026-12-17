@@ -1,6 +1,6 @@
 # Launcher
 
-Use **Launcher** in the bar or run `cubicle launcher` from a compositor shortcut. The shortcut uses Cubicle's own session D-Bus endpoint. The bar works in sessions without a D-Bus connection.
+Use **Launcher** where placed in the bar or run `cubicle launcher` from a compositor shortcut. The shortcut uses Cubicle's own session D-Bus endpoint. The bar works in sessions without a D-Bus connection.
 
 - **Actions** shows available Cubicle controls and panels.
 - **Apps** searches applications installed in the standard XDG data directories. App titles follow the session locale. Cubicle uses `gio launch` to open the selected desktop entry.
@@ -10,7 +10,6 @@ Use the arrow keys to select a result, Enter to open it, and Escape to dismiss t
 
 ```toml
 [launcher]
-enabled = true
 # Optional. Omit file_roots to search HOME.
 # file_roots = ["/home/example/Documents", "/home/example/Pictures"]
 ```

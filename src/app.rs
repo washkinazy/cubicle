@@ -280,15 +280,19 @@ impl App {
     ) -> (Self, Task<Message>) {
         let theme = config.theme.clone();
         let audio = audio::Service::new(audio::Sources {
-            output: config.bar.modules.audio
-                || config.bar.modules.control_center
+            output: config.bar.layout.contains(config::BarItem::Audio)
+                || config.bar.layout.contains(config::BarItem::ControlCenter)
                 || (config.osd.enabled && config.osd.volume),
-            microphone: config.bar.modules.audio
-                || config.bar.modules.control_center
+            microphone: config.bar.layout.contains(config::BarItem::Audio)
+                || config.bar.layout.contains(config::BarItem::ControlCenter)
                 || (config.osd.enabled && config.osd.microphone),
         });
         let control_center = control_center::ControlCenter::new(&config);
-        let network = config.bar.modules.network.then(network::Panel::new);
+        let network = config
+            .bar
+            .layout
+            .contains(config::BarItem::Network)
+            .then(network::Panel::new);
         let osd = osd::Osd::new(config.osd);
         let notifications = notifications::Notifications::new(config.notifications, &config.bar);
         let wallpaper =
@@ -304,7 +308,11 @@ impl App {
             .launcher
             .enabled
             .then(|| launcher::Launcher::new(&config));
-        let bluetooth = config.bar.modules.bluetooth.then(bluetooth::Panel::default);
+        let bluetooth = config
+            .bar
+            .layout
+            .contains(config::BarItem::Bluetooth)
+            .then(bluetooth::Panel::default);
         let (bar, task) = bar::Bar::new(config, compositor);
         let app = Self {
             bar,
