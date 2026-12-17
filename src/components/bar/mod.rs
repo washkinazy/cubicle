@@ -42,7 +42,7 @@ use self::{
 use super::{
     bluetooth,
     control_center::ControlCenter,
-    idle,
+    idle, network,
     night_light::Status as NightLightStatus,
     tray::{self, Action as TrayAction, MenuEntry, Tray, Update as TrayUpdate},
 };
@@ -101,6 +101,7 @@ pub(crate) enum Message {
     OpenLauncher,
     OpenClipboard,
     OpenControlCenter,
+    OpenNetwork,
     OpenSession,
     OpenWallpaper,
 }
@@ -130,6 +131,7 @@ pub(crate) enum Action {
     OpenLauncher,
     OpenClipboard,
     OpenControlCenter,
+    OpenNetwork,
     OpenSession,
     OpenWallpaper,
 }
@@ -163,6 +165,7 @@ pub(crate) struct Bar {
     notifications_enabled: bool,
     night_light_status: Option<NightLightStatus>,
     bluetooth_status: Option<bluetooth::Status>,
+    network_status: network::Status,
     tray: Option<Tray>,
     tray_items: Vec<TrayItem>,
     tray_menu: Option<Menu>,
@@ -193,6 +196,7 @@ impl Bar {
             notifications_enabled: config.notifications.enabled,
             night_light_status: config.night_light.enabled.then(NightLightStatus::default),
             bluetooth_status: None,
+            network_status: network::Status::default(),
             tray: None,
             tray_items: Vec::new(),
             tray_menu: None,
@@ -286,6 +290,9 @@ impl Bar {
     }
 
     pub fn dismiss_hidden_hover(&mut self) -> Task<Message> {
+        if self.hover.target() == Some(HoverTarget::Network) && !self.network_status.available {
+            return self.dismiss_hover();
+        }
         if self.settings.modules.control_center {
             let gone = match self.hover.target() {
                 Some(HoverTarget::Idle) => !keep_awake::inhibited(self.idle_status),
@@ -355,6 +362,10 @@ impl Bar {
 
     pub fn set_idle_status(&mut self, status: idle::Status) {
         self.idle_status = status;
+    }
+
+    pub fn set_network_status(&mut self, status: network::Status) {
+        self.network_status = status;
     }
 
     pub fn set_night_light_status(&mut self, status: NightLightStatus) {
@@ -440,6 +451,7 @@ impl Bar {
             Message::OpenLauncher => return Action::OpenLauncher,
             Message::OpenClipboard => return Action::OpenClipboard,
             Message::OpenControlCenter => return Action::OpenControlCenter,
+            Message::OpenNetwork => return Action::OpenNetwork,
             Message::OpenSession => return Action::OpenSession,
             Message::OpenWallpaper => return Action::OpenWallpaper,
             Message::ToggleAwake(timed) => return Action::ToggleAwake(timed),
@@ -605,6 +617,7 @@ impl Bar {
                 HoverTarget::NightLight => self.night_light_status.map(|status| status.detail()),
                 HoverTarget::Controls => controls.bar_detail(),
                 HoverTarget::Bluetooth => self.bluetooth_status.map(bluetooth::Status::detail),
+                HoverTarget::Network => Some(self.network_status.detail()),
                 _ => None,
             };
             return Some(hover::view(target, detail, &self.theme));
@@ -650,6 +663,7 @@ impl Bar {
                         self.bluetooth_status
                             .map(|status| bluetooth_button(status, theme)),
                     )
+                    .extend(self.network_indicator())
                     .extend(tray_view::section(&self.tray_items, theme))
                     .push(hover::area(
                         HoverTarget::Session,
@@ -714,6 +728,19 @@ impl Bar {
         Row::with_children(launcher.into_iter().chain(buttons))
             .align_y(Alignment::Center)
             .spacing(self.settings.spacing)
+    }
+
+    fn network_indicator(&self) -> Option<Element<'_, Message>> {
+        (self.settings.modules.network && self.network_status.available).then(|| {
+            let (icon, fallback) = self.network_status.icon();
+            hover::area(
+                HoverTarget::Network,
+                button(fonts::glyph(icon, fallback, 14))
+                    .on_press(Message::OpenNetwork)
+                    .style(style::control(&self.theme, false))
+                    .padding([4, 8]),
+            )
+        })
     }
 
     fn controls_view(

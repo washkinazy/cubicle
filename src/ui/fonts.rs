@@ -54,10 +54,15 @@ pub(crate) enum Icon {
     Bluetooth,
     BluetoothOff,
     BluetoothConnected,
+    WifiLow,
+    WifiMedium,
+    Wifi,
+    Ethernet,
+    NetworkOff,
 }
 
 impl Icon {
-    const ALL: [Self; 26] = [
+    const ALL: [Self; 31] = [
         Self::Launcher,
         Self::Controls,
         Self::Power,
@@ -84,6 +89,11 @@ impl Icon {
         Self::Bluetooth,
         Self::BluetoothOff,
         Self::BluetoothConnected,
+        Self::WifiLow,
+        Self::WifiMedium,
+        Self::Wifi,
+        Self::Ethernet,
+        Self::NetworkOff,
     ];
 
     pub(crate) fn speaker(percent: u16, muted: bool) -> Self {
@@ -126,6 +136,11 @@ impl Icon {
             Self::Bluetooth => '\u{f00af}',
             Self::BluetoothOff => '\u{f00b2}',
             Self::BluetoothConnected => '\u{f00b1}',
+            Self::WifiLow => '\u{f091f}',
+            Self::WifiMedium => '\u{f0922}',
+            Self::Wifi => '\u{f0925}',
+            Self::Ethernet => '\u{f0200}',
+            Self::NetworkOff => '\u{f092d}',
         }
     }
 }

@@ -17,6 +17,7 @@ spacing = 6
 workspaces = true
 clock = true
 tray = true
+network = true
 # Group shell controls behind the Controls button.
 control_center = true
 bluetooth = true # Shown when BlueZ reports a Bluetooth adapter.

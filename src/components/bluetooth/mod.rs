@@ -128,7 +128,6 @@ impl fmt::Debug for CodeInput {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Message {
-    Close,
     SelectAdapter(String),
     Power {
         adapter: String,
@@ -261,7 +260,6 @@ impl Panel {
 
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Close => {}
             Message::SelectAdapter(id) => {
                 if !self.busy()
                     && self
