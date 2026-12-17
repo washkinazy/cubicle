@@ -32,6 +32,7 @@ pub(crate) enum Target {
     Controls,
     Idle,
     NightLight,
+    Network,
     Wallpaper,
     Clipboard,
     Notifications,
@@ -47,6 +48,7 @@ impl Target {
             Self::Controls => "Control Center",
             Self::Idle => "Keep Awake",
             Self::NightLight => "Night Light",
+            Self::Network => "Network",
             Self::Wallpaper => "Wallpaper",
             Self::Clipboard => "Clipboard history",
             Self::Notifications => "Notification history",
@@ -58,7 +60,7 @@ impl Target {
     const fn has_detail(self) -> bool {
         matches!(
             self,
-            Self::Controls | Self::Idle | Self::NightLight | Self::Bluetooth
+            Self::Controls | Self::Idle | Self::NightLight | Self::Bluetooth | Self::Network
         )
     }
 }

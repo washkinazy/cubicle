@@ -22,8 +22,8 @@ use iced_wayland_subscriber::shell::{self, ShellEvent, ShellReceiver, ShellType}
 
 use crate::{
     components::{
-        audio, bar, bluetooth, clipboard, control_center, idle, launcher, media, night_light,
-        notifications, osd, session, toplevel, wallpaper,
+        audio, bar, bluetooth, clipboard, control_center, idle, launcher, media, network,
+        night_light, notifications, osd, session, toplevel, wallpaper,
     },
     compositor::Discovery,
     config::{self, Config, Fonts},
@@ -155,6 +155,8 @@ enum Message {
     BluetoothSnapshot(bluetooth::Snapshot),
     BluetoothEvent(bluetooth::Message),
     BluetoothPanel(Id, bluetooth::Message),
+    NetworkStatus(network::Snapshot),
+    Network(Id, network::Message),
     Wallpaper(wallpaper::Message),
     WallpaperConfig(Result<config::wallpaper::Config, String>),
     WallpaperPicker(wallpaper::picker::Message),
@@ -173,6 +175,7 @@ enum Tool {
     Clipboard,
     ControlCenter,
     Bluetooth,
+    Network,
     SessionBar,
     SessionCentered,
     Wallpaper,
@@ -183,6 +186,7 @@ impl Tool {
         match self {
             Self::ControlCenter => Some(PixelSize::px(430, 420)),
             Self::Bluetooth => Some(PixelSize::px(bluetooth::WIDTH, bluetooth::HEIGHT)),
+            Self::Network => Some(PixelSize::px(network::WIDTH, network::HEIGHT)),
             Self::SessionBar => Some(PixelSize::px(session::view::WIDTH, session::view::HEIGHT)),
             _ => None,
         }
@@ -219,6 +223,7 @@ struct App {
     osd: osd::Osd,
     audio: Option<audio::Service>,
     control_center: control_center::ControlCenter,
+    network: Option<network::Panel>,
     session: session::Service,
     session_action: Option<SessionAction>,
     session_error: Option<session::Action>,
@@ -264,6 +269,7 @@ impl App {
                 || (config.osd.enabled && config.osd.microphone),
         });
         let control_center = control_center::ControlCenter::new(&config);
+        let network = config.bar.modules.network.then(network::Panel::new);
         let osd = osd::Osd::new(config.osd);
         let notifications = notifications::Notifications::new(config.notifications, &config.bar);
         let wallpaper =
@@ -286,6 +292,7 @@ impl App {
             osd,
             audio,
             control_center,
+            network,
             session,
             session_action: None,
             session_error: None,
@@ -370,6 +377,12 @@ impl App {
             } else {
                 Subscription::none()
             },
+            self.network
+                .as_ref()
+                .map_or_else(Subscription::none, |network| {
+                    Subscription::run_with(network.service.clone(), network::Service::stream)
+                        .map(Message::NetworkStatus)
+                }),
             Subscription::run(session::watch).map(|()| Message::OpenSession),
             Subscription::run_with(self.config_path.clone(), |path| config::watch::stream(path))
                 .map(Message::ConfigChanged),
@@ -521,6 +534,15 @@ impl App {
                 bar::Action::OpenClipboard => {}
                 bar::Action::OpenControlCenter => return self.open_tool(Tool::ControlCenter),
                 bar::Action::OpenBluetooth => return self.open_tool(Tool::Bluetooth),
+                bar::Action::OpenNetwork
+                    if self
+                        .network
+                        .as_ref()
+                        .is_some_and(|panel| panel.status().available) =>
+                {
+                    return self.open_tool(Tool::Network);
+                }
+                bar::Action::OpenNetwork => {}
                 bar::Action::OpenSession => return self.open_tool(Tool::SessionBar),
                 bar::Action::OpenWallpaper => return self.open_tool(Tool::Wallpaper),
                 bar::Action::ToggleAwake(timed) => {
@@ -682,6 +704,26 @@ impl App {
                 self.bar.set_night_light_status(status);
                 self.control_center.night_light = status;
                 return self.bar.dismiss_hidden_hover().map(Message::Bar);
+            }
+            Message::NetworkStatus(status) => {
+                if let Some(panel) = &mut self.network {
+                    panel.status_changed(status);
+                    self.bar.set_network_status(panel.status().clone());
+                }
+                return self.bar.dismiss_hidden_hover().map(Message::Bar);
+            }
+            Message::Network(id, message) => {
+                let opened = self.tool == Some((id, Tool::Network));
+                if opened && matches!(message, network::Message::Close) {
+                    return self.close_tool();
+                }
+                if (opened || matches!(message, network::Message::Finished(..)))
+                    && let Some(panel) = &mut self.network
+                {
+                    return panel
+                        .update(message)
+                        .map(move |message| Message::Network(id, message));
+                }
             }
             Message::MonitorChanged { id, name } => {
                 let panel = self.bar.monitor_changed(id).map(Message::Bar);
@@ -909,11 +951,16 @@ impl App {
         let (namespace, width, height) = match tool {
             Tool::Launcher => ("cubicle-launcher", 590, 440),
             Tool::Clipboard => ("cubicle-clipboard", 610, 460),
-            Tool::ControlCenter | Tool::Bluetooth | Tool::SessionBar => {
+            Tool::ControlCenter | Tool::Bluetooth | Tool::Network | Tool::SessionBar => {
                 let Some(bar) = self.bar.panel_id() else {
                     return close;
                 };
                 self.tool = Some((id, tool));
+                if tool == Tool::Network
+                    && let Some(panel) = &mut self.network
+                {
+                    panel.opened();
+                }
                 return close.chain(Task::done(Message::FocusBarPopupParent(id, bar)));
             }
             Tool::SessionCentered => (
@@ -1011,6 +1058,11 @@ impl App {
         {
             bluetooth.closed();
         }
+        if tool == Tool::Network
+            && let Some(panel) = &mut self.network
+        {
+            panel.closed();
+        }
         let cleanup = if tool.is_bar_popup() {
             self.bar_popup = BarPopup::Closed;
             self.bar_popup_keyboard(KeyboardInteractivity::None)
@@ -1086,6 +1138,13 @@ impl App {
                         return bluetooth
                             .view(&self.theme)
                             .map(move |message| Message::BluetoothPanel(id, message));
+                    }
+                }
+                Tool::Network => {
+                    if let Some(panel) = &self.network {
+                        return panel
+                            .view(&self.theme)
+                            .map(move |message| Message::Network(id, message));
                     }
                 }
                 Tool::SessionBar | Tool::SessionCentered => {

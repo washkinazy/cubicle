@@ -133,6 +133,7 @@ pub struct Modules {
     pub workspaces: bool,
     pub clock: bool,
     pub tray: bool,
+    pub network: bool,
     pub control_center: bool,
     pub bluetooth: bool,
 }
@@ -143,6 +144,7 @@ impl Default for Modules {
             workspaces: true,
             clock: true,
             tray: true,
+            network: true,
             control_center: true,
             bluetooth: true,
         }

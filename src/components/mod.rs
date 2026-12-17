@@ -7,6 +7,7 @@ pub(crate) mod idle;
 pub(crate) mod launcher;
 pub(crate) mod lock_screen;
 pub(crate) mod media;
+pub(crate) mod network;
 pub(crate) mod night_light;
 pub(crate) mod notifications;
 pub(crate) mod osd;
