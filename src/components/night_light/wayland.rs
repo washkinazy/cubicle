@@ -7,7 +7,10 @@ use std::{
 };
 
 use futures::{SinkExt, channel::mpsc};
-use tokio::{sync::watch, time::sleep};
+use tokio::{
+    sync::watch,
+    time::{Instant, sleep_until},
+};
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle,
     backend::WaylandError,
@@ -23,7 +26,9 @@ use crate::{
     config::{NightLight, NightLightSolar},
 };
 
-use super::{Location, LocationStatus, Mode, NEUTRAL_KELVIN, PauseReason, Status, pause_reason};
+use super::{
+    Location, LocationStatus, Mode, NEUTRAL_KELVIN, PauseReason, Status, fade::Fade, pause_reason,
+};
 
 const MAX_RAMP_SIZE: u32 = 1 << 16;
 type Result = std::result::Result<(), Box<dyn std::error::Error + Send + Sync>>;
@@ -287,6 +292,7 @@ pub(super) async fn run(
     };
 
     let mut previous = Status::default();
+    let mut fade = Fade::default();
     loop {
         let mode = *requests.borrow_and_update();
         let needs_location = mode == Mode::Automatic
@@ -308,7 +314,18 @@ pub(super) async fn run(
             *toplevel.borrow_and_update(),
         );
         let effective = temperature.filter(|_| paused.is_none());
-        state.reconcile(effective, &handle);
+        let animate = mode != previous.mode
+            || paused.is_some() != previous.paused_for.is_some()
+            // GeoClue can return the schedule target after switching back to Automatic.
+            || (needs_location && previous.location.is_some() && location.coordinates().is_some());
+        let now = Instant::now();
+        let displayed = if state.manager.is_some() && !state.outputs.is_empty() {
+            fade.sample(now, effective, animate)
+        } else {
+            fade = Fade::default();
+            None
+        };
+        state.reconcile(displayed, &handle);
 
         if let Err(error) = state.connection.flush()
             && !matches!(&error, WaylandError::Io(error) if error.kind() == io::ErrorKind::WouldBlock)
@@ -328,6 +345,11 @@ pub(super) async fn run(
             }
         }
 
+        let deadline = next_check
+            .map(|delay| now + delay)
+            .into_iter()
+            .chain(fade.deadline())
+            .min();
         state.dirty = false;
         tokio::select! {
             request = requests.changed() => {
@@ -349,8 +371,8 @@ pub(super) async fn run(
                 if state.dirty { Poll::Ready(Ok(())) } else { Poll::Pending }
             }) => event?,
             _ = async {
-                if let Some(delay) = next_check {
-                    sleep(delay).await;
+                if let Some(deadline) = deadline {
+                    sleep_until(deadline).await;
                 } else {
                     pending::<()>().await;
                 }

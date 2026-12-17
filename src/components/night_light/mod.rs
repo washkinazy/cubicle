@@ -1,4 +1,5 @@
 mod control;
+mod fade;
 mod geoclue;
 mod solar;
 mod wayland;
