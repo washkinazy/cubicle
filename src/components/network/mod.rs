@@ -241,15 +241,21 @@ impl fmt::Debug for Secret {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct Target {
+    owner: String,
+    adapter: Id,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) enum Message {
     ChooseAdapter(Id),
-    ToggleWifi,
-    Scan,
-    Disconnect,
-    Choose(AccessPoint),
-    Password(Secret),
-    Join,
-    CancelJoin,
+    SetWifiPower { owner: String, enabled: bool },
+    Scan(Target),
+    Disconnect(Target, Id),
+    Choose(Target, AccessPoint),
+    Password(u64, Secret),
+    Join(u64),
+    CancelJoin(u64),
     Finished(u64, Result<(), &'static str>),
     Close,
 }
@@ -266,6 +272,8 @@ enum Operation {
 }
 
 struct Prompt {
+    revision: u64,
+    adapter: Target,
     target: AccessPoint,
     password: Secret,
 }
@@ -304,11 +312,13 @@ impl Panel {
             self.prompt = None;
         }
         if self.prompt.as_ref().is_some_and(|prompt| {
-            !self
-                .snapshot
-                .networks
-                .iter()
-                .any(|point| point.same_target(&prompt.target))
+            !self.current_target(&prompt.adapter)
+                || self.snapshot.networks_for.as_ref() != Some(&prompt.adapter.adapter)
+                || !self
+                    .snapshot
+                    .networks
+                    .iter()
+                    .any(|point| point.same_target(&prompt.target))
         }) {
             self.prompt = None;
         }
@@ -343,6 +353,13 @@ impl Panel {
             .or_else(|| self.snapshot.adapters.first())
     }
 
+    fn current_target(&self, target: &Target) -> bool {
+        self.snapshot.owner.as_ref() == Some(&target.owner)
+            && self
+                .adapter()
+                .is_some_and(|adapter| adapter.id == target.adapter)
+    }
+
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
         if let Message::Finished(revision, result) = message {
             if revision == self.revision {
@@ -367,63 +384,70 @@ impl Panel {
                 self.service.set_panel(true, Some(id));
                 return Task::none();
             }
-            Message::Password(password) => {
+            Message::Password(revision, password) => {
                 if let Some(prompt) = &mut self.prompt
+                    && prompt.revision == revision
                     && password.0.len() <= 64
                 {
                     prompt.password = password;
                 }
                 return Task::none();
             }
-            Message::CancelJoin => {
+            Message::CancelJoin(revision)
+                if self
+                    .prompt
+                    .as_ref()
+                    .is_some_and(|prompt| prompt.revision == revision) =>
+            {
                 self.prompt = None;
                 self.error = None;
                 return Task::none();
             }
             _ if self.pending => return Task::none(),
-            Message::ToggleWifi
-                if self.snapshot.wifi_hardware && !self.snapshot.adapters.is_empty() =>
+            Message::SetWifiPower { owner, enabled }
+                if self.snapshot.owner.as_ref() == Some(&owner)
+                    && self.snapshot.wifi_hardware
+                    && !self.snapshot.adapters.is_empty()
+                    && self.status().wifi_enabled != enabled =>
             {
                 self.prompt = None;
-                Operation::Power(!self.status().wifi_enabled)
+                Operation::Power(enabled)
             }
-            Message::Scan if self.status().wifi_enabled => {
-                let Some(adapter) = self.adapter() else {
-                    return Task::none();
-                };
-                Operation::Scan(adapter.id.clone())
+            Message::Scan(target) if self.status().wifi_enabled && self.current_target(&target) => {
+                Operation::Scan(target.adapter)
             }
-            Message::Disconnect => {
-                let Some(adapter) = self.adapter() else {
-                    return Task::none();
-                };
-                let Some(connection) = &adapter.active_connection else {
-                    return Task::none();
-                };
-                Operation::Disconnect(adapter.id.clone(), connection.clone())
+            Message::Disconnect(target, connection)
+                if self.current_target(&target)
+                    && self
+                        .adapter()
+                        .and_then(|adapter| adapter.active_connection.as_ref())
+                        == Some(&connection) =>
+            {
+                Operation::Disconnect(target.adapter, connection)
             }
-            Message::Choose(point) => {
+            Message::Choose(target, point) if self.current_target(&target) => {
                 let Some(adapter) = self.adapter() else {
                     return Task::none();
                 };
                 if self.snapshot.networks_for.as_ref() != Some(&adapter.id)
                     || adapter.active_ap.as_ref() == Some(&point.id)
-                    || !self
-                        .snapshot
-                        .networks
-                        .iter()
-                        .any(|current| current == &point)
+                    || !self.snapshot.networks.iter().any(|current| {
+                        current.same_target(&point) && current.profile == point.profile
+                    })
                 {
                     return Task::none();
                 }
                 if point.profile.is_some() || point.security == Security::Open {
                     Operation::Join {
-                        adapter: adapter.id.clone(),
+                        adapter: target.adapter,
                         point,
                         password: None,
                     }
                 } else if point.security.new_key_management().is_some() {
+                    self.revision = self.revision.wrapping_add(1);
                     self.prompt = Some(Prompt {
+                        revision: self.revision,
+                        adapter: target,
                         target: point,
                         password: Secret::new(String::new()),
                     });
@@ -433,7 +457,12 @@ impl Panel {
                     return Task::none();
                 }
             }
-            Message::Join => {
+            Message::Join(revision)
+                if self
+                    .prompt
+                    .as_ref()
+                    .is_some_and(|prompt| prompt.revision == revision) =>
+            {
                 let Some(prompt) = self.prompt.take() else {
                     return Task::none();
                 };
@@ -442,14 +471,13 @@ impl Panel {
                     self.error = Some("Enter a valid Wi-Fi password.");
                     return Task::none();
                 }
-                let Some(adapter) = self.adapter() else {
-                    return Task::none();
-                };
-                if self.snapshot.networks_for.as_ref() != Some(&adapter.id) {
+                if !self.current_target(&prompt.adapter)
+                    || self.snapshot.networks_for.as_ref() != Some(&prompt.adapter.adapter)
+                {
                     return Task::none();
                 }
                 Operation::Join {
-                    adapter: adapter.id.clone(),
+                    adapter: prompt.adapter.adapter,
                     point: prompt.target,
                     password: Some(prompt.password),
                 }
@@ -470,5 +498,57 @@ impl Panel {
 
     pub(crate) fn view<'a>(&'a self, theme: &'a Theme) -> Element<'a, Message> {
         view::view(self, theme)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stale_radio_and_adapter_actions_do_not_operate_on_the_new_status() {
+        let mut panel = Panel::new();
+        let id = Id("/org/freedesktop/NetworkManager/Devices/2".into());
+        let connection = Id("/org/freedesktop/NetworkManager/ActiveConnection/2".into());
+        let owner = ":1.7".to_owned();
+        panel.status_changed(Snapshot {
+            status: Status {
+                available: true,
+                wifi_enabled: true,
+                ..Status::default()
+            },
+            owner: Some(owner.clone()),
+            wifi_hardware: true,
+            adapters: vec![Adapter {
+                id: id.clone(),
+                name: "wlan1".into(),
+                active_connection: Some(connection),
+                active_ap: None,
+            }],
+            ..Snapshot::default()
+        });
+        let previous = Target {
+            owner: owner.clone(),
+            adapter: Id("/org/freedesktop/NetworkManager/Devices/1".into()),
+        };
+        let stale_owner = Target {
+            owner: ":1.6".into(),
+            adapter: id.clone(),
+        };
+        let current = Target {
+            owner: owner.clone(),
+            adapter: id,
+        };
+        drop(panel.update(Message::Scan(previous)));
+        drop(panel.update(Message::Scan(stale_owner)));
+        drop(panel.update(Message::Disconnect(
+            current,
+            Id("/org/freedesktop/NetworkManager/ActiveConnection/1".into()),
+        )));
+        drop(panel.update(Message::SetWifiPower {
+            owner,
+            enabled: true,
+        }));
+        assert!(!panel.pending);
     }
 }

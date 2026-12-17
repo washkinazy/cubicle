@@ -8,7 +8,7 @@ use crate::{
     ui::{fonts, style},
 };
 
-use super::{Message, Panel, Secret, Security};
+use super::{Message, Panel, Secret, Security, Target};
 
 pub(crate) const WIDTH: u32 = 390;
 pub(crate) const HEIGHT: u32 = 430;
@@ -33,10 +33,18 @@ pub(super) fn view<'a>(panel: &'a Panel, theme: &'a Theme) -> Element<'a, Messag
     if panel.pending {
         content = content.push(text("Working…").size(fonts::standard_size(13)));
     }
-    if let Some(adapter) = panel.adapter() {
+    if let (Some(adapter), Some(owner)) = (panel.adapter(), &panel.snapshot.owner) {
+        let target = Target {
+            owner: owner.clone(),
+            adapter: adapter.id.clone(),
+        };
         let enabled = panel.status().wifi_enabled;
-        let power = (!panel.pending && panel.snapshot.wifi_hardware).then_some(Message::ToggleWifi);
-        let scan = (!panel.pending && enabled).then_some(Message::Scan);
+        let power =
+            (!panel.pending && panel.snapshot.wifi_hardware).then(|| Message::SetWifiPower {
+                owner: owner.clone(),
+                enabled: !enabled,
+            });
+        let scan = (!panel.pending && enabled).then(|| Message::Scan(target.clone()));
         content = content.push(
             row![
                 control(
@@ -70,11 +78,11 @@ pub(super) fn view<'a>(panel: &'a Panel, theme: &'a Theme) -> Element<'a, Messag
                 ),
             );
         }
-        if adapter.active_connection.is_some() {
+        if let Some(connection) = &adapter.active_connection {
             content = content.push(control(
                 "Disconnect Wi-Fi",
                 theme,
-                (!panel.pending).then_some(Message::Disconnect),
+                (!panel.pending).then(|| Message::Disconnect(target.clone(), connection.clone())),
             ));
         }
         if let Some(prompt) = &panel.prompt {
@@ -82,20 +90,21 @@ pub(super) fn view<'a>(panel: &'a Panel, theme: &'a Theme) -> Element<'a, Messag
             content = content.push(
                 text(format!("Join {}", prompt.target.label())).size(fonts::standard_size(14)),
             );
+            let revision = prompt.revision;
             let input = text_input("Wi-Fi password", &prompt.password.0)
                 .id(PASSWORD_FIELD)
                 .secure(true)
                 .size(fonts::standard_size(14))
-                .on_input(|value| Message::Password(Secret::new(value)));
+                .on_input(move |value| Message::Password(revision, Secret::new(value)));
             content = content.push(if join {
-                input.on_submit(Message::Join)
+                input.on_submit(Message::Join(revision))
             } else {
                 input
             });
             content = content.push(
                 row![
-                    control("Connect", theme, join.then_some(Message::Join)),
-                    control("Cancel", theme, Some(Message::CancelJoin)),
+                    control("Connect", theme, join.then_some(Message::Join(revision))),
+                    control("Cancel", theme, Some(Message::CancelJoin(revision))),
                 ]
                 .spacing(6),
             );
@@ -135,7 +144,7 @@ pub(super) fn view<'a>(panel: &'a Panel, theme: &'a Theme) -> Element<'a, Messag
                         .padding([5, 8])
                         .on_press_maybe(
                             (usable && !active && !panel.pending)
-                                .then(|| Message::Choose(point.clone())),
+                                .then(|| Message::Choose(target.clone(), point.clone())),
                         ),
                     );
                 }

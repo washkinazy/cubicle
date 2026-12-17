@@ -595,8 +595,9 @@ async fn operate_on(
     let manager = object(bus, owner.as_str(), ROOT, SERVICE)
         .await
         .map_err(|_| UNAVAILABLE)?;
-    let request = async {
-        match operation {
+    let request =
+        async {
+            match operation {
             Operation::Power(enabled) => manager
                 .set_property("WirelessEnabled", enabled)
                 .await
@@ -621,12 +622,10 @@ async fn operate_on(
                 {
                     return Err(CHANGED);
                 }
-                manager
-                    .call::<_, _, ()>(
-                        "DeactivateConnection",
-                        &(path(connection).map_err(|_| CHANGED)?,),
-                    )
+                let device = object(bus, owner.as_str(), &id.0, DEVICE)
                     .await
+                    .map_err(|_| CHANGED)?;
+                device.call::<_, _, ()>("Disconnect", &()).await
                     .map_err(|_| "Could not disconnect the selected Wi-Fi connection.")
             }
             Operation::Join {
@@ -635,7 +634,7 @@ async fn operate_on(
                 password,
             } => join(bus, owner.as_str(), &manager, adapter, point, password).await,
         }
-    };
+        };
     timeout(MUTATION_TIMEOUT, request)
         .await
         .map_err(|_| "Network operation timed out.")?
