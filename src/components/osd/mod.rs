@@ -407,6 +407,7 @@ mod tests {
                 name: source.into(),
                 state: muted,
             }),
+            ..audio::Snapshot::default()
         };
         let playing = track("speakers", "microphone", false);
         let muted = track("speakers", "microphone", true);

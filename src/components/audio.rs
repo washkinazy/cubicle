@@ -1,3 +1,5 @@
+pub(crate) mod view;
+
 use std::{
     hash::{Hash, Hasher},
     io,
@@ -8,6 +10,7 @@ use std::{
 
 use futures::SinkExt;
 use iced::{futures::Stream, stream};
+use serde::Deserialize;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, BufReader},
     process::Command,
@@ -19,6 +22,8 @@ const RETRY_DELAY: Duration = Duration::from_secs(3);
 const QUERY_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_LINE: u64 = 1024;
 const MAX_OUTPUT: u64 = 16 * 1024;
+const MAX_INVENTORY_OUTPUT: u64 = 128 * 1024;
+const MAX_DEVICES: usize = 64;
 const MAX_DEVICE_NAME: usize = 255;
 const MAX_CHANNELS: usize = 32;
 const NOMINAL_VOLUME: u32 = 65_536;
@@ -89,6 +94,57 @@ pub(crate) struct Device<T> {
 pub(crate) struct Snapshot {
     pub output: Option<Device<Volume>>,
     pub microphone: Option<Device<bool>>,
+    pub input_volume: Option<Device<Volume>>,
+    pub outputs: Vec<DeviceChoice>,
+    pub inputs: Vec<DeviceChoice>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DeviceChoice {
+    pub name: Arc<str>,
+    pub label: String,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Direction {
+    Output,
+    Input,
+}
+
+impl Direction {
+    fn default_query(self) -> &'static str {
+        match self {
+            Self::Output => "get-default-sink",
+            Self::Input => "get-default-source",
+        }
+    }
+
+    fn list_query(self) -> &'static str {
+        match self {
+            Self::Output => "sinks",
+            Self::Input => "sources",
+        }
+    }
+
+    fn set_default(self) -> &'static str {
+        match self {
+            Self::Output => "set-default-sink",
+            Self::Input => "set-default-source",
+        }
+    }
+
+    fn selection(self, snapshot: &Snapshot) -> (Option<&Arc<str>>, &[DeviceChoice]) {
+        match self {
+            Self::Output => (
+                snapshot.output.as_ref().map(|device| &device.name),
+                &snapshot.outputs,
+            ),
+            Self::Input => (
+                snapshot.microphone.as_ref().map(|device| &device.name),
+                &snapshot.inputs,
+            ),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -98,11 +154,34 @@ pub(crate) struct Update {
 }
 
 impl Snapshot {
-    async fn refresh(&mut self, sources: Sources, trigger: Trigger) {
+    pub fn available(&self) -> bool {
+        self.output.is_some() || self.microphone.is_some()
+    }
+
+    pub fn detail(&self) -> String {
+        let mut parts = Vec::new();
+        if let Some(output) = &self.output {
+            parts.push(if output.state.muted {
+                "Output muted".to_owned()
+            } else {
+                format!("Volume {}%", output.state.percent)
+            });
+        }
+        if let Some(microphone) = &self.microphone {
+            parts.push(if microphone.state {
+                "Mic muted".into()
+            } else {
+                "Mic on".into()
+            });
+        }
+        parts.join(" · ")
+    }
+
+    async fn refresh(&mut self, sources: Sources, trigger: Trigger, panel_open: bool) {
         let refresh_output = sources.output && matches!(trigger, Trigger::Server | Trigger::Sink);
         let refresh_microphone =
             sources.microphone && matches!(trigger, Trigger::Server | Trigger::Source);
-        let (output, microphone) = tokio::join!(
+        let (output, microphone, outputs, inputs) = tokio::join!(
             async {
                 if refresh_output {
                     read_output().await.ok()
@@ -112,17 +191,40 @@ impl Snapshot {
             },
             async {
                 if refresh_microphone {
-                    read_microphone().await.ok()
+                    read_input(panel_open).await.ok()
                 } else {
                     None
+                }
+            },
+            async {
+                if panel_open && refresh_output {
+                    read_choices(Direction::Output).await.unwrap_or_default()
+                } else {
+                    Vec::new()
+                }
+            },
+            async {
+                if panel_open && refresh_microphone {
+                    read_choices(Direction::Input).await.unwrap_or_default()
+                } else {
+                    Vec::new()
                 }
             },
         );
         if refresh_output {
             self.output = output;
+            self.outputs = outputs;
         }
         if refresh_microphone {
-            self.microphone = microphone;
+            (self.microphone, self.input_volume) = microphone
+                .map(|(mute, volume)| (Some(mute), volume))
+                .unwrap_or_default();
+            self.inputs = inputs;
+        }
+        if !panel_open {
+            self.input_volume = None;
+            self.inputs.clear();
+            self.outputs.clear();
         }
     }
 }
@@ -130,6 +232,7 @@ impl Snapshot {
 struct Setup {
     sources: Sources,
     refresh: watch::Sender<Option<u64>>,
+    panel_open: watch::Sender<bool>,
 }
 
 #[derive(Clone)]
@@ -147,6 +250,7 @@ impl Service {
             Self(Arc::new(Setup {
                 sources,
                 refresh: watch::channel(None).0,
+                panel_open: watch::channel(false).0,
             }))
         })
     }
@@ -155,19 +259,36 @@ impl Service {
         self.0.refresh.send_replace(Some(sequence));
     }
 
+    pub fn set_panel_open(&self, open: bool) {
+        self.0.panel_open.send_if_modified(|current| {
+            let changed = *current != open;
+            *current = open;
+            changed
+        });
+    }
+
     pub fn stream(&self) -> impl Stream<Item = Update> + use<> {
         let sources = self.0.sources;
         let mut refresh = self.0.refresh.subscribe();
+        let mut panel = self.0.panel_open.subscribe();
         stream::channel(8, async move |mut sender| {
             let mut snapshot = Snapshot::default();
             loop {
+                let mut panel_open = *panel.borrow_and_update();
                 let requested = if refresh.has_changed().unwrap_or(false) {
                     *refresh.borrow_and_update()
                 } else {
                     None
                 };
                 if let Some(sequence) = requested
-                    && !refresh_snapshot(&mut snapshot, &mut sender, sources, Some(sequence)).await
+                    && !refresh_snapshot(
+                        &mut snapshot,
+                        &mut sender,
+                        sources,
+                        panel_open,
+                        Some(sequence),
+                    )
+                    .await
                 {
                     return;
                 }
@@ -179,7 +300,7 @@ impl Service {
 
                     loop {
                         let previous = snapshot.clone();
-                        snapshot.refresh(sources, trigger).await;
+                        snapshot.refresh(sources, trigger, panel_open).await;
                         if previous != snapshot
                             && sender
                                 .send(Update {
@@ -201,7 +322,15 @@ impl Service {
                                 request = refresh.changed(), if refresh.has_changed().is_ok() => {
                                     if request.is_ok() {
                                         let sequence = *refresh.borrow_and_update();
-                                        if !refresh_snapshot(&mut snapshot, &mut sender, sources, sequence).await {
+                                        if !refresh_snapshot(&mut snapshot, &mut sender, sources, panel_open, sequence).await {
+                                            return;
+                                        }
+                                    }
+                                }
+                                visibility = panel.changed(), if panel.has_changed().is_ok() => {
+                                    if visibility.is_ok() {
+                                        panel_open = *panel.borrow_and_update();
+                                        if !refresh_snapshot(&mut snapshot, &mut sender, sources, panel_open, None).await {
                                             return;
                                         }
                                     }
@@ -242,9 +371,10 @@ async fn refresh_snapshot(
     snapshot: &mut Snapshot,
     sender: &mut futures::channel::mpsc::Sender<Update>,
     sources: Sources,
+    panel_open: bool,
     confirmation: Option<u64>,
 ) -> bool {
-    snapshot.refresh(sources, Trigger::Server).await;
+    snapshot.refresh(sources, Trigger::Server, panel_open).await;
     sender
         .send(Update {
             snapshot: snapshot.clone(),
@@ -262,6 +392,15 @@ pub(crate) enum Action {
     },
     OutputMute(Device<Volume>),
     MicrophoneMute(Device<bool>),
+    InputVolume {
+        target: Device<Volume>,
+        percent: u16,
+    },
+    DefaultDevice {
+        direction: Direction,
+        previous: Arc<str>,
+        name: Arc<str>,
+    },
 }
 
 impl Action {
@@ -271,6 +410,17 @@ impl Action {
                 snapshot.output.as_ref() == Some(target)
             }
             Self::MicrophoneMute(target) => snapshot.microphone.as_ref() == Some(target),
+            Self::InputVolume { target, .. } => snapshot.input_volume.as_ref() == Some(target),
+            Self::DefaultDevice {
+                direction,
+                previous,
+                name,
+            } => {
+                let (current, choices) = direction.selection(snapshot);
+                current == Some(previous)
+                    && previous != name
+                    && choices.iter().any(|choice| &choice.name == name)
+            }
         }
     }
 
@@ -297,6 +447,36 @@ impl Action {
             Self::MicrophoneMute(target) => {
                 verify_device(&target, read_microphone().await?)?;
                 ("set-source-mute", target.name, vec![mute_arg(target.state)])
+            }
+            Self::InputVolume { target, percent } => {
+                let (_, current) = read_input(true).await?;
+                verify_device(
+                    &target,
+                    current.ok_or_else(|| io::Error::other("input gain unavailable"))?,
+                )?;
+                let values = target
+                    .state
+                    .adjusted_channels(percent)
+                    .into_iter()
+                    .map(|value| value.to_string())
+                    .collect();
+                ("set-source-volume", target.name, values)
+            }
+            Self::DefaultDevice {
+                direction,
+                previous,
+                name,
+            } => {
+                if previous == name
+                    || !read_choices(direction)
+                        .await?
+                        .iter()
+                        .any(|choice| choice.name == name)
+                    || default_device(direction.default_query()).await? != previous
+                {
+                    return Err(io::Error::other("audio device changed"));
+                }
+                (direction.set_default(), name, Vec::new())
             }
         };
         let status = timeout(
@@ -341,14 +521,21 @@ fn pactl() -> Command {
 }
 
 async fn query(operation: &str, device: Option<&str>) -> io::Result<String> {
+    query_args(std::iter::once(operation).chain(device), MAX_OUTPUT).await
+}
+
+async fn query_args<'a>(
+    arguments: impl IntoIterator<Item = &'a str>,
+    limit: u64,
+) -> io::Result<String> {
     timeout(QUERY_TIMEOUT, async {
-        let mut child = pactl().arg(operation).args(device).spawn()?;
+        let mut child = pactl().args(arguments).spawn()?;
         let Some(stdout) = child.stdout.take() else {
             return Err(io::Error::other("pactl stdout unavailable"));
         };
         let mut output = Vec::new();
-        stdout.take(MAX_OUTPUT + 1).read_to_end(&mut output).await?;
-        if output.len() as u64 > MAX_OUTPUT || !child.wait().await?.success() {
+        stdout.take(limit + 1).read_to_end(&mut output).await?;
+        if output.len() as u64 > limit || !child.wait().await?.success() {
             return Err(io::Error::other("invalid pactl response"));
         }
         String::from_utf8(output).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))
@@ -368,10 +555,87 @@ async fn read_output() -> io::Result<Device<Volume>> {
 }
 
 async fn read_microphone() -> io::Result<Device<bool>> {
+    read_input(false).await.map(|(device, _)| device)
+}
+
+async fn read_input(with_gain: bool) -> io::Result<(Device<bool>, Option<Device<Volume>>)> {
     let name = default_device("get-default-source").await?;
-    let mute = query("get-source-mute", Some(&name)).await?;
+    let (mute, gain) = tokio::join!(query("get-source-mute", Some(&name)), async {
+        if with_gain {
+            query("get-source-volume", Some(&name)).await.ok()
+        } else {
+            None
+        }
+    },);
+    let mute = mute?;
     let state = parse_mute(&mute).ok_or_else(|| io::Error::other("invalid pactl mute"))?;
-    Ok(Device { name, state })
+    let volume = gain
+        .and_then(|gain| parse_volume(&gain, &mute))
+        .map(|state| Device {
+            name: name.clone(),
+            state,
+        });
+    Ok((Device { name, state }, volume))
+}
+
+#[derive(Deserialize)]
+struct ListedDevice {
+    name: String,
+    description: Option<String>,
+    monitor_source: Option<String>,
+}
+
+async fn read_choices(direction: Direction) -> io::Result<Vec<DeviceChoice>> {
+    let listing = query_args(
+        ["--format=json", "list", direction.list_query()],
+        MAX_INVENTORY_OUTPUT,
+    )
+    .await?;
+    parse_choices(&listing, direction)
+}
+
+fn parse_choices(listing: &str, direction: Direction) -> io::Result<Vec<DeviceChoice>> {
+    let listed: Vec<ListedDevice> = serde_json::from_str(listing)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    let mut choices = Vec::new();
+    for device in listed {
+        if matches!(direction, Direction::Input)
+            && (device
+                .monitor_source
+                .as_deref()
+                .is_some_and(|monitor| !matches!(monitor, "" | "n/a"))
+                || device.name.ends_with(".monitor"))
+        {
+            continue;
+        }
+        let Some(name) =
+            parse_device_name(&device.name).filter(|name| name.as_ref() == device.name)
+        else {
+            continue;
+        };
+        let label: String = device
+            .description
+            .unwrap_or_default()
+            .chars()
+            .filter(|character| !character.is_control())
+            .take(72)
+            .collect();
+        let label = if label.trim().is_empty() {
+            name.to_string()
+        } else {
+            label
+        };
+        if !choices
+            .iter()
+            .any(|choice: &DeviceChoice| choice.name == name)
+        {
+            choices.push(DeviceChoice { name, label });
+        }
+        if choices.len() == MAX_DEVICES {
+            break;
+        }
+    }
+    Ok(choices)
 }
 
 async fn default_device(operation: &str) -> io::Result<Arc<str>> {
@@ -459,6 +723,72 @@ mod tests {
     use super::*;
 
     #[test]
+    fn inventory_filters_loopbacks_invalid_identifiers_and_duplicate_devices() {
+        let listing = r#"[
+            {"name":"speaker.monitor","description":"Loopback","monitor_source":"speaker"},
+            {"name":"microphone","description":"USB\nMicrophone","monitor_source":null},
+            {"name":"microphone","description":"Duplicate"},
+            {"name":"@DEFAULT_SOURCE@","description":"Alias"},
+            {"name":"interface_input","description":null,"monitor_source":"n/a"},
+            {"name":"monitor_without_suffix","monitor_source":"speaker"}
+        ]"#;
+        let choices = parse_choices(listing, Direction::Input).unwrap();
+        assert_eq!(
+            choices,
+            [
+                DeviceChoice {
+                    name: "microphone".into(),
+                    label: "USBMicrophone".into(),
+                },
+                DeviceChoice {
+                    name: "interface_input".into(),
+                    label: "interface_input".into(),
+                },
+            ]
+        );
+        assert!(parse_choices("not JSON", Direction::Output).is_err());
+        let excessive = (0..(MAX_DEVICES + 4))
+            .map(|index| serde_json::json!({"name": format!("device_{index}")}))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            parse_choices(
+                &serde_json::to_string(&excessive).unwrap(),
+                Direction::Output
+            )
+            .unwrap()
+            .len(),
+            MAX_DEVICES
+        );
+    }
+
+    #[test]
+    fn selecting_a_default_rejects_disappeared_choices_and_changed_defaults() {
+        let previous = Device {
+            name: "microphone".into(),
+            state: false,
+        };
+        let mut snapshot = Snapshot {
+            microphone: Some(previous.clone()),
+            inputs: vec![DeviceChoice {
+                name: "headset".into(),
+                label: "Headset".into(),
+            }],
+            ..Snapshot::default()
+        };
+        let choose = Action::DefaultDevice {
+            direction: Direction::Input,
+            previous: previous.name,
+            name: "headset".into(),
+        };
+        assert!(choose.matches(&snapshot));
+        snapshot.microphone.as_mut().unwrap().name = "third_mic".into();
+        assert!(!choose.matches(&snapshot));
+        snapshot.microphone.as_mut().unwrap().name = "microphone".into();
+        snapshot.inputs.clear();
+        assert!(!choose.matches(&snapshot));
+    }
+
+    #[test]
     fn device_names_are_literal_and_cannot_resolve_as_aliases_or_options() {
         assert_eq!(
             parse_device_name("alsa_input.pci_00-1\n").as_deref(),
@@ -509,11 +839,13 @@ mod tests {
         let action = Action::MicrophoneMute(old.clone());
         assert!(action.matches(&Snapshot {
             output: None,
-            microphone: Some(old.clone())
+            microphone: Some(old.clone()),
+            ..Snapshot::default()
         }));
         assert!(!action.matches(&Snapshot {
             output: None,
-            microphone: Some(other.clone())
+            microphone: Some(other.clone()),
+            ..Snapshot::default()
         }));
         assert!(verify_device(&old, other).is_err());
     }

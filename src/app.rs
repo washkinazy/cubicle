@@ -136,6 +136,7 @@ enum Message {
     Bar(bar::Message),
     Osd(osd::Message),
     Audio(audio::Update),
+    AudioPanel(Id, audio::Action),
     AudioChangeFinished { sequence: u64, success: bool },
     ControlCenter(control_center::Message),
     Notifications(notifications::Message),
@@ -175,6 +176,7 @@ enum Tool {
     Launcher,
     Clipboard,
     ControlCenter,
+    Audio,
     Bluetooth,
     Network,
     SessionBar,
@@ -186,6 +188,7 @@ impl Tool {
     fn popup_size(self) -> Option<PixelSize> {
         match self {
             Self::ControlCenter => Some(PixelSize::px(430, 420)),
+            Self::Audio => Some(PixelSize::px(audio::view::WIDTH, audio::view::HEIGHT)),
             Self::SessionBar => Some(PixelSize::px(session::view::WIDTH, session::view::HEIGHT)),
             _ => None,
         }
@@ -277,8 +280,11 @@ impl App {
     ) -> (Self, Task<Message>) {
         let theme = config.theme.clone();
         let audio = audio::Service::new(audio::Sources {
-            output: config.bar.modules.control_center || (config.osd.enabled && config.osd.volume),
-            microphone: config.bar.modules.control_center
+            output: config.bar.modules.audio
+                || config.bar.modules.control_center
+                || (config.osd.enabled && config.osd.volume),
+            microphone: config.bar.modules.audio
+                || config.bar.modules.control_center
                 || (config.osd.enabled && config.osd.microphone),
         });
         let control_center = control_center::ControlCenter::new(&config);
@@ -555,6 +561,7 @@ impl App {
                 }
                 bar::Action::OpenClipboard => {}
                 bar::Action::OpenControlCenter => return self.open_tool(Tool::ControlCenter),
+                bar::Action::OpenAudio => return self.open_tool(Tool::Audio),
                 bar::Action::OpenBluetooth => return self.open_tool(Tool::Bluetooth),
                 bar::Action::OpenNetwork
                     if self
@@ -584,7 +591,16 @@ impl App {
             Message::Osd(message) => return osd_action(self.osd.update(message)),
             Message::Audio(update) => {
                 let previous = self.control_center.observe_audio(update);
-                return osd_action(self.osd.audio_update(&previous, &self.control_center.audio));
+                let osd = osd_action(self.osd.audio_update(&previous, &self.control_center.audio));
+                let hover = if self.control_center.separate_audio_visible() {
+                    Task::none()
+                } else {
+                    self.bar.dismiss_audio_hover().map(Message::Bar)
+                };
+                return Task::batch([osd, hover]);
+            }
+            Message::AudioPanel(id, action) if self.tool == Some((id, Tool::Audio)) => {
+                return self.audio_action(action);
             }
             Message::AudioChangeFinished { sequence, success } => {
                 self.control_center.finish_audio_command(sequence, success);
@@ -879,16 +895,7 @@ impl App {
         use control_center::Message as Control;
 
         match message {
-            Control::Audio(action) => {
-                if let Some(sequence) = self.control_center.begin_audio_change(&action) {
-                    return Task::perform(action.apply(), move |result| {
-                        Message::AudioChangeFinished {
-                            sequence,
-                            success: result.is_ok(),
-                        }
-                    });
-                }
-            }
+            Control::Audio(action) => return self.audio_action(action),
             Control::DoNotDisturb => self.notifications.toggle_do_not_disturb(),
             Control::KeepAwake { timed } => {
                 if let Some(idle) = &self.idle {
@@ -906,9 +913,18 @@ impl App {
                 let history = notification_actions(self.notifications.show_history());
                 return Task::batch([close, history]);
             }
-            Control::Close => return self.close_tool(),
         }
         Task::none()
+    }
+
+    fn audio_action(&mut self, action: audio::Action) -> Task<Message> {
+        let Some(sequence) = self.control_center.begin_audio_change(&action) else {
+            return Task::none();
+        };
+        Task::perform(action.apply(), move |result| Message::AudioChangeFinished {
+            sequence,
+            success: result.is_ok(),
+        })
     }
 
     fn resolve_theme(&mut self) {
@@ -983,11 +999,16 @@ impl App {
         let (namespace, width, height) = match tool {
             Tool::Launcher => ("cubicle-launcher", 590, 440),
             Tool::Clipboard => ("cubicle-clipboard", 610, 460),
-            Tool::ControlCenter | Tool::SessionBar => {
+            Tool::ControlCenter | Tool::Audio | Tool::SessionBar => {
                 let Some(bar) = self.bar.panel_id() else {
                     return close;
                 };
                 self.tool = Some((id, tool));
+                if tool == Tool::Audio
+                    && let Some(audio) = &self.audio
+                {
+                    audio.set_panel_open(true);
+                }
                 return close.chain(Task::done(Message::FocusBarPopupParent(id, bar)));
             }
             Tool::Bluetooth | Tool::Network => {
@@ -1146,6 +1167,11 @@ impl App {
         if tool.management_size().is_some() {
             self.panel_backdrop.close();
         }
+        if tool == Tool::Audio
+            && let Some(audio) = &self.audio
+        {
+            audio.set_panel_open(false);
+        }
         let cleanup = if tool.is_bar_popup() {
             self.bar_popup = BarPopup::Closed;
             self.bar_popup_keyboard(KeyboardInteractivity::None)
@@ -1209,6 +1235,12 @@ impl App {
                     if let Some(clipboard) = &self.clipboard {
                         return clipboard.view(&self.theme).map(Message::Clipboard);
                     }
+                }
+                Tool::Audio => {
+                    return self
+                        .control_center
+                        .audio_panel(&self.theme)
+                        .map(move |action| Message::AudioPanel(id, action));
                 }
                 Tool::ControlCenter => {
                     return self

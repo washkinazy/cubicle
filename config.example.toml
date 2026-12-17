@@ -18,6 +18,7 @@ workspaces = true
 clock = true
 tray = true
 network = true
+audio = true # Show the speaker status and Audio panel.
 # Group shell controls behind the Controls button.
 control_center = true
 bluetooth = true # Shown when BlueZ reports a Bluetooth adapter.

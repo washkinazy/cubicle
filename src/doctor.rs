@@ -276,7 +276,8 @@ fn inspect_hardware(config: &Config) {
         );
     }
 
-    let audio = config.bar.modules.control_center
+    let audio = config.bar.modules.audio
+        || config.bar.modules.control_center
         || (config.osd.enabled && (config.osd.volume || config.osd.microphone));
     let pipewire = config.idle.enabled
         && config
