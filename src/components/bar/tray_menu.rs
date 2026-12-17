@@ -79,7 +79,7 @@ impl Menu {
             .padding(8)
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(move |_| style::card(theme))
+            .style(move |_| style::panel(theme))
             .into()
     }
 }

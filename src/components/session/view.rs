@@ -58,7 +58,7 @@ pub(crate) fn view(theme: &Theme, failed: Option<Action>) -> Element<'_, Message
         .width(Length::Fill)
         .height(Length::Fill)
         .padding(12)
-        .style(move |_| style::card(theme))
+        .style(move |_| style::panel(theme))
         .into()
 }
 

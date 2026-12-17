@@ -231,7 +231,7 @@ fn frame<'a>(content: Column<'a, Message>, theme: &'a Theme) -> Element<'a, Mess
         .width(Length::Fill)
         .height(Length::Fill)
         .padding(12)
-        .style(move |_| style::card(theme))
+        .style(move |_| style::panel(theme))
         .into()
 }
 

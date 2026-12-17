@@ -171,7 +171,7 @@ pub fn view(month: Month, now: LocalTime, theme: &Theme) -> Element<'_, Message>
         .padding(12)
         .width(Length::Fill)
         .height(Length::Fill)
-        .style(move |_| style::card(theme))
+        .style(move |_| style::panel(theme))
         .into()
 }
 
