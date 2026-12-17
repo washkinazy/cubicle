@@ -20,11 +20,14 @@ pub fn backdrop(config: &ThemeConfig) -> container::Style {
         .color(color(config.foreground))
 }
 
-pub fn card(config: &ThemeConfig) -> container::Style {
+pub fn panel(config: &ThemeConfig) -> container::Style {
     container::Style::default()
         .background(color(config.surface))
         .color(color(config.foreground))
-        .border(iced::border::rounded(config.radius))
+}
+
+pub fn card(config: &ThemeConfig) -> container::Style {
+    panel(config).border(iced::border::rounded(config.radius))
 }
 
 pub fn control(

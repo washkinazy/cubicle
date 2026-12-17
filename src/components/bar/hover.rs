@@ -1,7 +1,9 @@
 use std::time::Duration;
 
 use iced::{
-    Element, Length, Task, task,
+    Element, Length, Task,
+    advanced::text::Wrapping,
+    task,
     widget::{column, container, mouse_area, text},
     window::{self, Id},
 };
@@ -15,6 +17,13 @@ use crate::{
 };
 
 use super::Message;
+
+const TITLE_SIZE: u16 = 13;
+const DETAIL_SIZE: u16 = 12;
+const LINE_HEIGHT: f32 = 1.25;
+const VERTICAL_PADDING: u16 = 5;
+const HORIZONTAL_PADDING: u16 = 9;
+const SPACING: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
@@ -165,19 +174,7 @@ fn settings(
     output: Option<&str>,
 ) -> NewLayerShellSettings {
     const GAP: i32 = 4;
-    let title = fonts::standard_size(13).0;
-    let detail = fonts::standard_size(12).0;
-    let desired_width = if target.has_detail() {
-        24.0 * detail
-    } else {
-        target.title().len() as f32 * title * 0.65 + 20.0
-    };
-    let width = desired_width.ceil().min(panel_width).max(1.0);
-    let height = if target.has_detail() {
-        2.0 * title + if target == Target::Idle { 4.0 } else { 2.0 } * detail + 12.0
-    } else {
-        1.35 * title + 12.0
-    };
+    let (width, height) = tooltip_size(target, panel_width);
     let left = (cursor_x - width / 2.0)
         .clamp(0.0, (panel_width - width).max(0.0))
         .round() as i32;
@@ -201,7 +198,7 @@ fn settings(
         ),
     };
     NewLayerShellSettings {
-        size: LayerSize::px(width as u32, height.ceil() as u32),
+        size: LayerSize::px(width as u32, height),
         layer: Layer::Overlay,
         anchor: edge | Anchor::Left,
         exclusive_zone: Some(-1),
@@ -216,15 +213,54 @@ fn settings(
     }
 }
 
+fn tooltip_size(target: Target, panel_width: f32) -> (f32, u32) {
+    let title = fonts::standard_size(TITLE_SIZE).0;
+    let detail = fonts::standard_size(DETAIL_SIZE).0;
+    let title_width = target.title().len() as f32 * title * 0.75;
+    let (detail_width, detail_lines) = match target {
+        Target::Bluetooth => (17.0 * detail, 1.0),
+        Target::Idle => (24.0 * detail, 4.0),
+        _ if target.has_detail() => (20.0 * detail, 2.0),
+        _ => (0.0, 0.0),
+    };
+    let side_padding = 2.0 * f32::from(HORIZONTAL_PADDING);
+    let width = (title_width.max(detail_width) + side_padding)
+        .ceil()
+        .min(panel_width.floor())
+        .max(1.0);
+    // Keep room for wrap on narrow outputs and leave the longer idle status
+    // enough space to update while the tooltip remains under the pointer.
+    let text_width = (width - side_padding).max(detail * 5.0);
+    let title_rows = (title_width / text_width).ceil().max(1.0);
+    let detail_rows = detail_lines * (detail_width / text_width).max(1.0);
+    let mut height = title_rows * title * LINE_HEIGHT + 2.0 * f32::from(VERTICAL_PADDING);
+    if detail_lines != 0.0 {
+        height += SPACING + detail_rows.ceil() * detail * LINE_HEIGHT;
+    }
+    (width, height.ceil() as u32)
+}
+
 pub(super) fn view(target: Target, detail: Option<String>, theme: &Theme) -> Element<'_, Message> {
-    let mut lines = column![text(target.title()).size(fonts::standard_size(13))].spacing(3);
+    let mut lines = column![
+        text(target.title())
+            .size(fonts::standard_size(TITLE_SIZE))
+            .line_height(LINE_HEIGHT)
+            .wrapping(Wrapping::WordOrGlyph)
+    ]
+    .spacing(SPACING);
     if let Some(detail) = detail {
-        lines = lines.push(text(detail).size(fonts::standard_size(12)));
+        lines = lines.push(
+            text(detail)
+                .size(fonts::standard_size(DETAIL_SIZE))
+                .line_height(LINE_HEIGHT)
+                .wrapping(Wrapping::WordOrGlyph),
+        );
     }
     container(lines)
         .width(Length::Fill)
-        .padding([5, 9])
-        .style(move |_| style::card(theme))
+        .height(Length::Fill)
+        .padding([VERTICAL_PADDING, HORIZONTAL_PADDING])
+        .style(move |_| style::panel(theme))
         .into()
 }
 
@@ -261,6 +297,20 @@ mod tests {
                 OutputOption::OutputName("fixture".into())
             );
         }
+    }
+
+    #[test]
+    fn tooltips_reserve_height_for_details_and_narrow_outputs() {
+        let (_, title_height) = tooltip_size(Target::Session, 900.0);
+        let (bluetooth_width, bluetooth_height) = tooltip_size(Target::Bluetooth, 900.0);
+        let (_, idle_height) = tooltip_size(Target::Idle, 900.0);
+        let (narrow_width, narrow_height) = tooltip_size(Target::Idle, 100.0);
+
+        assert!(title_height < bluetooth_height);
+        assert!(bluetooth_height < idle_height);
+        assert!(bluetooth_width < tooltip_size(Target::Controls, 900.0).0);
+        assert_eq!(narrow_width, 100.0);
+        assert!(idle_height < narrow_height);
     }
 
     #[test]
