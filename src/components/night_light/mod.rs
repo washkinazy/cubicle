@@ -20,6 +20,10 @@ use crate::{
 
 pub(crate) use control::toggle as toggle_from_session;
 
+const NEUTRAL_KELVIN: u16 = 6500;
+const WARM_UP_SECONDS: u32 = 30 * 60;
+const WARM_UP_STEP_SECONDS: u32 = 10;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Mode {
     #[default]
@@ -37,23 +41,24 @@ impl Mode {
         }
     }
 
-    fn evaluate(self, config: &NightLight, location: Location) -> (bool, Option<Duration>) {
-        if config.temperature == 6500 {
-            return (false, None);
+    fn evaluate(self, config: &NightLight, location: Location) -> (Option<u16>, Option<Duration>) {
+        if config.temperature == NEUTRAL_KELVIN {
+            return (None, None);
         }
         match self {
-            Self::On => (true, None),
-            Self::Off => (false, None),
-            Self::Automatic if config.schedule.is_none() && config.solar.is_none() => (false, None),
+            Self::On => (Some(config.temperature), None),
+            Self::Off => (None, None),
+            Self::Automatic if config.schedule.is_none() && config.solar.is_none() => (None, None),
             Self::Automatic
                 if config.solar == Some(NightLightSolar::GeoClue)
                     && location.coordinates().is_none() =>
             {
-                (false, None)
+                (None, None)
             }
             Self::Automatic => {
-                let (warm, seconds) = sample_schedule(config, location).unwrap_or((false, 60));
-                (warm, Some(Duration::from_secs(seconds)))
+                let (temperature, seconds) =
+                    sample_schedule(config, location).unwrap_or((None, 60));
+                (temperature, Some(Duration::from_secs(u64::from(seconds))))
             }
         }
     }
@@ -92,14 +97,15 @@ impl Location {
     }
 }
 
-fn scheduled(schedule: &NightLightSchedule, minute: u16) -> bool {
-    let start = schedule.start.minutes();
-    let end = schedule.end.minutes();
-    if start < end {
-        (start..end).contains(&minute)
-    } else {
-        minute >= start || minute < end
-    }
+fn fixed_elapsed(schedule: &NightLightSchedule, clock: &libc::tm) -> Option<u32> {
+    const DAY_SECONDS: u32 = 24 * 60 * 60;
+
+    let start = u32::from(schedule.start.minutes()) * 60;
+    let end = u32::from(schedule.end.minutes()) * 60;
+    let now = (clock.tm_hour * 3600 + clock.tm_min * 60) as u32 + clock_second(clock);
+    let elapsed = (now + DAY_SECONDS - start) % DAY_SECONDS;
+    let duration = (end + DAY_SECONDS - start) % DAY_SECONDS;
+    (elapsed < duration).then_some(elapsed)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -179,7 +185,12 @@ impl Service {
         self.0.requests.send_modify(|mode| {
             *mode = match *mode {
                 Mode::On => Mode::Off,
-                Mode::Automatic if mode.evaluate(&self.0.config, *self.0.location.borrow()).0 => {
+                Mode::Automatic
+                    if mode
+                        .evaluate(&self.0.config, *self.0.location.borrow())
+                        .0
+                        .is_some() =>
+                {
                     Mode::Off
                 }
                 _ => Mode::On,
@@ -234,22 +245,45 @@ async fn follow_location(mut tracking: watch::Receiver<bool>, location: &watch::
     }
 }
 
-/// Schedule state and seconds to the next minute boundary, from one clock sample.
-fn sample_schedule(config: &NightLight, location: Location) -> Option<(bool, u64)> {
-    let (warm, clock) = if let Some(solar) = config.solar {
+fn clock_second(clock: &libc::tm) -> u32 {
+    clock.tm_sec.clamp(0, 59) as u32
+}
+
+/// Effective Kelvin and seconds to the next update, from one clock sample.
+fn sample_schedule(config: &NightLight, location: Location) -> Option<(Option<u16>, u32)> {
+    let (elapsed, clock) = if let Some(solar) = config.solar {
         let coordinates = match solar {
             NightLightSolar::Coordinates(coordinates) => coordinates,
             NightLightSolar::GeoClue => location.coordinates()?,
         };
         let utc = local_time::utc_now()?;
-        (solar::is_night(coordinates, &utc), utc)
+        (solar::night_elapsed(coordinates, &utc), utc)
     } else {
         let schedule = config.schedule.as_ref()?;
         let local = local_time::now()?;
-        let minute = u16::try_from(local.tm_hour * 60 + local.tm_min).ok()?;
-        (scheduled(schedule, minute), local)
+        (fixed_elapsed(schedule, &local), local)
     };
-    Some((warm, 60 - clock.tm_sec.clamp(0, 59) as u64))
+    Some(scheduled_temperature(config.temperature, elapsed, &clock))
+}
+
+fn scheduled_temperature(
+    target: u16,
+    elapsed: Option<u32>,
+    clock: &libc::tm,
+) -> (Option<u16>, u32) {
+    let next_minute = 60 - clock_second(clock);
+    match elapsed {
+        Some(elapsed) if elapsed < WARM_UP_SECONDS => {
+            let cooling = u32::from(NEUTRAL_KELVIN - target) * elapsed / WARM_UP_SECONDS;
+            let next_step = WARM_UP_STEP_SECONDS.min(WARM_UP_SECONDS - elapsed);
+            (
+                Some(NEUTRAL_KELVIN - cooling as u16),
+                next_step.min(next_minute),
+            )
+        }
+        Some(_) => (Some(target), next_minute),
+        None => (None, next_minute),
+    }
 }
 
 #[cfg(test)]
@@ -268,20 +302,74 @@ mod tests {
         .unwrap()
     }
 
+    fn wall_clock(hour: i32, minute: i32, second: i32) -> libc::tm {
+        libc::tm {
+            tm_hour: hour,
+            tm_min: minute,
+            tm_sec: second,
+            tm_year: 124,
+            tm_mon: 0,
+            tm_mday: 1,
+            tm_wday: 1,
+            tm_yday: 0,
+            tm_isdst: 0,
+            tm_gmtoff: 0,
+            tm_zone: std::ptr::null(),
+        }
+    }
+
     #[test]
     fn fixed_intervals_include_the_start_and_exclude_the_end() {
         let daytime = schedule("08:00", "11:30");
-        assert!(!scheduled(&daytime, 479));
-        assert!(scheduled(&daytime, 480));
-        assert!(scheduled(&daytime, 689));
-        assert!(!scheduled(&daytime, 690));
+        assert_eq!(fixed_elapsed(&daytime, &wall_clock(7, 59, 59)), None);
+        assert_eq!(fixed_elapsed(&daytime, &wall_clock(8, 0, 0)), Some(0));
+        assert_eq!(
+            fixed_elapsed(&daytime, &wall_clock(11, 29, 59)),
+            Some(12_599)
+        );
+        assert_eq!(fixed_elapsed(&daytime, &wall_clock(11, 30, 0)), None);
 
-        let overnight = schedule("20:00", "06:25");
-        assert!(!scheduled(&overnight, 1199));
-        assert!(scheduled(&overnight, 1200));
-        assert!(scheduled(&overnight, 0));
-        assert!(scheduled(&overnight, 384));
-        assert!(!scheduled(&overnight, 385));
+        let overnight = schedule("23:45", "06:25");
+        assert_eq!(fixed_elapsed(&overnight, &wall_clock(23, 44, 59)), None);
+        assert_eq!(fixed_elapsed(&overnight, &wall_clock(23, 45, 0)), Some(0));
+        assert_eq!(fixed_elapsed(&overnight, &wall_clock(0, 0, 0)), Some(900));
+        assert_eq!(
+            fixed_elapsed(&overnight, &wall_clock(6, 24, 59)),
+            Some(23_999)
+        );
+        assert_eq!(fixed_elapsed(&overnight, &wall_clock(6, 25, 0)), None);
+    }
+
+    #[test]
+    fn scheduled_warmth_depends_on_the_current_time() {
+        let evening = schedule("17:30", "07:00");
+        let sample = |hour, minute, second| {
+            let clock = wall_clock(hour, minute, second);
+            scheduled_temperature(4500, fixed_elapsed(&evening, &clock), &clock)
+        };
+
+        assert_eq!(sample(17, 29, 59), (None, 1));
+        assert_eq!(sample(17, 30, 0), (Some(6500), 10));
+        assert_eq!(sample(17, 45, 0), (Some(5500), 10));
+        assert_eq!(sample(17, 59, 59), (Some(4502), 1));
+        assert_eq!(sample(18, 0, 0), (Some(4500), 60));
+        assert_eq!(sample(18, 30, 15), (Some(4500), 45));
+        assert_eq!(sample(7, 0, 0), (None, 60));
+    }
+
+    #[test]
+    fn short_schedule_ends_before_warmup_completes() {
+        let short = schedule("17:30", "17:40");
+        let before_end = wall_clock(17, 39, 59);
+        let at_end = wall_clock(17, 40, 0);
+        assert_eq!(
+            scheduled_temperature(4500, fixed_elapsed(&short, &before_end), &before_end),
+            (Some(5835), 1),
+        );
+        assert_eq!(
+            scheduled_temperature(4500, fixed_elapsed(&short, &at_end), &at_end),
+            (None, 60),
+        );
     }
 
     #[test]
@@ -321,7 +409,7 @@ mod tests {
         let manual = NightLight::default();
         assert_eq!(
             Mode::Automatic.evaluate(&manual, Location::Waiting),
-            (false, None)
+            (None, None)
         );
 
         let fixed = NightLight {
@@ -333,11 +421,11 @@ mod tests {
             .night_light;
 
         for config in [fixed, solar] {
+            assert_eq!(Mode::Off.evaluate(&config, Location::Waiting), (None, None));
             assert_eq!(
-                Mode::Off.evaluate(&config, Location::Waiting),
-                (false, None)
+                Mode::On.evaluate(&config, Location::Waiting),
+                (Some(config.temperature), None)
             );
-            assert_eq!(Mode::On.evaluate(&config, Location::Waiting), (true, None));
             let delay = Mode::Automatic
                 .evaluate(&config, Location::Waiting)
                 .1
@@ -350,12 +438,9 @@ mod tests {
             };
             assert_eq!(
                 Mode::Automatic.evaluate(&neutral, Location::Waiting),
-                (false, None)
+                (None, None)
             );
-            assert_eq!(
-                Mode::On.evaluate(&neutral, Location::Waiting),
-                (false, None)
-            );
+            assert_eq!(Mode::On.evaluate(&neutral, Location::Waiting), (None, None));
         }
     }
 
@@ -367,11 +452,11 @@ mod tests {
             ..NightLight::default()
         };
         for location in [Location::Waiting, Location::Unavailable] {
+            assert_eq!(Mode::Automatic.evaluate(&automatic, location), (None, None));
             assert_eq!(
-                Mode::Automatic.evaluate(&automatic, location),
-                (false, None)
+                Mode::On.evaluate(&automatic, location),
+                (Some(automatic.temperature), None)
             );
-            assert_eq!(Mode::On.evaluate(&automatic, location), (true, None));
         }
 
         let coords = SolarCoordinates {
@@ -381,6 +466,6 @@ mod tests {
         let location = Location::Fix(coords);
         let (_, next) = Mode::Automatic.evaluate(&automatic, location);
         assert!((1..=60).contains(&next.unwrap().as_secs()));
-        assert_eq!(Mode::Off.evaluate(&automatic, location), (false, None));
+        assert_eq!(Mode::Off.evaluate(&automatic, location), (None, None));
     }
 }

@@ -90,6 +90,7 @@ enabled = false
 temperature = 4500 # Kelvin, 2000–6500
 
 # Choose one schedule table. With both omitted, Night Light is manual.
+# Automatic warmth reaches the configured temperature 30 minutes after the start.
 # Fixed times use the local clock.
 # [night_light.schedule]
 # start = "21:00"

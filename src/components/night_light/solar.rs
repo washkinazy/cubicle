@@ -2,13 +2,60 @@ use std::f64::consts::TAU;
 
 use crate::config::SolarCoordinates;
 
+use super::{WARM_UP_SECONDS, clock_second};
+
 const APPARENT_HORIZON_DEGREES: f64 = -0.833;
 
-pub(super) fn is_night(location: SolarCoordinates, utc: &libc::tm) -> bool {
+/// Elapsed seconds since sunset, capped at the warm-up duration.
+pub(super) fn night_elapsed(location: SolarCoordinates, utc: &libc::tm) -> Option<u32> {
     let year = i64::from(utc.tm_year) + 1900;
-    let minute =
-        f64::from(utc.tm_hour * 60 + utc.tm_min) + f64::from(utc.tm_sec.clamp(0, 59)) / 60.0;
-    is_below_horizon(location, year, utc.tm_yday, minute)
+    let second = utc.tm_hour * 3600 + utc.tm_min * 60 + clock_second(utc) as i32;
+    let was_night = |seconds_ago: u32| {
+        let second = second - seconds_ago as i32;
+        let minute = f64::from(second.rem_euclid(86_400)) / 60.0;
+        if second >= 0 {
+            is_below_horizon(location, year, utc.tm_yday, minute)
+        } else if utc.tm_yday > 0 {
+            is_below_horizon(location, year, utc.tm_yday - 1, minute)
+        } else {
+            let previous_year = year - 1;
+            is_below_horizon(
+                location,
+                previous_year,
+                days_in_year(previous_year) - 1,
+                minute,
+            )
+        }
+    };
+
+    if !was_night(0) {
+        return None;
+    }
+
+    // Find the most recent daylight sample, then refine that sunset to a second.
+    // A bounded lookback also handles continuous darkness without a sunset.
+    for before in (60..=WARM_UP_SECONDS).step_by(60) {
+        if was_night(before) {
+            continue;
+        }
+        let mut dark = before - 60;
+        let mut light = before;
+        while light - dark > 1 {
+            let middle = (dark + light) / 2;
+            if was_night(middle) {
+                dark = middle;
+            } else {
+                light = middle;
+            }
+        }
+        return Some(dark);
+    }
+    Some(WARM_UP_SECONDS)
+}
+
+fn days_in_year(year: i64) -> i32 {
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    if leap { 366 } else { 365 }
 }
 
 fn is_below_horizon(
@@ -20,8 +67,7 @@ fn is_below_horizon(
     // NOAA's solar position approximation works in UTC here. Comparing
     // elevation directly instead of solving for sunrise avoids polar singularities.
     // https://www.gml.noaa.gov/grad/solcalc/solareqns.PDF
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let days = if leap { 366.0 } else { 365.0 };
+    let days = f64::from(days_in_year(year));
     let phase = TAU / days * (f64::from(day_index) + utc_minutes / 1440.0 - 0.5);
     let (sin1, cos1) = phase.sin_cos();
     let (sin2, cos2) = (2.0 * phase).sin_cos();
@@ -73,6 +119,36 @@ mod tests {
                 assert_eq!(is_below_horizon(pole, 2024, 355, minutes), latitude > 0.0);
             }
         }
+    }
+
+    #[test]
+    fn solar_warmup_follows_sunset_across_utc_new_year() {
+        let equator = SolarCoordinates {
+            latitude: 0.0,
+            longitude: -86.0,
+        };
+        let at = |year: i32, day_index: i32, hour: i32, minute: i32, second: i32| {
+            let utc = libc::tm {
+                tm_hour: hour,
+                tm_min: minute,
+                tm_sec: second,
+                tm_year: year - 1900,
+                tm_yday: day_index,
+                tm_mon: if day_index == 0 { 0 } else { 11 },
+                tm_mday: if day_index == 0 { 1 } else { 31 },
+                tm_wday: if day_index == 0 { 3 } else { 2 },
+                tm_isdst: 0,
+                tm_gmtoff: 0,
+                tm_zone: std::ptr::null(),
+            };
+            night_elapsed(equator, &utc)
+        };
+
+        assert_eq!(at(2024, 365, 23, 50, 17), None);
+        assert_eq!(at(2024, 365, 23, 50, 18), Some(0));
+        assert_eq!(at(2025, 0, 0, 5, 18), Some(900));
+        assert_eq!(at(2025, 0, 0, 20, 17), Some(WARM_UP_SECONDS - 1));
+        assert_eq!(at(2025, 0, 0, 20, 18), Some(WARM_UP_SECONDS));
     }
 
     #[test]

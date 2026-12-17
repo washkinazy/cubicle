@@ -18,6 +18,8 @@ end = "07:00"
 
 The two times use your local 24-hour clock and must differ. This example applies warmth from 21:00 until 07:00 the next morning. The service only holds gamma control while it applies warmth and releases it so the compositor can restore the display. The control shows availability and how many displays received the adjustment. Gamma control requires a compatible compositor and display backend. It is exclusive per output, so stop other color-temperature tools such as Gammastep before switching that output to Cubicle. [Wayland gamma control](https://wayland.app/protocols/wlr-gamma-control-unstable-v1)
 
+With a fixed or solar schedule, Night Light gradually warms the display over 30 minutes starting at the configured time or sunset. For a 21:00 start, it reaches the configured temperature at 21:30 and holds it until the schedule ends. Resuming the schedule uses the warmth for the current time, including full warmth when 30 minutes have passed. Switching warmth on manually applies the configured temperature immediately.
+
 ### Pause or resume from a keybind
 
 `cubicle night-light toggle` sends a request to the running Cubicle session. With a fixed or solar schedule, the shortcut pauses Night Light and the next press resumes the schedule. This follows Gammastep's toggle behavior and works during the day as well as at night. With no schedule, the shortcut toggles manual warmth. [Gammastep release notes](https://sources.debian.org/src/gammastep/2.0.9-1/NEWS.md)
@@ -62,7 +64,7 @@ latitude = 51.507
 longitude = -0.127
 ```
 
-Cubicle calculates the sun's position locally and checks it at minute boundaries. Solar mode uses UTC, so changes to your local timezone or daylight saving time do not shift the schedule. During polar night warmth stays on, and during polar day it stays off. [NOAA solar calculation details](https://www.gml.noaa.gov/grad/solcalc/solareqns.PDF)
+Cubicle calculates the sun's position locally and checks it at minute boundaries, with more frequent checks during the warm-up. Solar mode uses UTC, so changes to your local timezone or daylight saving time do not shift the schedule. During polar night warmth stays on, and during polar day it stays off. [NOAA solar calculation details](https://www.gml.noaa.gov/grad/solcalc/solareqns.PDF)
 
 ## Wallpaper
 

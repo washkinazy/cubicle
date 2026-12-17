@@ -50,7 +50,7 @@ The running shell reloads the selected theme, clock formatting, bar padding, and
 | `idle.rules[].resume` | `[]` | Optional executable and arguments to run when activity resumes after that rule fired. |
 | `lock_screen.enabled` | `false` | Opt in to the [Cubicle lock screen](lock-screen.md) with a compatible system PAM password policy. |
 | `night_light.enabled` | `false` | Enable the Night Light control and service where gamma control is available. |
-| `night_light.temperature` | `4500` | Warm gamma target in Kelvin, from 2000 to 6500. 6500 leaves the gamma unchanged. |
+| `night_light.temperature` | `4500` | Warm gamma target in Kelvin, from 2000 to 6500. Automatic warmth builds from neutral to this target over 30 minutes. 6500 leaves the gamma unchanged. |
 | `night_light.schedule.start` | Unset | Local start time in `HH:MM` format, inclusive. Provide both times to use a fixed schedule. |
 | `night_light.schedule.end` | Unset | Local end time in `HH:MM` format, exclusive. An end before the start extends the interval past midnight. |
 | `night_light.solar.source` | Unset | Set to `"geoclue"` for automatic location. Use this key or a manual coordinate pair in the solar table. Solar mode replaces the fixed schedule. |
