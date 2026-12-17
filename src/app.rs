@@ -22,8 +22,8 @@ use iced_wayland_subscriber::shell::{self, ShellEvent, ShellReceiver, ShellType}
 
 use crate::{
     components::{
-        audio, bar, clipboard, control_center, idle, launcher, night_light, notifications, osd,
-        session, wallpaper,
+        audio, bar, clipboard, control_center, idle, launcher, media, night_light, notifications,
+        osd, session, toplevel, wallpaper,
     },
     compositor::Discovery,
     config::{self, Config, Fonts},
@@ -40,18 +40,46 @@ pub fn run(config: Config, config_path: PathBuf, wallpaper_path: PathBuf) -> con
         eprintln!("cubicle: automatic locking needs a named Wayland socket");
     }
     let wayland = wayland::connect()?;
+    let scheduled_night_light = config.night_light.enabled
+        && config.night_light.temperature < 6500
+        && (config.night_light.schedule.is_some() || config.night_light.solar.is_some());
+    let classify_media = scheduled_night_light && config.night_light.pause_on_media;
+    let observe_media = classify_media
+        || (config.idle.enabled
+            && config
+                .idle
+                .inhibitors()
+                .any(|source| source == config::IdleInhibitor::Media));
+    let observe_toplevel = (scheduled_night_light
+        && config.night_light.pause_for_fullscreen_and_games)
+        || (config.idle.enabled
+            && config.idle.inhibitors().any(|source| {
+                matches!(
+                    source,
+                    config::IdleInhibitor::Fullscreen | config::IdleInhibitor::Game
+                )
+            }));
+    let media = media::Service::new(classify_media);
+    let toplevel =
+        toplevel::Service::new(wayland.clone(), config.idle.activity.game_app_ids.clone());
     let idle = config.idle.enabled.then(|| {
         idle::Service::new(
             wayland.clone(),
             config.idle.clone(),
             built_in_locker && !inherited_socket,
             compositor.clone(),
+            media.subscribe(),
+            toplevel.subscribe(),
         )
     });
-    let night_light = config
-        .night_light
-        .enabled
-        .then(|| night_light::Service::new(wayland.clone(), config.night_light.clone()));
+    let night_light = config.night_light.enabled.then(|| {
+        night_light::Service::new(
+            wayland.clone(),
+            config.night_light.clone(),
+            media.subscribe(),
+            toplevel.subscribe(),
+        )
+    });
     let session = session::Service::new(&config, compositor.clone(), !inherited_socket);
     let clipboard_connection = wayland.clone();
     let standard_font = fonts::initialize(&config.fonts);
@@ -72,6 +100,10 @@ pub fn run(config: Config, config_path: PathBuf, wallpaper_path: PathBuf) -> con
                 compositor.clone(),
                 shell_events.clone(),
                 (idle.clone(), night_light.clone(), session.clone()),
+                (
+                    observe_media.then(|| media.clone()),
+                    observe_toplevel.then(|| toplevel.clone()),
+                ),
                 (config_path.clone(), wallpaper_path.clone()),
                 clipboard_connection.clone(),
             )
@@ -117,6 +149,7 @@ enum Message {
     DismissBarPopup(Id, Id),
     FocusBarPopupParent(Id, Id),
     ShowBarPopup(Id, Id),
+    ActivityObserverStopped,
     IdleStatus(idle::Status),
     NightLightStatus(night_light::Status),
     Wallpaper(wallpaper::Message),
@@ -186,6 +219,8 @@ struct App {
     notifications: notifications::Notifications,
     idle: Option<idle::Service>,
     night_light: Option<night_light::Service>,
+    media: Option<media::Service>,
+    toplevel: Option<toplevel::Service>,
     wallpaper: wallpaper::Wallpaper,
     wallpaper_path: PathBuf,
     wallpaper_picker: wallpaper::picker::Picker,
@@ -212,6 +247,7 @@ impl App {
             Option<night_light::Service>,
             session::Service,
         ),
+        (media, toplevel): (Option<media::Service>, Option<toplevel::Service>),
         (config_path, wallpaper_path): (PathBuf, PathBuf),
         clipboard_connection: wayland_client::Connection,
     ) -> (Self, Task<Message>) {
@@ -248,6 +284,8 @@ impl App {
             notifications,
             idle,
             night_light,
+            media,
+            toplevel,
             wallpaper,
             wallpaper_path,
             wallpaper_picker,
@@ -305,6 +343,18 @@ impl App {
                 .map_or_else(Subscription::none, |service| {
                     Subscription::run_with(service.clone(), night_light::Service::stream)
                         .map(Message::NightLightStatus)
+                }),
+            self.media
+                .as_ref()
+                .map_or_else(Subscription::none, |service| {
+                    Subscription::run_with(service.clone(), media::Service::stream)
+                        .map(|()| Message::ActivityObserverStopped)
+                }),
+            self.toplevel
+                .as_ref()
+                .map_or_else(Subscription::none, |service| {
+                    Subscription::run_with(service.clone(), toplevel::Service::stream)
+                        .map(|()| Message::ActivityObserverStopped)
                 }),
             self.bar.subscription().map(Message::Bar),
             Subscription::run(session::watch).map(|()| Message::OpenSession),
@@ -396,10 +446,16 @@ impl App {
             {
                 return self.close_tool().chain(Task::done(Message::Bar(message)));
             }
+            Message::Bar(bar::Message::HoverEnter(_) | bar::Message::HoverReady(_))
+                if self.tool.is_some() || self.closing_popup.is_some() =>
+            {
+                return self.bar.dismiss_hover().map(Message::Bar);
+            }
             Message::Bar(message) => match self.bar.update(message) {
                 bar::Action::None => {}
                 bar::Action::Task(task) => return task.map(Message::Bar),
-                bar::Action::OpenPanel { id, settings } => {
+                bar::Action::OpenPanel { id, settings }
+                | bar::Action::OpenHover { id, settings } => {
                     return Task::done(Message::NewLayerShell { id, settings });
                 }
                 bar::Action::OpenPopup { id, settings } => {
@@ -586,10 +642,12 @@ impl App {
             Message::IdleStatus(status) => {
                 self.bar.set_idle_status(status);
                 self.control_center.idle = status;
+                return self.bar.dismiss_hidden_hover().map(Message::Bar);
             }
             Message::NightLightStatus(status) => {
                 self.bar.set_night_light_status(status);
                 self.control_center.night_light = status;
+                return self.bar.dismiss_hidden_hover().map(Message::Bar);
             }
             Message::MonitorChanged { id, name } => {
                 let panel = self.bar.monitor_changed(id).map(Message::Bar);
@@ -635,6 +693,7 @@ impl App {
                 }
                 if !self.osd.owns(id)
                     && !self.notifications.owns(id)
+                    && !self.bar.owns_hover(id)
                     && self.tool.is_none_or(|(window, _)| window != id)
                 {
                     return window::close(id);
@@ -649,6 +708,9 @@ impl App {
             Message::OutputChanged(id, output) => {
                 self.bar.output_changed(id, output);
                 self.resolve_theme();
+                if self.bar.panel_id() == Some(id) {
+                    return self.bar.dismiss_hover().map(Message::Bar);
+                }
             }
             Message::WindowClosed(id) => {
                 if self.closing_popup == Some(id) {
@@ -782,6 +844,11 @@ impl App {
     }
 
     fn open_tool(&mut self, tool: Tool) -> Task<Message> {
+        let hover = self.bar.dismiss_hover().map(Message::Bar);
+        hover.chain(self.open_tool_after_hover(tool))
+    }
+
+    fn open_tool_after_hover(&mut self, tool: Tool) -> Task<Message> {
         // Keep the menu closed while the system or compositor can prompt for an action.
         if tool.is_session() && self.session_action.is_some() {
             return Task::none();

@@ -368,6 +368,8 @@ pub struct IdleRule {
 pub struct NightLight {
     pub enabled: bool,
     pub temperature: u16,
+    pub pause_on_media: bool,
+    pub pause_for_fullscreen_and_games: bool,
     pub schedule: Option<NightLightSchedule>,
     pub solar: Option<NightLightSolar>,
 }
@@ -377,6 +379,8 @@ impl Default for NightLight {
         Self {
             enabled: false,
             temperature: 4500,
+            pause_on_media: true,
+            pause_for_fullscreen_and_games: true,
             schedule: None,
             solar: None,
         }

@@ -1,11 +1,12 @@
 use std::{
     collections::{HashMap, HashSet},
+    hash::{Hash, Hasher},
     num::NonZeroUsize,
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
-use futures::{StreamExt, stream};
+use futures::{Stream, StreamExt, stream};
 use tokio::{
     sync::watch,
     time::{sleep, timeout},
@@ -18,8 +19,6 @@ use zbus::{
     names::{BusName, OwnedUniqueName},
 };
 
-use super::{Activity, QUERY_TIMEOUT, report_health};
-
 const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
 const PLAYER_NAME: &str = "org.mpris.MediaPlayer2";
 const PLAYER_PREFIX: &str = "org.mpris.MediaPlayer2.";
@@ -30,17 +29,73 @@ const BUS_PATH: &str = "/org/freedesktop/DBus";
 const MAX_PLAYERS: usize = 32;
 const MAX_SIGNAL_BYTES: usize = 64 * 1024;
 const MAX_NAMES_BYTES: usize = 128 * 1024;
+const MAX_METADATA_BYTES: usize = 64 * 1024;
+const QUERY_TIMEOUT: Duration = Duration::from_secs(2);
+const METADATA_TIMEOUT: Duration = Duration::from_millis(350);
 const RETRY: Duration = Duration::from_secs(2);
 const COALESCE: Duration = Duration::from_millis(30);
 
-pub(super) async fn observe(updates: &watch::Sender<Activity>) {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PauseReason {
+    Video,
+    Media,
+}
+
+impl PauseReason {
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Video => "Video playback",
+            Self::Media => "Media playback",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Activity {
+    pub(crate) playing: Option<bool>,
+    pub(crate) pause: Option<PauseReason>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Service(Arc<Setup>);
+
+struct Setup {
+    activity: watch::Sender<Activity>,
+    classify: bool,
+}
+
+impl Hash for Service {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
+    }
+}
+
+impl Service {
+    pub(crate) fn new(classify: bool) -> Self {
+        Self(Arc::new(Setup {
+            activity: watch::channel(Activity::default()).0,
+            classify,
+        }))
+    }
+
+    pub(crate) fn subscribe(&self) -> watch::Receiver<Activity> {
+        self.0.activity.subscribe()
+    }
+
+    pub(crate) fn stream(&self) -> impl Stream<Item = ()> + use<> {
+        let setup = self.0.clone();
+        stream::once(async move { observe(&setup.activity, setup.classify).await })
+    }
+}
+
+async fn observe(updates: &watch::Sender<Activity>, classify: bool) {
     let mut health = None;
     loop {
         tokio::select! {
             _ = updates.closed() => return,
-            _ = session(updates, &mut health) => {}
+            _ = session(updates, &mut health, classify) => {}
         }
-        publish(updates, &mut health, None);
+        publish(updates, &mut health, Activity::default());
         tokio::select! {
             _ = updates.closed() => return,
             _ = sleep(RETRY) => {}
@@ -48,15 +103,19 @@ pub(super) async fn observe(updates: &watch::Sender<Activity>) {
     }
 }
 
-async fn session(updates: &watch::Sender<Activity>, health: &mut Option<bool>) -> zbus::Result<()> {
+async fn session(
+    updates: &watch::Sender<Activity>,
+    health: &mut Option<bool>,
+    classify: bool,
+) -> zbus::Result<()> {
     let (rpc, signals) = timeout(QUERY_TIMEOUT, connect())
         .await
         .map_err(|_| zbus::Error::Failure("MPRIS bus connection timed out".into()))??;
     let (changed, mut changes) = watch::channel(());
     let players = Mutex::new(HashSet::new());
     tokio::select! {
-        _ = drain(signals, &players, changed) => Ok(()),
-        _ = refresh(&rpc, &players, &mut changes, updates, health) => Ok(()),
+        _ = drain(signals, &players, changed, classify) => Ok(()),
+        _ = refresh(&rpc, &players, &mut changes, updates, health, classify) => Ok(()),
     }
 }
 
@@ -91,6 +150,7 @@ async fn drain(
     [mut owners, mut properties]: [MessageStream; 2],
     players: &Mutex<HashSet<OwnedUniqueName>>,
     changes: watch::Sender<()>,
+    classify: bool,
 ) {
     loop {
         let changed = tokio::select! {
@@ -111,7 +171,7 @@ async fn drain(
                     let header = message.header();
                     header.sender().is_some_and(|sender| {
                         players.lock().unwrap().iter().any(|owner| owner.as_str() == sender.as_str())
-                    }) && playback_changed(&message)
+                    }) && playback_changed(&message, classify)
                 },
                 _ => return,
             },
@@ -122,17 +182,19 @@ async fn drain(
     }
 }
 
-fn playback_changed(message: &Message) -> bool {
+fn playback_changed(message: &Message, classify: bool) -> bool {
     let body = message.body();
     if body.len() > MAX_SIGNAL_BYTES {
-        // It could include PlaybackStatus. Use the bounded Get call instead.
+        // It could include PlaybackStatus or Metadata. Use bounded Get calls instead.
         return true;
     }
     body.deserialize::<(&str, HashMap<&str, OwnedVariant>, Vec<&str>)>()
         .map(|(interface, changed, invalidated)| {
             interface == PLAYER
                 && (changed.contains_key("PlaybackStatus")
-                    || invalidated.contains(&"PlaybackStatus"))
+                    || invalidated.contains(&"PlaybackStatus")
+                    || (classify
+                        && (changed.contains_key("Metadata") || invalidated.contains(&"Metadata"))))
         })
         .unwrap_or(true)
 }
@@ -143,6 +205,7 @@ async fn refresh(
     changes: &mut watch::Receiver<()>,
     updates: &watch::Sender<Activity>,
     health: &mut Option<bool>,
+    classify: bool,
 ) {
     loop {
         // The drainer coalesces property and name changes. A superseded
@@ -154,19 +217,19 @@ async fn refresh(
                 if changed.is_err() {
                     return;
                 }
-                set_media(updates, None);
+                invalidate(updates);
                 sleep(COALESCE).await;
                 continue;
             }
-            current = timeout(QUERY_TIMEOUT, snapshot(rpc, players)) => current.ok().flatten(),
+            current = timeout(QUERY_TIMEOUT, snapshot(rpc, players, classify)) => current.ok().flatten().unwrap_or_default(),
         };
         if changes.has_changed().unwrap_or(true) {
-            set_media(updates, None);
+            invalidate(updates);
             sleep(COALESCE).await;
             continue;
         }
         publish(updates, health, current);
-        if current.is_none() {
+        if current.playing.is_none() {
             tokio::select! {
                 _ = sleep(RETRY) => {}
                 changed = changes.changed() => {
@@ -181,25 +244,41 @@ async fn refresh(
             }
             // Until the new state is confirmed the dependent idle rules must
             // stay paused. This is a normal transition, not observer failure.
-            set_media(updates, None);
+            invalidate(updates);
         }
     }
 }
 
-fn publish(updates: &watch::Sender<Activity>, health: &mut Option<bool>, current: Option<bool>) {
-    report_health("MPRIS", health, current.is_some());
-    set_media(updates, current);
-}
-
-fn set_media(updates: &watch::Sender<Activity>, current: Option<bool>) {
+fn publish(updates: &watch::Sender<Activity>, health: &mut Option<bool>, current: Activity) {
+    let ready = current.playing.is_some();
+    if Some(ready) != *health {
+        if ready {
+            eprintln!("cubicle: MPRIS activity ready");
+        } else {
+            eprintln!("cubicle: MPRIS activity unavailable");
+        }
+        *health = Some(ready);
+    }
     updates.send_if_modified(|activity| {
-        let changed = activity.media != current;
-        activity.media = current;
+        let changed = *activity != current;
+        *activity = current;
         changed
     });
 }
 
-async fn snapshot(bus: &Connection, players: &Mutex<HashSet<OwnedUniqueName>>) -> Option<bool> {
+fn invalidate(updates: &watch::Sender<Activity>) {
+    updates.send_if_modified(|activity| {
+        // Idle is conservative while a refresh is pending. Night Light retains
+        // the last confirmed suppression until the new inventory arrives.
+        activity.playing.take().is_some()
+    });
+}
+
+async fn snapshot(
+    bus: &Connection,
+    players: &Mutex<HashSet<OwnedUniqueName>>,
+    classify: bool,
+) -> Option<Activity> {
     let dbus = DBusProxy::new(bus).await.ok()?;
     let reply = bus
         .call_method(Some(BUS), BUS_PATH, Some(BUS), "ListNames", &())
@@ -224,9 +303,11 @@ async fn snapshot(bus: &Connection, players: &Mutex<HashSet<OwnedUniqueName>>) -
         .map(|name| {
             let dbus = &dbus;
             async move {
-                dbus.get_name_owner(BusName::try_from(name.as_str()).ok()?)
+                let owner = dbus
+                    .get_name_owner(BusName::try_from(name.as_str()).ok()?)
                     .await
-                    .ok()
+                    .ok()?;
+                Some((name, owner))
             }
         })
         .buffer_unordered(8)
@@ -237,19 +318,116 @@ async fn snapshot(bus: &Connection, players: &Mutex<HashSet<OwnedUniqueName>>) -
     // is fetched afterward, covering signals received before this install.
     // The name stream was already subscribed, so it invalidates a snapshot
     // if any owner changes while these two phases are in flight.
-    *players.lock().unwrap() = owners.iter().cloned().collect();
+    *players.lock().unwrap() = owners.iter().map(|(_, owner)| owner.clone()).collect();
     let mut all_known = owners.len() == name_count;
+    let mut activity = Activity::default();
     let mut results = stream::iter(owners)
-        .map(|owner| async move { playback_status(bus, owner.as_str()).await })
+        .map(|(name, owner)| async move {
+            let playing = playback_status(bus, owner.as_str()).await?;
+            let pause = if playing && classify {
+                classify_player(bus, &name, owner.as_str()).await
+            } else {
+                None
+            };
+            Some((playing, pause))
+        })
         .buffer_unordered(8);
     while let Some(result) = results.next().await {
         match result {
-            Some(true) => return Some(true),
-            Some(false) => {}
+            Some((true, pause)) => {
+                activity.playing = Some(true);
+                activity.pause = activity.pause.or(pause);
+                if pause == Some(PauseReason::Video) {
+                    activity.pause = pause;
+                }
+                if !classify || activity.pause == Some(PauseReason::Video) {
+                    return Some(activity);
+                }
+            }
+            Some((false, _)) => {}
             None => all_known = false,
         }
     }
-    all_known.then_some(false)
+    if activity.playing.is_none() && all_known {
+        activity.playing = Some(false);
+    }
+    Some(activity)
+}
+
+async fn classify_player(bus: &Connection, name: &str, owner: &str) -> Option<PauseReason> {
+    let response = timeout(
+        METADATA_TIMEOUT,
+        bus.call_method(
+            Some(owner),
+            PLAYER_PATH,
+            Some(PROPERTIES),
+            "Get",
+            &(PLAYER, "Metadata"),
+        ),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok);
+    let url = response.and_then(|response| {
+        let body = response.body();
+        if body.len() > MAX_METADATA_BYTES {
+            return None;
+        }
+        let value: OwnedVariant = body.deserialize().ok()?;
+        let mut metadata: HashMap<String, OwnedVariant> = value.try_into().ok()?;
+        String::try_from(metadata.remove("xesam:url")?).ok()
+    });
+    let reason = classify_url(url.as_deref());
+    reason.filter(|&reason| reason != PauseReason::Media || !audio_player(name))
+}
+
+fn audio_player(name: &str) -> bool {
+    let name = name.strip_prefix(PLAYER_PREFIX).unwrap_or(name);
+    name.split('.').next().is_some_and(|prefix| {
+        [
+            "spotify",
+            "rhythmbox",
+            "audacious",
+            "clementine",
+            "strawberry",
+        ]
+        .iter()
+        .any(|player| prefix.eq_ignore_ascii_case(player))
+    })
+}
+
+fn classify_url(url: Option<&str>) -> Option<PauseReason> {
+    let Some(url) = url else {
+        return Some(PauseReason::Media);
+    };
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    let path = path.split_once("://").map_or(path, |(_, hierarchical)| {
+        hierarchical.split_once('/').map_or("", |(_, path)| path)
+    });
+    let extension = path
+        .rsplit('/')
+        .next()
+        .and_then(|name| name.rsplit_once('.'))
+        .map_or("", |(_, suffix)| suffix);
+    let scheme = url.split_once(':').map_or("", |(scheme, _)| scheme);
+    if scheme.eq_ignore_ascii_case("spotify")
+        || [
+            "aac", "aiff", "alac", "flac", "m4a", "mp3", "oga", "opus", "wav", "wma",
+        ]
+        .iter()
+        .any(|audio| extension.eq_ignore_ascii_case(audio))
+    {
+        return None;
+    }
+    if [
+        "avi", "m4v", "mkv", "mov", "mp4", "mpeg", "ogv", "webm", "wmv",
+    ]
+    .iter()
+    .any(|video| extension.eq_ignore_ascii_case(video))
+    {
+        return Some(PauseReason::Video);
+    }
+    Some(PauseReason::Media)
 }
 
 async fn playback_status(bus: &Connection, owner: &str) -> Option<bool> {
@@ -279,7 +457,7 @@ async fn playback_status(bus: &Connection, owner: &str) -> Option<bool> {
 mod tests {
     use std::sync::{
         Arc,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     };
 
     use super::*;
@@ -292,49 +470,97 @@ mod tests {
     }
 
     #[test]
-    fn only_playback_status_changes_require_an_inventory() {
-        assert!(playback_changed(&status_signal(
-            HashMap::from([("PlaybackStatus", Variant::from("Playing"))]),
-            vec![],
-        )));
-        assert!(playback_changed(&status_signal(
-            HashMap::new(),
-            vec!["PlaybackStatus"]
-        )));
-        assert!(!playback_changed(&status_signal(
-            HashMap::from([("Position", Variant::from(42_i64))]),
-            vec![],
-        )));
+    fn relevant_property_changes_require_an_inventory() {
+        assert!(playback_changed(
+            &status_signal(
+                HashMap::from([("PlaybackStatus", Variant::from("Playing"))]),
+                vec![],
+            ),
+            true
+        ));
+        assert!(playback_changed(
+            &status_signal(HashMap::new(), vec!["PlaybackStatus"]),
+            true
+        ));
+        assert!(!playback_changed(
+            &status_signal(HashMap::from([("Position", Variant::from(42_i64))]), vec![],),
+            true
+        ));
     }
 
-    struct TestPlayer(Arc<AtomicUsize>);
+    #[test]
+    fn media_classification_distinguishes_known_audio_video_and_untyped_sources() {
+        assert_eq!(classify_url(None), Some(PauseReason::Media));
+        assert_eq!(
+            classify_url(Some("https://video.example/watch?v=42")),
+            Some(PauseReason::Media)
+        );
+        assert_eq!(
+            classify_url(Some("file:///video/clip.MKV?download=true")),
+            Some(PauseReason::Video)
+        );
+        assert_eq!(
+            classify_url(Some("https://audio.example/track.opus#t=45")),
+            None
+        );
+        assert_eq!(classify_url(Some("spotify:track:42")), None);
+        assert_eq!(
+            classify_url(Some("https://track.mp3")),
+            Some(PauseReason::Media)
+        );
+        assert!(audio_player("org.mpris.MediaPlayer2.spotify.instance1"));
+        assert!(!audio_player("org.mpris.MediaPlayer2.playerspotify"));
+    }
+
+    struct TestPlayer {
+        status: Arc<AtomicUsize>,
+        audio: Arc<AtomicBool>,
+    }
 
     #[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
     impl TestPlayer {
         #[zbus(property)]
         fn playback_status(&self) -> &str {
-            match self.0.load(Ordering::Relaxed) {
+            match self.status.load(Ordering::Relaxed) {
                 0 => "Stopped",
                 1 => "Paused",
                 2 => "Playing",
                 _ => "Unrecognized status",
             }
         }
+
+        #[zbus(property)]
+        fn metadata(&self) -> HashMap<&'static str, OwnedVariant> {
+            let url = if self.audio.load(Ordering::Relaxed) {
+                "file:///fixture/track.flac"
+            } else {
+                "file:///fixture/clip.webm"
+            };
+            HashMap::from([("xesam:url", Variant::from(url).try_into().unwrap())])
+        }
     }
 
-    async fn test_player(name: &str, status: Arc<AtomicUsize>) -> Connection {
+    async fn test_player(
+        name: &str,
+        status: Arc<AtomicUsize>,
+        audio: Arc<AtomicBool>,
+    ) -> Connection {
         Builder::session()
-            .serve_at(PLAYER_PATH, TestPlayer(status))
+            .serve_at(PLAYER_PATH, TestPlayer { status, audio })
             .name(name)
             .build()
             .await
             .unwrap()
     }
 
-    async fn wait_media(activity: &mut watch::Receiver<Activity>, expected: Option<bool>) {
+    async fn wait_media(
+        activity: &mut watch::Receiver<Activity>,
+        playing: Option<bool>,
+        pause: Option<PauseReason>,
+    ) {
         let _ = timeout(
             Duration::from_secs(8),
-            activity.wait_for(|activity| activity.media == expected),
+            activity.wait_for(|activity| *activity == Activity { playing, pause }),
         )
         .await
         .expect("timed out waiting for MPRIS activity")
@@ -366,16 +592,22 @@ mod tests {
             Ok("1")
         );
         let primary_status = Arc::new(AtomicUsize::new(2));
+        let primary_audio = Arc::new(AtomicBool::new(false));
         let primary = test_player(
             "org.mpris.MediaPlayer2.CubiclePrimary",
             primary_status.clone(),
+            primary_audio.clone(),
         )
         .await;
         let (activity_tx, mut activity) = watch::channel(Activity::default());
-        let observer = tokio::spawn(async move { observe(&activity_tx).await });
+        let observer = tokio::spawn(async move { observe(&activity_tx, true).await });
 
         // The initial inventory finds an owner present before signal subscription.
-        wait_media(&mut activity, Some(true)).await;
+        wait_media(&mut activity, Some(true), Some(PauseReason::Video)).await;
+        // A type change while the player is still playing updates both consumers.
+        primary_audio.store(true, Ordering::Relaxed);
+        signal_playback(&primary, HashMap::new(), vec!["Metadata"]).await;
+        wait_media(&mut activity, Some(true), None).await;
         primary_status.store(1, Ordering::Relaxed);
         signal_playback(
             &primary,
@@ -383,7 +615,7 @@ mod tests {
             vec![],
         )
         .await;
-        wait_media(&mut activity, Some(false)).await;
+        wait_media(&mut activity, Some(false), None).await;
 
         // A peer without an MPRIS name cannot invalidate a known state.
         let forger = Connection::session().await.unwrap();
@@ -395,7 +627,7 @@ mod tests {
                 .is_err(),
             "unowned sender invalidated the MPRIS state",
         );
-        assert_eq!(activity.borrow().media, Some(false));
+        assert_eq!(activity.borrow().playing, Some(false));
         primary_status.store(1, Ordering::Relaxed);
         forger.close().await.unwrap();
 
@@ -404,19 +636,20 @@ mod tests {
         let second = test_player(
             "org.mpris.MediaPlayer2.CubicleSecond",
             second_status.clone(),
+            Arc::new(AtomicBool::new(false)),
         )
         .await;
-        wait_media(&mut activity, Some(true)).await;
+        wait_media(&mut activity, Some(true), Some(PauseReason::Video)).await;
         second.close().await.unwrap();
-        wait_media(&mut activity, Some(false)).await;
+        wait_media(&mut activity, Some(false), None).await;
 
         // Invalidation causes another bounded Get, including unknown-state recovery.
         primary_status.store(3, Ordering::Relaxed);
         signal_playback(&primary, HashMap::new(), vec!["PlaybackStatus"]).await;
-        wait_media(&mut activity, None).await;
+        wait_media(&mut activity, None, None).await;
         primary_status.store(0, Ordering::Relaxed);
         signal_playback(&primary, HashMap::new(), vec!["PlaybackStatus"]).await;
-        wait_media(&mut activity, Some(false)).await;
+        wait_media(&mut activity, Some(false), None).await;
         primary.close().await.unwrap();
         observer.abort();
     }

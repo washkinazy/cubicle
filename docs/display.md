@@ -20,11 +20,13 @@ The two times use your local 24-hour clock and must differ. This example applies
 
 With a fixed or solar schedule, Night Light gradually warms the display over 30 minutes starting at the configured time or sunset. For a 21:00 start, it reaches the configured temperature at 21:30 and holds it until the schedule ends. Resuming the schedule uses the warmth for the current time, including full warmth when 30 minutes have passed. Switching warmth on manually applies the configured temperature immediately.
 
+Automatic Night Light pauses during MPRIS video playback and during playback that does not identify its media type. It also pauses when the compositor reports an active fullscreen window or an open game matching `idle.activity.game_app_ids`, even when idle management is disabled. Turn these behaviors off with `night_light.pause_on_media` or `night_light.pause_for_fullscreen_and_games`. Automatic warmth resumes at the level for the current time. Manual On applies full warmth until you turn it off or return to Automatic.
+
 ### Pause or resume from a keybind
 
 `cubicle night-light toggle` sends a request to the running Cubicle session. With a fixed or solar schedule, the shortcut pauses Night Light and the next press resumes the schedule. This follows Gammastep's toggle behavior and works during the day as well as at night. With no schedule, the shortcut toggles manual warmth. [Gammastep release notes](https://sources.debian.org/src/gammastep/2.0.9-1/NEWS.md)
 
-With Control Center enabled, the bar shows a separate Night Light icon while warmth is explicitly off. Click it to resume the schedule or turn manual warmth back on. Normal automatic operation stays in Control Center, including daytime when warmth is off. Set `night_light.enabled = true` and restart Cubicle before using the shortcut.
+With Control Center enabled, the bar shows a separate Night Light icon while manually paused or when activity interrupts scheduled warmth. Hover to see the reason. Click after a manual pause to resume the schedule or turn manual warmth back on. Click during an activity pause to open Controls. Normal automatic operation stays in Control Center, including daytime when warmth is off. Set `night_light.enabled = true` and restart Cubicle before using the shortcut.
 
 In Umbriel, add this to your bindings table.
 

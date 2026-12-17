@@ -34,7 +34,8 @@ use crate::{
     config::{Idle, IdleAction, IdleInhibitor},
 };
 
-use super::{Awake, Phase, Status, actions, logind, media, timers, toplevel};
+use super::{Awake, Inhibitors, Phase, Status, actions, logind, media, timers};
+use crate::components::{media as playback, toplevel};
 
 const INHIBITOR_NAMESPACE: &str = "cubicle-idle-inhibit";
 
@@ -100,18 +101,34 @@ impl InhibitSurface {
 
 #[derive(Clone, Copy)]
 struct Activity {
-    media: media::Activity,
+    audio: media::Activity,
+    playback: playback::Activity,
     toplevel: toplevel::ToplevelActivity,
 }
 
 impl Activity {
+    fn active(self, source: IdleInhibitor) -> Option<bool> {
+        match source {
+            IdleInhibitor::Playback => self.audio.playback,
+            IdleInhibitor::Recording => self.audio.recording,
+            IdleInhibitor::Media => self.playback.playing,
+            IdleInhibitor::Fullscreen => self.toplevel.ready.then_some(self.toplevel.fullscreen),
+            IdleInhibitor::Game => self.toplevel.ready.then_some(self.toplevel.game),
+        }
+    }
+
     fn blocks(self, sources: &[IdleInhibitor]) -> bool {
-        self.media.blocks(sources)
-            || sources.iter().any(|source| match source {
-                IdleInhibitor::Fullscreen => !self.toplevel.ready || self.toplevel.fullscreen,
-                IdleInhibitor::Game => !self.toplevel.ready || self.toplevel.game,
-                _ => false,
-            })
+        sources
+            .iter()
+            .any(|&source| self.active(source) != Some(false))
+    }
+
+    fn inhibitors(self, config: &Idle) -> Inhibitors {
+        let mut inhibitors = Inhibitors::default();
+        for source in config.inhibitors() {
+            inhibitors.add(source, self.active(source));
+        }
+        inhibitors
     }
 }
 
@@ -146,7 +163,7 @@ impl State {
         self.notifier.is_some() && self.seat.is_some()
     }
 
-    fn status(&self, awake: Awake, activity_paused: bool) -> Status {
+    fn status(&self, awake: Awake, inhibitors: Inhibitors) -> Status {
         let phase = if !self.can_track() && !self.can_inhibit() {
             Phase::Unavailable
         } else if awake != Awake::Off {
@@ -160,7 +177,7 @@ impl State {
         };
         Status {
             phase,
-            activity_paused,
+            inhibitors,
             external: self
                 .surface
                 .as_ref()
@@ -493,6 +510,10 @@ pub(super) async fn run(
     discovery: Discovery,
     mut requests: watch::Receiver<Awake>,
     mut statuses: Sender<Status>,
+    (mut playback, mut toplevel_activity): (
+        watch::Receiver<playback::Activity>,
+        watch::Receiver<toplevel::ToplevelActivity>,
+    ),
 ) -> Result {
     let mut queue = connection.new_event_queue::<State>();
     let q = queue.handle();
@@ -508,26 +529,12 @@ pub(super) async fn run(
     let mut keep_awake_tasks = JoinSet::new();
     let mut observers = JoinSet::new();
     let (activity_updates, mut activity) = watch::channel(media::Activity::default());
-    let (toplevel_updates, mut toplevel_activity) =
-        watch::channel(toplevel::ToplevelActivity::default());
     let inhibitors: Vec<_> = config.inhibitors().collect();
-    if inhibitors.iter().any(|source| {
-        matches!(
-            source,
-            IdleInhibitor::Playback | IdleInhibitor::Recording | IdleInhibitor::Media
-        )
-    }) {
-        observers.spawn(media::observe(inhibitors.clone(), activity_updates.clone()));
-    }
     if inhibitors
         .iter()
-        .any(|source| matches!(source, IdleInhibitor::Fullscreen | IdleInhibitor::Game))
+        .any(|source| matches!(source, IdleInhibitor::Playback | IdleInhibitor::Recording))
     {
-        observers.spawn(toplevel::watch(
-            connection.clone(),
-            config.activity.game_app_ids.clone(),
-            toplevel_updates.clone(),
-        ));
+        observers.spawn(media::observe(activity_updates.clone()));
     }
     let (blanked_updates, mut blanked) = watch::channel(None);
     let schedule_worker = config.timers.clone().map(|timers_config| {
@@ -587,7 +594,8 @@ pub(super) async fn run(
         }
 
         let activity_snapshot = Activity {
-            media: *activity.borrow_and_update(),
+            audio: *activity.borrow_and_update(),
+            playback: *playback.borrow_and_update(),
             toplevel: *toplevel_activity.borrow_and_update(),
         };
         let blanked_this_cycle = *blanked.borrow_and_update();
@@ -606,14 +614,7 @@ pub(super) async fn run(
         {
             break Err(error.into());
         }
-        let activity_paused = config
-            .rules
-            .iter()
-            .any(|rule| activity_snapshot.blocks(&rule.inhibit_when))
-            || config.timers.as_ref().is_some_and(|timers| {
-                timers.is_active() && activity_snapshot.blocks(&timers.inhibit_when)
-            });
-        let status = state.status(awake, activity_paused);
+        let status = state.status(awake, activity_snapshot.inhibitors(&config));
         if status != previous_status {
             previous_status = status;
             if statuses.send(status).await.is_err() {
@@ -633,6 +634,7 @@ pub(super) async fn run(
             }
             _ = sleep_state.changed() => {}
             _ = activity.changed() => {}
+            _ = playback.changed() => {}
             _ = toplevel_activity.changed() => {}
             _ = blanked.changed() => {}
             result = poll_fn(|cx| {

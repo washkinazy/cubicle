@@ -1,4 +1,13 @@
-use std::{collections::HashMap, future::poll_fn, io, task::Poll};
+use std::{
+    collections::HashMap,
+    future::poll_fn,
+    hash::{Hash, Hasher},
+    io,
+    sync::Arc,
+    task::Poll,
+};
+
+use futures::{Stream, stream};
 
 use tokio::sync::watch;
 use wayland_client::{
@@ -14,10 +23,51 @@ use wayland_protocols_wlr::foreign_toplevel::v1::client::{
 const MAX_TOPLEVELS: usize = 4096;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct ToplevelActivity {
+pub(crate) struct ToplevelActivity {
     pub fullscreen: bool,
     pub game: bool,
     pub ready: bool,
+}
+
+#[derive(Clone)]
+pub(crate) struct Service(Arc<Setup>);
+
+struct Setup {
+    connection: Connection,
+    game_app_ids: Vec<String>,
+    activity: watch::Sender<ToplevelActivity>,
+}
+
+impl Hash for Service {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
+    }
+}
+
+impl Service {
+    pub(crate) fn new(connection: Connection, game_app_ids: Vec<String>) -> Self {
+        Self(Arc::new(Setup {
+            connection,
+            game_app_ids,
+            activity: watch::channel(ToplevelActivity::default()).0,
+        }))
+    }
+
+    pub(crate) fn subscribe(&self) -> watch::Receiver<ToplevelActivity> {
+        self.0.activity.subscribe()
+    }
+
+    pub(crate) fn stream(&self) -> impl Stream<Item = ()> + use<> {
+        let setup = self.0.clone();
+        stream::once(async move {
+            watch(
+                setup.connection.clone(),
+                setup.game_app_ids.clone(),
+                setup.activity.clone(),
+            )
+            .await;
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -100,7 +150,7 @@ impl Drop for Tracker {
     }
 }
 
-pub(super) async fn watch(
+async fn watch(
     connection: Connection,
     game_app_ids: Vec<String>,
     activity: watch::Sender<ToplevelActivity>,

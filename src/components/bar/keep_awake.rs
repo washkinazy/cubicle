@@ -9,28 +9,35 @@ use crate::{
     ui::{fonts, style},
 };
 
-use super::Message;
+use super::{
+    Message,
+    hover::{self, Target},
+};
 
 fn inhibited_icon(status: Status) -> Option<(fonts::Icon, &'static str)> {
     match status.phase {
         Phase::Awake { timed: true } => Some((fonts::Icon::KeepAwakeTimed, "Awake · timed")),
         Phase::Awake { timed: false } => Some((fonts::Icon::KeepAwake, "Awake")),
-        Phase::Idle | Phase::Active if status.activity_paused => {
+        Phase::Idle | Phase::Active if !status.inhibitors.is_empty() => {
             Some((fonts::Icon::IdlePaused, "Automatic idle pause"))
         }
         _ => None,
     }
 }
 
+pub(super) fn inhibited(status: Status) -> bool {
+    inhibited_icon(status).is_some()
+}
+
 pub(super) fn indicator(status: Status, theme: &Theme) -> Option<Element<'_, Message>> {
     let (icon, label) = inhibited_icon(status)?;
-    Some(
+    Some(hover::area(
+        Target::Idle,
         button(fonts::glyph(icon, label, 14))
             .style(style::control(theme, false))
             .padding([4, 8])
-            .on_press(Message::OpenControlCenter)
-            .into(),
-    )
+            .on_press(Message::OpenControlCenter),
+    ))
 }
 
 pub(super) fn view(status: Status, theme: &Theme) -> Element<'_, Message> {
@@ -46,11 +53,11 @@ pub(super) fn view(status: Status, theme: &Theme) -> Element<'_, Message> {
             matches!(status.phase, Phase::Awake { .. }),
         ))
         .on_press_maybe(enabled.then_some(Message::ToggleAwake(false)));
-    if enabled {
-        mouse_area(control)
-            .on_right_release(Message::ToggleAwake(true))
-            .into()
+    let control = mouse_area(control);
+    let control = if enabled {
+        control.on_right_release(Message::ToggleAwake(true))
     } else {
-        control.into()
-    }
+        control
+    };
+    hover::area(Target::Idle, control)
 }

@@ -2,7 +2,6 @@ mod actions;
 mod logind;
 mod media;
 mod timers;
-mod toplevel;
 mod wayland;
 
 use std::{
@@ -16,8 +15,9 @@ use tokio::{sync::watch, time::Instant};
 use wayland_client::Connection;
 
 use crate::{
+    components::{media as playback, toplevel},
     compositor::Discovery,
-    config::{self, Idle, IdleAction},
+    config::{self, Idle, IdleAction, IdleInhibitor},
 };
 
 #[derive(Clone)]
@@ -86,11 +86,73 @@ pub(crate) enum Phase {
     },
 }
 
+const SOURCE_LABELS: [(IdleInhibitor, &str); 5] = [
+    (IdleInhibitor::Playback, "Audio playback"),
+    (IdleInhibitor::Recording, "Audio recording"),
+    (IdleInhibitor::Media, "Media playback"),
+    (IdleInhibitor::Fullscreen, "Fullscreen window"),
+    (IdleInhibitor::Game, "Game running"),
+];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Inhibitors {
+    active: u8,
+    waiting: u8,
+}
+
+impl Inhibitors {
+    pub(super) fn add(&mut self, source: IdleInhibitor, active: Option<bool>) {
+        let mask = 1 << source as u8;
+        match active {
+            Some(true) => self.active |= mask,
+            None => self.waiting |= mask,
+            Some(false) => {}
+        }
+    }
+
+    pub(crate) fn is_empty(self) -> bool {
+        self.active == 0 && self.waiting == 0
+    }
+
+    fn describe(self) -> String {
+        let reasons: Vec<_> = SOURCE_LABELS
+            .iter()
+            .filter_map(|&(source, name)| {
+                let mask = 1 << source as u8;
+                if self.active & mask != 0 {
+                    Some(name.to_owned())
+                } else if self.waiting & mask != 0 {
+                    Some(format!("Checking {}", name.to_ascii_lowercase()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        reasons.join(", ")
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Status {
     pub phase: Phase,
     pub external: bool,
-    pub activity_paused: bool,
+    pub inhibitors: Inhibitors,
+}
+
+impl Status {
+    pub(crate) fn detail(self) -> String {
+        match self.phase {
+            Phase::Connecting => "Checking idle support".into(),
+            Phase::Unavailable => "Idle tracking unavailable".into(),
+            Phase::Awake { timed: true } => "Idle inhibited · Timed Keep Awake".into(),
+            Phase::Awake { timed: false } => "Idle inhibited · Manual Keep Awake".into(),
+            Phase::Idle | Phase::Active if !self.inhibitors.is_empty() => {
+                format!("Idle inhibited · {}", self.inhibitors.describe())
+            }
+            Phase::Idle => "Idle timers running".into(),
+            Phase::Active => "Idle timers ready".into(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -102,6 +164,8 @@ struct Setup {
     locker: Option<logind::Locker>,
     discovery: Discovery,
     requests: watch::Sender<Awake>,
+    media: watch::Receiver<playback::Activity>,
+    toplevel: watch::Receiver<toplevel::ToplevelActivity>,
 }
 
 impl Hash for Service {
@@ -116,6 +180,8 @@ impl Service {
         config: Idle,
         built_in_locker: bool,
         discovery: Discovery,
+        media: watch::Receiver<playback::Activity>,
+        toplevel: watch::Receiver<toplevel::ToplevelActivity>,
     ) -> Self {
         Self(Arc::new(Setup {
             connection,
@@ -123,6 +189,8 @@ impl Service {
             config,
             discovery,
             requests: watch::channel(Awake::Off).0,
+            media,
+            toplevel,
         }))
     }
 
@@ -137,6 +205,7 @@ impl Service {
                 service.0.discovery.clone(),
                 service.0.requests.subscribe(),
                 sender.clone(),
+                (service.0.media.clone(), service.0.toplevel.clone()),
             )
             .await
             {
@@ -182,6 +251,8 @@ mod tests {
             Idle::default(),
             false,
             Discovery::from_env(config::Backend::None),
+            watch::channel(playback::Activity::default()).1,
+            watch::channel(toplevel::ToplevelActivity::default()).1,
         );
         let awake = || *service.0.requests.borrow();
 
