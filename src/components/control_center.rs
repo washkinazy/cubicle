@@ -50,7 +50,7 @@ impl ControlCenter {
             has_night_light: config.night_light.enabled,
             has_notifications: config.notifications.enabled,
             has_clipboard: config.clipboard.enabled,
-            separate_audio: config.bar.modules.audio,
+            separate_audio: config.bar.layout.contains(config::BarItem::Audio),
             audio_pending: None,
             audio_sequence: 0,
             audio_failed: false,

@@ -4,11 +4,10 @@ Cubicle manages Night Light and wallpaper through the bar. Use `cubicle check-co
 
 ## Night Light
 
-Enable Night Light in `config.toml` and restart Cubicle. Open **Controls** to switch warmth on or off or select **Automatic** to return to the schedule. When `bar.modules.control_center = false`, left-click the **Night Light** bar button to toggle warmth and right-click to return to the schedule. Without a schedule, automatic mode keeps warmth off. A manual setting lasts until a restart or until you switch back to automatic mode.
+Night Light is enabled by default on supported outputs. Open **Controls** to switch warmth on or off or select **Automatic** to return to the schedule. If you place `night-light` in the bar, left-click its button to toggle warmth and right-click to return to the schedule. Without a schedule, automatic mode keeps warmth off. A manual setting lasts until a restart or until you switch back to automatic mode.
 
 ```toml
 [night_light]
-enabled = true
 temperature = 4500
 
 [night_light.schedule]
@@ -26,7 +25,7 @@ Automatic Night Light pauses during MPRIS video playback and during playback tha
 
 `cubicle night-light toggle` sends a request to the running Cubicle session. With a fixed or solar schedule, the shortcut pauses Night Light and the next press resumes the schedule. This follows Gammastep's toggle behavior and works during the day as well as at night. With no schedule, the shortcut toggles manual warmth. [Gammastep release notes](https://sources.debian.org/src/gammastep/2.0.9-1/NEWS.md)
 
-With Control Center enabled, the bar shows a separate Night Light icon while manually paused or when activity interrupts scheduled warmth. Hover to see the reason. Click after a manual pause to resume the schedule or turn manual warmth back on. Click during an activity pause to open Controls. Normal automatic operation stays in Control Center, including daytime when warmth is off. Set `night_light.enabled = true` and restart Cubicle before using the shortcut.
+If the bar has Control Center and no standalone Night Light module, it shows a separate Night Light icon while manually paused or when activity interrupts scheduled warmth. Hover to see the reason. Click after a manual pause to resume the schedule or turn manual warmth back on. Click during an activity pause to open Controls. Normal automatic operation stays in Control Center, including daytime when warmth is off. If you disabled Night Light, remove `night_light.enabled = false` and restart Cubicle before using the shortcut.
 
 In Umbriel, add this to your bindings table.
 
@@ -45,9 +44,6 @@ Mod+Shift+G repeat=false hotkey-overlay-title="Toggle Night Light" { spawn "cubi
 Use `[night_light.solar]` in place of `[night_light.schedule]` to apply warmth between sunset and sunrise. Set `source = "geoclue"` to get an approximate location from the system GeoClue service.
 
 ```toml
-[night_light]
-enabled = true
-
 [night_light.solar]
 source = "geoclue"
 ```
@@ -58,7 +54,6 @@ For a fixed location, supply both coordinates in decimal degrees, with north and
 
 ```toml
 [night_light]
-enabled = true
 temperature = 4500
 
 [night_light.solar]
@@ -70,12 +65,11 @@ Cubicle calculates the sun's position locally and checks it at minute boundaries
 
 ## Wallpaper
 
-Open **Controls → Wallpaper**, or search for **Wallpaper** in the launcher. When Control Center is disabled, use **Wallpaper** directly in the bar. Browse a folder, select a PNG or JPEG, and click **Apply** after its preview loads. The picker enables wallpaper and updates the default image immediately. Per-output overrides still take precedence.
+Open **Controls → Wallpaper**, or search for **Wallpaper** in the launcher. Place `wallpaper` to open the picker directly from the bar. Browse a folder, select a PNG or JPEG, and click **Apply** after its preview loads. The picker enables wallpaper and updates the default image immediately. Per-output overrides still take precedence.
 
 The picker saves to `wallpaper.toml` beside your main configuration. You can edit that file directly to choose a fit, set a fallback color, add per-output images, or disable Cubicle's wallpaper. Valid edits apply without restarting. [Wallpaper template](../wallpaper.example.toml)
 
 ```toml
-enabled = true
 image = "wallpapers/default.png"
 fit = "cover"
 background = "#2E3440"

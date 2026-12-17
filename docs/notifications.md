@@ -1,18 +1,17 @@
 # Notifications
 
-Cubicle can take desktop notifications from applications over the session D-Bus. Add this section to your config or set `enabled = true` in the existing section.
+Cubicle takes desktop notifications from applications over the session D-Bus when no other daemon owns the notification service. Set `enabled = false` under `[notifications]` to disable it. The settings below are the defaults.
 
 ```toml
 [notifications]
-enabled = true
 timeout_ms = 5000
 history_limit = 50
 do_not_disturb = false
 ```
 
-Stop the current notification daemon before restarting Cubicle with this enabled. If another service already owns `org.freedesktop.Notifications`, Cubicle leaves it in control and reports the conflict in the history panel. Restart Cubicle after releasing that name. To switch back, disable Cubicle notifications, restart Cubicle, and start the previous daemon.
+If another service already owns `org.freedesktop.Notifications`, Cubicle leaves it in control and reports the conflict in the history panel. Restart Cubicle after releasing that name. To switch back, disable Cubicle notifications, restart Cubicle, and start the previous daemon.
 
-Open **Notifications** through **Controls** in the bar or bind `cubicle notifications` to a compositor shortcut. The history panel lists recent notifications and offers **Do Not Disturb** and **Clear history**. Close it with the button or Escape. History and the in-session Do Not Disturb state reset when Cubicle exits.
+Open **Notifications** through **Controls** or place `notifications` directly in the bar. You can also bind `cubicle notifications` to a compositor shortcut. The history panel lists recent notifications and offers **Do Not Disturb** and **Clear history**. Close it with the button or Escape. History and the in-session Do Not Disturb state reset when Cubicle exits.
 
 One popup shows the most recent active notification. The history panel shows earlier notices and offers action buttons while each notice is active. Do Not Disturb silences ordinary popups while keeping their history. Critical notifications can still appear. Clear history removes archived entries. The popup's **Dismiss** button closes that notification.
 

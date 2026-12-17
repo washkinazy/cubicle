@@ -1,3 +1,4 @@
+mod bar_layout;
 mod presets;
 pub(crate) mod wallpaper;
 pub(crate) mod watch;
@@ -9,6 +10,9 @@ use std::{
 };
 
 use serde::{Deserialize, Deserializer, de};
+
+use bar_layout::LegacyModules;
+pub use bar_layout::{BarItem, BarLayout};
 
 pub(crate) const EXAMPLE: &str = include_str!("../config.example.toml");
 
@@ -35,7 +39,7 @@ pub struct Config {
 struct ConfigFile {
     compositor: Compositor,
     bar: BarFile,
-    modules: Option<Modules>,
+    modules: Option<LegacyModules>,
     clock: Option<Clock>,
     osd: Osd,
     notifications: Notifications,
@@ -72,7 +76,7 @@ pub struct Bar {
     pub padding: u16,
     pub spacing: u32,
     pub output: Option<String>,
-    pub modules: Modules,
+    pub layout: BarLayout,
     pub clock: Clock,
 }
 
@@ -85,7 +89,7 @@ impl Default for Bar {
             padding: 8,
             spacing: 6,
             output: None,
-            modules: Modules::default(),
+            layout: BarLayout::default(),
             clock: Clock::default(),
         }
     }
@@ -100,7 +104,10 @@ struct BarFile {
     padding: u16,
     spacing: u32,
     output: Option<String>,
-    modules: Option<Modules>,
+    left: Option<Vec<BarItem>>,
+    middle: Option<Vec<BarItem>>,
+    right: Option<Vec<BarItem>>,
+    modules: Option<LegacyModules>,
     clock: Option<Clock>,
 }
 
@@ -114,6 +121,9 @@ impl Default for BarFile {
             padding: defaults.padding,
             spacing: defaults.spacing,
             output: defaults.output,
+            left: None,
+            middle: None,
+            right: None,
             modules: None,
             clock: None,
         }
@@ -125,32 +135,6 @@ impl Default for BarFile {
 pub enum Position {
     Top,
     Bottom,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(default, deny_unknown_fields)]
-pub struct Modules {
-    pub workspaces: bool,
-    pub clock: bool,
-    pub tray: bool,
-    pub network: bool,
-    pub control_center: bool,
-    pub bluetooth: bool,
-    pub audio: bool,
-}
-
-impl Default for Modules {
-    fn default() -> Self {
-        Self {
-            workspaces: true,
-            clock: true,
-            tray: true,
-            network: true,
-            control_center: true,
-            bluetooth: true,
-            audio: true,
-        }
-    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -236,7 +220,7 @@ pub struct Notifications {
 impl Default for Notifications {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             timeout_ms: 5000,
             history_limit: 50,
             do_not_disturb: false,
@@ -327,10 +311,16 @@ pub struct IdleActivity {
     pub game_app_ids: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct LockScreen {
     pub enabled: bool,
+}
+
+impl Default for LockScreen {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -383,7 +373,7 @@ pub struct NightLight {
 impl Default for NightLight {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             temperature: 4500,
             pause_on_media: true,
             pause_for_fullscreen_and_games: true,
@@ -419,7 +409,7 @@ pub struct Clipboard {
 impl Default for Clipboard {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             history_limit: 30,
         }
     }
@@ -655,6 +645,21 @@ pub fn parse(source: &str) -> Result<Config> {
     if bar.modules.is_some() && settings.modules.is_some() {
         return Err("choose one of [bar.modules] and legacy [modules]".into());
     }
+    let legacy = bar.modules.or(settings.modules);
+    let has_placement = bar.left.is_some() || bar.middle.is_some() || bar.right.is_some();
+    if has_placement && legacy.is_some() {
+        return Err("choose bar.left, bar.middle, and bar.right or the legacy [bar.modules] or [modules] table".into());
+    }
+    let defaults = BarLayout::default();
+    let layout = match legacy {
+        Some(modules) => BarLayout::from_legacy(modules),
+        None => BarLayout {
+            left: bar.left.unwrap_or(defaults.left),
+            middle: bar.middle.unwrap_or(defaults.middle),
+            right: bar.right.unwrap_or(defaults.right),
+        },
+    };
+    layout.validate()?;
     if bar.clock.is_some() && settings.clock.is_some() {
         return Err("choose one of [bar.clock] and legacy [clock]".into());
     }
@@ -672,7 +677,7 @@ pub fn parse(source: &str) -> Result<Config> {
             padding: bar.padding,
             spacing: bar.spacing,
             output: bar.output,
-            modules: bar.modules.or(settings.modules).unwrap_or_default(),
+            layout,
             clock: bar.clock.or(settings.clock).unwrap_or_default(),
         },
         osd: settings.osd,
@@ -929,6 +934,106 @@ mod tests {
     }
 
     #[test]
+    fn feature_switches_default_on_and_accept_explicit_false() {
+        let flags = |config: Config| {
+            [
+                config.osd.enabled,
+                config.notifications.enabled,
+                config.idle.enabled,
+                config.lock_screen.enabled,
+                config.night_light.enabled,
+                config.clipboard.enabled,
+                config.launcher.enabled,
+            ]
+        };
+        assert_eq!(flags(parse("").unwrap()), [true; 7]);
+        assert_eq!(flags(parse(EXAMPLE).unwrap()), [true; 7]);
+        let off = [
+            "osd",
+            "notifications",
+            "idle",
+            "lock_screen",
+            "night_light",
+            "clipboard",
+            "launcher",
+        ]
+        .map(|feature| format!("[{feature}]\nenabled = false\n"))
+        .concat();
+        assert_eq!(flags(parse(&off).unwrap()), [false; 7]);
+    }
+
+    #[test]
+    fn placement_is_ordered_and_defaults_only_omitted_regions() {
+        let defaults = BarLayout::default();
+        assert_eq!(parse(EXAMPLE).unwrap().bar.layout, defaults);
+        let placed =
+            parse("[bar]\nleft = []\nright = ['session-menu', '|', 'workspaces', '|', 'audio']")
+                .unwrap()
+                .bar
+                .layout;
+        assert!(placed.left.is_empty());
+        assert_eq!(placed.middle, defaults.middle);
+        assert_eq!(
+            placed.right,
+            [
+                BarItem::SessionMenu,
+                BarItem::Divider,
+                BarItem::Workspaces,
+                BarItem::Divider,
+                BarItem::Audio
+            ]
+        );
+        assert!(!placed.contains(BarItem::ControlCenter));
+        assert!(placed.contains(BarItem::Clock));
+
+        for (source, diagnostic) in [
+            (
+                "[bar]\nleft = ['clock']",
+                "place the bar module 'clock' only once",
+            ),
+            (
+                "[bar]\nright = ['audio', 'audio']",
+                "place the bar module 'audio' only once",
+            ),
+            ("[bar]\nleft = ['unknown']", "unknown"),
+            (
+                "[bar]\nleft = []\n[bar.modules]\nclock = false",
+                "legacy [bar.modules]",
+            ),
+            (
+                "[bar]\nright = []\n[modules]\nworkspaces = false",
+                "legacy [bar.modules]",
+            ),
+        ] {
+            let error = parse(source).unwrap_err().to_string();
+            assert!(error.contains(diagnostic), "{error}");
+        }
+    }
+
+    #[test]
+    fn legacy_modules_preserve_ungrouped_controls_and_disabled_modules() {
+        let source = "workspaces = false\ntray = false\ncontrol_center = false\nbluetooth = false";
+        for header in ["[modules]", "[bar.modules]"] {
+            let layout = parse(&format!("{header}\n{source}")).unwrap().bar.layout;
+            assert_eq!(layout.left, [BarItem::Launcher]);
+            assert_eq!(layout.middle, [BarItem::Clock]);
+            assert_eq!(
+                layout.right,
+                [
+                    BarItem::Wallpaper,
+                    BarItem::Clipboard,
+                    BarItem::NightLight,
+                    BarItem::Notifications,
+                    BarItem::KeepAwake,
+                    BarItem::Audio,
+                    BarItem::Network,
+                    BarItem::SessionMenu,
+                ]
+            );
+        }
+    }
+
+    #[test]
     fn font_sizes_default_independently_and_validate_each_role() {
         let families = "[fonts]\nstandard = 'Cantarell'\nmonospace = 'DejaVu Sans Mono'\n\
                         nerd = 'Symbols Nerd Font Mono'";
@@ -1078,7 +1183,7 @@ mod tests {
         );
 
         for invalid in [
-            format!("{rule}action = 'lock'"),
+            format!("[lock_screen]\nenabled = false\n{rule}action = 'lock'"),
             format!("{lock}{rule}action = 'lock'\ncommand = ['true']"),
             format!("{lock}{rule}action = 'suspend'\ninhibit_when = ['video']"),
             "[idle.logind]\nlock_unit = '-invalid.service'".into(),

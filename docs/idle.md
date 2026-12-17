@@ -1,8 +1,8 @@
 # Idle management and Keep Awake
 
-Open **Controls** and use **Keep Awake** to stay awake until you turn it off, or choose the timed preset, which defaults to 30 minutes. With grouped controls, Cubicle shows a separate bar icon while manual, timed, or automatic Keep Awake is active. Click the icon to open **Controls**, where the status is always available.
+Open **Controls** and use **Keep Awake** to stay awake until you turn it off, or choose the timed preset, which defaults to 30 minutes. If the bar has Control Center and no standalone Keep Awake module, Cubicle shows a separate bar icon while manual, timed, or automatic Keep Awake is active. Click the icon to open **Controls**, where the status is always available.
 
-When `bar.modules.control_center = false`, left-click the bar's **Keep awake** button for indefinite mode and right-click for timed mode. Turn it off to return to automatic idle handling.
+If you place `keep-awake` in the bar, left-click its button for indefinite mode and right-click for timed mode. Turn it off to return to automatic idle handling.
 
 The switch pauses Cubicle's rules and holds a Wayland idle inhibitor when the compositor supports it. Cubicle starts fresh inactivity timers when Keep awake ends. Idle tracking follows one Wayland seat and honors idle inhibitors set by other applications. [Wayland idle notification protocol](https://wayland.app/protocols/ext-idle-notify-v1)
 
@@ -12,7 +12,7 @@ On systems with logind, Cubicle also requests an idle inhibitor while Keep awake
 
 ## Display, lock, and suspend timers
 
-The default configuration tracks idle status. To enable a display and power schedule, add the following to `config.toml` and restart Cubicle. Enable the [Cubicle lock screen](lock-screen.md) or configure an external locker for the lock and suspend stages.
+The default configuration tracks idle status. To enable a display and power schedule, add the following to `config.toml` and restart Cubicle. Set up the [Cubicle lock screen](lock-screen.md) or configure an external locker for the lock and suspend stages.
 
 ```toml
 [idle.timers]
@@ -61,12 +61,9 @@ On **Umbriel**, use `command = ["umbriel", "msg", "dpms-off"]` and `resume = ["u
 
 ## Locking and sleep
 
-Enable the [Cubicle lock screen](lock-screen.md) to use it through `cubicle lock`, `cubicle suspend`, idle actions, and logind. An explicit `[idle.logind].lock_unit` selects an external `Type=notify` locker. The selected locker must confirm the lock before Cubicle requests suspend. For sleep requested elsewhere, logind gives the locker a limited window before sleep proceeds. [systemd service readiness](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html) · [logind sleep inhibitors](https://github.com/systemd/systemd/blob/main/docs/INHIBITOR_LOCKS.md)
+Set up the [Cubicle lock screen](lock-screen.md) to use it through `cubicle lock`, `cubicle suspend`, idle actions, and logind. An explicit `[idle.logind].lock_unit` selects an external `Type=notify` locker. The selected locker must confirm the lock before Cubicle requests suspend. For sleep requested elsewhere, logind gives the locker a limited window before sleep proceeds. [systemd service readiness](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html) · [logind sleep inhibitors](https://github.com/systemd/systemd/blob/main/docs/INHIBITOR_LOCKS.md)
 
 ```toml
-[lock_screen]
-enabled = true
-
 [[idle.rules]]
 seconds = 1200
 action = "lock"

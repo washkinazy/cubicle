@@ -1,6 +1,6 @@
 # Bluetooth
 
-Cubicle shows a Bluetooth icon beside the bar controls when BlueZ reports a Bluetooth adapter. The icon indicates whether an adapter is on and whether devices are connected. Hover for details and click to open the Bluetooth panel. Disable the icon and Bluetooth tracking with `bluetooth = false` under `[bar.modules]`, then restart Cubicle.
+Cubicle shows a Bluetooth icon beside the bar controls when BlueZ reports a Bluetooth adapter. The icon indicates whether an adapter is on and whether devices are connected. Hover for details and click to open the Bluetooth panel. Remove `bluetooth` from the bar placement lists and restart Cubicle to stop showing the icon and tracking Bluetooth.
 
 Choose an adapter if you have more than one. Turn Bluetooth on or off, connect or disconnect paired devices, or select **Forget** and confirm to remove a pairing. **Scan** looks for nearby devices for up to 20 seconds. **Stop scan** or closing the panel ends Cubicle's scan. Devices other applications have already discovered can also appear in the list.
 
