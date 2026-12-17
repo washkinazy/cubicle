@@ -9,7 +9,7 @@ use std::{
 use futures::{Stream, StreamExt, stream};
 use tokio::{
     sync::watch,
-    time::{sleep, timeout},
+    time::{Instant, sleep, timeout, timeout_at},
 };
 use zbus::{
     Connection, MatchRule, Message, MessageStream, OwnedVariant,
@@ -221,7 +221,7 @@ async fn refresh(
                 sleep(COALESCE).await;
                 continue;
             }
-            current = timeout(QUERY_TIMEOUT, snapshot(rpc, players, classify)) => current.ok().flatten().unwrap_or_default(),
+            current = snapshot(rpc, players, classify) => current.unwrap_or_default(),
         };
         if changes.has_changed().unwrap_or(true) {
             invalidate(updates);
@@ -274,11 +274,7 @@ fn invalidate(updates: &watch::Sender<Activity>) {
     });
 }
 
-async fn snapshot(
-    bus: &Connection,
-    players: &Mutex<HashSet<OwnedUniqueName>>,
-    classify: bool,
-) -> Option<Activity> {
+async fn player_owners(bus: &Connection) -> Option<(Vec<(String, OwnedUniqueName)>, bool)> {
     let dbus = DBusProxy::new(bus).await.ok()?;
     let reply = bus
         .call_method(Some(BUS), BUS_PATH, Some(BUS), "ListNames", &())
@@ -314,24 +310,41 @@ async fn snapshot(
         .filter_map(|owner| async { owner })
         .collect()
         .await;
+    let complete = owners.len() == name_count;
+    Some((owners, complete))
+}
+
+async fn snapshot(
+    bus: &Connection,
+    players: &Mutex<HashSet<OwnedUniqueName>>,
+    classify: bool,
+) -> Option<Activity> {
+    let deadline = Instant::now() + QUERY_TIMEOUT;
+    let (owners, mut all_known) = timeout_at(deadline, player_owners(bus)).await.ok()??;
     // Authenticate incoming signals as soon as the owners are known. Status
     // is fetched afterward, covering signals received before this install.
     // The name stream was already subscribed, so it invalidates a snapshot
     // if any owner changes while these two phases are in flight.
     *players.lock().unwrap() = owners.iter().map(|(_, owner)| owner.clone()).collect();
-    let mut all_known = owners.len() == name_count;
     let mut activity = Activity::default();
     let mut results = stream::iter(owners)
         .map(|(name, owner)| async move {
-            let playing = playback_status(bus, owner.as_str()).await?;
+            if Instant::now() >= deadline {
+                return None;
+            }
+            let playing = timeout_at(deadline, playback_status(bus, owner.as_str()))
+                .await
+                .ok()??;
             let pause = if playing && classify {
-                classify_player(bus, &name, owner.as_str()).await
+                classify_player(bus, &name, owner.as_str(), deadline).await
             } else {
                 None
             };
             Some((playing, pause))
         })
         .buffer_unordered(8);
+    // Each request shares the snapshot deadline. Keep the successful
+    // results even when a different player fails to answer in time.
     while let Some(result) = results.next().await {
         match result {
             Some((true, pause)) => {
@@ -354,20 +367,30 @@ async fn snapshot(
     Some(activity)
 }
 
-async fn classify_player(bus: &Connection, name: &str, owner: &str) -> Option<PauseReason> {
-    let response = timeout(
-        METADATA_TIMEOUT,
-        bus.call_method(
-            Some(owner),
-            PLAYER_PATH,
-            Some(PROPERTIES),
-            "Get",
-            &(PLAYER, "Metadata"),
-        ),
-    )
-    .await
-    .ok()
-    .and_then(Result::ok);
+async fn classify_player(
+    bus: &Connection,
+    name: &str,
+    owner: &str,
+    deadline: Instant,
+) -> Option<PauseReason> {
+    let now = Instant::now();
+    let response = if now < deadline {
+        timeout_at(
+            deadline.min(now + METADATA_TIMEOUT),
+            bus.call_method(
+                Some(owner),
+                PLAYER_PATH,
+                Some(PROPERTIES),
+                "Get",
+                &(PLAYER, "Metadata"),
+            ),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+    } else {
+        None
+    };
     let url = response.and_then(|response| {
         let body = response.body();
         if body.len() > MAX_METADATA_BYTES {
@@ -515,12 +538,22 @@ mod tests {
     struct TestPlayer {
         status: Arc<AtomicUsize>,
         audio: Arc<AtomicBool>,
+        slow: Option<SlowProperty>,
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum SlowProperty {
+        PlaybackStatus,
+        Metadata,
     }
 
     #[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
     impl TestPlayer {
         #[zbus(property)]
-        fn playback_status(&self) -> &str {
+        async fn playback_status(&self) -> &'static str {
+            if self.slow == Some(SlowProperty::PlaybackStatus) {
+                std::future::pending::<()>().await;
+            }
             match self.status.load(Ordering::Relaxed) {
                 0 => "Stopped",
                 1 => "Paused",
@@ -530,7 +563,10 @@ mod tests {
         }
 
         #[zbus(property)]
-        fn metadata(&self) -> HashMap<&'static str, OwnedVariant> {
+        async fn metadata(&self) -> HashMap<&'static str, OwnedVariant> {
+            if self.slow == Some(SlowProperty::Metadata) {
+                std::future::pending::<()>().await;
+            }
             let url = if self.audio.load(Ordering::Relaxed) {
                 "file:///fixture/track.flac"
             } else {
@@ -544,9 +580,17 @@ mod tests {
         name: &str,
         status: Arc<AtomicUsize>,
         audio: Arc<AtomicBool>,
+        slow: Option<SlowProperty>,
     ) -> Connection {
         Builder::session()
-            .serve_at(PLAYER_PATH, TestPlayer { status, audio })
+            .serve_at(
+                PLAYER_PATH,
+                TestPlayer {
+                    status,
+                    audio,
+                    slow,
+                },
+            )
             .name(name)
             .build()
             .await
@@ -597,6 +641,7 @@ mod tests {
             "org.mpris.MediaPlayer2.CubiclePrimary",
             primary_status.clone(),
             primary_audio.clone(),
+            None,
         )
         .await;
         let (activity_tx, mut activity) = watch::channel(Activity::default());
@@ -637,6 +682,7 @@ mod tests {
             "org.mpris.MediaPlayer2.CubicleSecond",
             second_status.clone(),
             Arc::new(AtomicBool::new(false)),
+            None,
         )
         .await;
         wait_media(&mut activity, Some(true), Some(PauseReason::Video)).await;
@@ -651,6 +697,27 @@ mod tests {
         signal_playback(&primary, HashMap::new(), vec!["PlaybackStatus"]).await;
         wait_media(&mut activity, Some(false), None).await;
         primary.close().await.unwrap();
+
+        // An unanswered PlaybackStatus must not discard the other player's
+        // confirmed Playing state, even if its Metadata also times out.
+        let stalled = test_player(
+            "org.mpris.MediaPlayer2.CubicleStalled",
+            Arc::new(AtomicUsize::new(2)),
+            Arc::new(AtomicBool::new(false)),
+            Some(SlowProperty::PlaybackStatus),
+        )
+        .await;
+        let browser = test_player(
+            "org.mpris.MediaPlayer2.CubicleBrowser",
+            Arc::new(AtomicUsize::new(2)),
+            Arc::new(AtomicBool::new(false)),
+            Some(SlowProperty::Metadata),
+        )
+        .await;
+        wait_media(&mut activity, Some(true), Some(PauseReason::Media)).await;
+        browser.close().await.unwrap();
+        stalled.close().await.unwrap();
+        wait_media(&mut activity, Some(false), None).await;
         observer.abort();
     }
 }
