@@ -222,12 +222,15 @@ fn device_selection<'a, T>(
     enabled: bool,
     theme: &'a Theme,
 ) -> Element<'a, Action> {
-    if choices.len() < 2 || !enabled {
-        let name = choices
-            .iter()
-            .find(|choice| choice.name == current.name)
-            .map_or_else(|| current.name.to_string(), |choice| choice.label.clone());
+    let selected = choices.iter().find(|choice| choice.name == current.name);
+    let current_name = || format!("Current: {}", current.name);
+    if !enabled || !choices.iter().any(|choice| choice.name != current.name) {
+        let name = selected.map_or_else(current_name, |choice| choice.label.clone());
         return detail(name, theme).into();
+    }
+    let mut rows = Column::new().spacing(2);
+    if selected.is_none() {
+        rows = rows.push(detail(current_name(), theme));
     }
     let choices = choices.iter().map(|choice| {
         let selected = choice.name == current.name;
@@ -243,7 +246,7 @@ fn device_selection<'a, T>(
             theme,
         )
     });
-    Column::with_children(choices).spacing(2).into()
+    rows.extend(choices).into()
 }
 
 fn detail<'a>(label: impl Into<String>, theme: &Theme) -> iced::widget::Text<'a> {
@@ -293,4 +296,24 @@ fn action_button<'a>(
     .interaction(mouse::Interaction::Pointer)
     .on_press(action)
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_selectable_device_is_offered_when_current_monitor_is_filtered_out() {
+        let current = Device {
+            name: "speaker.monitor".into(),
+            state: false,
+        };
+        let choices = [DeviceChoice {
+            name: "microphone".into(),
+            label: "Microphone".into(),
+        }];
+        let theme = Theme::default();
+        let selection = device_selection(Direction::Input, &current, &choices, true, &theme);
+        assert_eq!(selection.as_widget().children().len(), 2);
+    }
 }
