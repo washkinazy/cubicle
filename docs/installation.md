@@ -37,3 +37,9 @@ systemctl --user enable --now cubicle.service
 The installer leaves the service's enabled and running state alone. After an upgrade, reload its definition and restart the running service with `systemctl --user daemon-reload` and `systemctl --user restart cubicle.service`.
 
 For a compositor session launched without systemd supervision, run `~/.local/bin/cubicle run` directly or add that executable to your compositor's startup configuration. Pick one launch method per session.
+
+### Check niri startup
+
+Use `niri-session` or the niri desktop entry to start a systemd-managed niri session. Run `systemctl --user status niri.service graphical-session.target cubicle.service` from inside the session to distinguish a disabled Cubicle service from a failed start. Run `cubicle doctor` to check the current display's workspace socket and Wayland capabilities. [niri session integration](https://niri-wm.github.io/niri/Integrating-niri.html)
+
+When switching to Cubicle, remove overlapping autostarts for any features it will own. A second bar duplicates the panel, a second idle daemon can issue independent lock and suspend actions, and Gammastep can already hold the exclusive gamma control needed for Night Light. Disable Cubicle's notification service if Mako will continue to own notifications. For standalone niri, `spawn-at-startup "cubicle" "run"` starts Cubicle directly. [niri startup configuration](https://niri-wm.github.io/niri/Configuration%3A-Miscellaneous.html)
