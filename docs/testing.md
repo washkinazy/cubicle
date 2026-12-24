@@ -1,6 +1,6 @@
 # Panel smoke test
 
-Run this in a disposable or nested Umbriel or niri session with session D-Bus. Use the executable built by `cargo build --locked`.
+Run this in a disposable Umbriel, niri, or Hyprland session with an isolated session bus for the D-Bus checks. Use the executable built by `cargo build --locked`.
 
 ```sh
 config_dir=$(mktemp -d)
@@ -29,9 +29,13 @@ python3 scripts/smoke-compositor.py umbriel target/debug/cubicle --render-node /
 
 The niri check requires Weston and Mesa software rendering. Umbriel needs an accessible graphics render node even on a headless output. Select the render node for your machine. The checks below cover additional features and hardware-dependent behavior.
 
+## Disposable Hyprland sessions
+
+Run the panel, session menu, and idle checks below in a nested Hyprland session. Start Hyprland under a disposable niri or other nested Wayland compositor, with temporary XDG paths and access to a GPU render node. An exercised setup ran Hyprland 0.57.2 under nested niri with a headless Weston parent. Inside Hyprland, run `cubicle doctor` and check that it identifies Hyprland workspace IPC for the child display.
+
 ## Session menu smoke test
 
-In disposable Umbriel and niri sessions, check that the Session button stays at the right end of the bar with an empty or populated tray. Click it and check that the popup opens into the screen from the bar edge. Escape and an outside click should dismiss it. Run `cubicle session` on an isolated session bus and confirm that the same actions appear in a centered overlay. Use fixture power commands or disposable compositor sessions when testing the actions.
+In disposable Umbriel, niri, and Hyprland sessions, check that the Session button stays at the right end of the bar with an empty or populated tray. Click it and check that the popup opens into the screen from the bar edge. Escape and an outside click should dismiss it. Run `cubicle session` on an isolated session bus and confirm that the same actions appear in a centered overlay. Use fixture power commands or disposable compositor sessions when testing the actions. In Hyprland, cancel the Log out confirmation and verify the session stays open, then confirm and verify the child compositor exits.
 
 ## File reload and panel snapshots
 
@@ -53,7 +57,7 @@ Run in a disposable nested session. Give Cubicle a short idle rule whose `comman
 
 Turn on Keep awake before the next timeout. Verify that the rule stays paused. Turn Keep awake off and check that a fresh timeout elapses before the next idle marker. Right-click the control to try the timed preset.
 
-Enable the named schedule with short test delays and an isolated test locker. In both Umbriel and niri, verify blanking, then locking after the specified delay. Activity during the delay should restore display power and restart the schedule. Check fullscreen protection and confirm that toggling manual Keep Awake works independently. Use fixture media and fake suspend commands for power action tests.
+Enable the named schedule with short test delays and an isolated test locker. In Umbriel, niri, and Hyprland, verify blanking, then locking after the specified delay. Activity during the delay should restore display power and restart the schedule. Check fullscreen protection and confirm that toggling manual Keep Awake works independently. Use fixture media and fake suspend commands for power action tests.
 
 ## Isolated tray and media tests
 
@@ -67,7 +71,7 @@ dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo test --locked mpris_sig
 
 ## Lock screen smoke test
 
-Run in disposable nested Umbriel and niri sessions with an isolated PAM test account. Use a temporary Cubicle config with the default lock screen and a fixture image in `wallpaper.toml`. Run `cubicle --config PATH lock-screen` from inside each nested session.
+Run in disposable Umbriel, niri, and Hyprland sessions with an isolated PAM test account. Use a temporary Cubicle config with the default lock screen and a fixture image in `wallpaper.toml`. Run `cubicle --config PATH lock-screen` from inside each nested session.
 
 1. Check that the lock covers every output and the password field masks input. Add or remove an output while locked.
 2. Check that the clock displays the same time format as the bar, including its seconds and 12-hour or 24-hour settings.

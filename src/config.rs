@@ -65,6 +65,7 @@ pub enum Backend {
     Auto,
     Umbriel,
     Niri,
+    Hyprland,
     None,
 }
 

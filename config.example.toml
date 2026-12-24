@@ -1,7 +1,7 @@
 # Install this file and the bundled themes with `cubicle init`.
 
 [compositor]
-# auto, umbriel, niri, or none. "none" enables the bar without workspace IPC.
+# auto, umbriel, niri, hyprland, or none. "none" enables the bar without workspace IPC.
 backend = "auto"
 
 [bar]

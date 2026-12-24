@@ -27,7 +27,7 @@ game_app_ids = [] # Add the exact Wayland app IDs of games to keep awake.
 
 All three timers count from the start of inactivity. This example blanks at 15 minutes, locks at 16 minutes, and suspends at 30 minutes. Set `lock_seconds` below, above, or equal to `blank_seconds` to choose when locking is due. Omit any timer to disable its action. Suspend always waits for lock confirmation, including when the lock timer is omitted. Screen power comes back when you return to the session.
 
-Cubicle uses the native display-power controls on both Umbriel and niri. This follows the timeout and resume model used by swayidle and Hypridle. [swayidle manual](https://github.com/swaywm/swayidle/blob/master/swayidle.1.scd) · [Hypridle configuration examples](https://wiki.hypr.land/hypr-ecosystem/user/hypridle/)
+Cubicle uses the native display-power controls on Umbriel, niri, and Hyprland. This follows the timeout and resume model used by swayidle and Hypridle. [swayidle manual](https://github.com/swaywm/swayidle/blob/master/swayidle.1.scd) · [Hypridle configuration examples](https://wiki.hypr.land/hypr-ecosystem/user/hypridle/)
 
 ## Automatic Keep Awake
 

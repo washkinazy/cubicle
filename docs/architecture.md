@@ -32,7 +32,7 @@ Add shell features under `components/` and wire their subscriptions and surfaces
 
 ## Compositors
 
-The workspace view consumes normalized workspace state and sends an activation request through the selected adapter. The adapters subscribe to [Umbriel IPC](https://docs.noctalia.dev/umbriel/ipc/) or [niri IPC](https://docs.rs/niri-ipc/latest/niri_ipc/). Each adapter translates events and uses a separate connection for activation. To add another compositor, implement its workspace stream and activation mapping behind this boundary. A compositor with layer shell can run the clock and tray with `compositor.backend = "none"`.
+The workspace view consumes normalized workspace state and sends an activation request through the selected adapter. The [Umbriel](https://docs.noctalia.dev/umbriel/ipc/) and [niri](https://docs.rs/niri-ipc/latest/niri_ipc/) adapters translate workspace events directly. The [Hyprland adapter](https://wiki.hypr.land/ipc/) coalesces workspace and monitor events and refreshes workspace state on demand. Activation uses a separate request connection. To add another compositor, implement its workspace stream and activation mapping behind this boundary. A compositor with layer shell can run the clock and tray with `compositor.backend = "none"`.
 
 ## Tray
 

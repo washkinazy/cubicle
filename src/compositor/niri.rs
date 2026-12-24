@@ -18,6 +18,7 @@ pub(super) fn display_connection(display: &Path) -> Option<Connection> {
         backend: Backend::Niri,
         path,
         expected_peer: Some(peer),
+        hyprland: None,
     })
 }
 
