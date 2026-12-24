@@ -63,7 +63,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
         shell: bash
         run: |
-          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+          if ! git -c safe.directory="$GITHUB_WORKSPACE" merge-base --is-ancestor HEAD refs/remotes/origin/main; then
             printf 'Release %s must point to a commit in the history of main.\n' "$RELEASE_TAG" >&2
             exit 1
           fi
