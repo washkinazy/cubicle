@@ -1,9 +1,6 @@
 mod resource;
 
-use std::{
-    env, ffi::OsStr, fs, os::unix::fs::PermissionsExt, path::Path, sync::mpsc, thread,
-    time::Duration,
-};
+use std::{env, ffi::OsStr, fs, os::unix::fs::PermissionsExt, path::Path, time::Duration};
 
 use tokio::time::timeout;
 use zbus::{Connection, fdo::DBusProxy};
@@ -92,24 +89,9 @@ pub(crate) fn run(path: &Path, default_path: bool, measurement: Measurement) -> 
 }
 
 fn inspect_wayland(config: &Config) {
-    // Registry round trips are synchronous. Keep a slow or stalled peer from
-    // holding up diagnostics for audio, hardware, or D-Bus.
-    let (sender, receiver) = mpsc::sync_channel(1);
-    let thread = thread::Builder::new()
-        .name("cubicle-wayland-probe".into())
-        .spawn(move || {
-            let result = wayland::inspect()
-                .map(|(_, protocols)| protocols)
-                .map_err(|error| error.to_string());
-            let _ = sender.send(result);
-        });
-    match thread {
-        Ok(_) => match receiver.recv_timeout(PROBE_TIMEOUT) {
-            Ok(Ok(protocols)) => print_protocols(&protocols, config),
-            Ok(Err(error)) => println!("Wayland: unavailable ({error})"),
-            Err(_) => println!("Wayland: registry probe did not complete"),
-        },
-        Err(error) => println!("Wayland: could not start registry probe ({error})"),
+    match wayland::inspect() {
+        Ok((_, protocols)) => print_protocols(&protocols, config),
+        Err(error) => println!("Wayland: unavailable ({error})"),
     }
 }
 

@@ -1,0 +1,38 @@
+name: Compositor smoke
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/compositor-smoke.yml
+      - Cargo.lock
+      - Cargo.toml
+      - scripts/smoke-compositor.py
+      - src/**
+
+permissions:
+  contents: read
+
+jobs:
+  niri:
+    name: niri in headless Weston
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: docker.io/library/archlinux@sha256:4d20337386fe97f8da4f9815250ea19adbb813db31a8e2cf47d9c8dceefd6c7b
+    steps:
+      - name: Install test and build dependencies
+        run: |
+          pacman -Syu --needed --noconfirm ca-certificates gcc git libxkbcommon \
+            mesa niri pkgconf python rust ttf-dejavu weston xdg-desktop-portal-gtk
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build Cubicle
+        run: cargo build --locked
+      - name: Check native workspace IPC and bar mapping
+        run: |
+          useradd --no-create-home cubicle-smoke
+          runuser --user cubicle-smoke -- python3 scripts/smoke-compositor.py niri target/debug/cubicle
