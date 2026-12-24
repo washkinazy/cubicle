@@ -76,7 +76,7 @@ pub(crate) fn run(path: &Path, default_path: bool, measurement: Measurement) -> 
         if discovery.output_power_available() {
             println!("Idle display blanking: matching compositor IPC socket found");
         } else {
-            println!("Idle display blanking: no matching Umbriel or niri IPC socket found");
+            println!("Idle display blanking: no matching compositor IPC socket found");
         }
     }
     inspect_buses(&config)?;

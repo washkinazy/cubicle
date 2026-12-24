@@ -27,7 +27,7 @@ The desktop entry identifies Cubicle when it requests automatic Night Light loca
 
 ## Start with your Wayland session
 
-In a systemd-managed Umbriel or niri session, enable the service from a terminal in that session. It uses the compositor's published Wayland environment, restarts Cubicle if it exits unexpectedly, and stops with the graphical session. [Umbriel session startup](https://docs.noctalia.dev/umbriel/getting-started/) · [niri sessions](https://niri-wm.github.io/niri/Getting-Started.html)
+In a systemd-managed Umbriel, niri, or Hyprland session, enable the service from a terminal in that session. It uses the compositor's published Wayland environment, restarts Cubicle if it exits unexpectedly, and stops with the graphical session. [Umbriel session startup](https://docs.noctalia.dev/umbriel/getting-started/) · [niri sessions](https://niri-wm.github.io/niri/Getting-Started.html)
 
 ```sh
 systemctl --user daemon-reload
@@ -43,3 +43,17 @@ For a compositor session launched without systemd supervision, run `~/.local/bin
 Use `niri-session` or the niri desktop entry to start a systemd-managed niri session. Run `systemctl --user status niri.service graphical-session.target cubicle.service` from inside the session to distinguish a disabled Cubicle service from a failed start. Run `cubicle doctor` to check the current display's workspace socket and Wayland capabilities. [niri session integration](https://niri-wm.github.io/niri/Integrating-niri.html)
 
 When switching to Cubicle, remove overlapping autostarts for any features it will own. A second bar duplicates the panel, a second idle daemon can issue independent lock and suspend actions, and Gammastep can already hold the exclusive gamma control needed for Night Light. Disable Cubicle's notification service if Mako will continue to own notifications. For standalone niri, `spawn-at-startup "cubicle" "run"` starts Cubicle directly. [niri startup configuration](https://niri-wm.github.io/niri/Configuration%3A-Miscellaneous.html)
+
+### Hyprland
+
+Use the same user service when your Hyprland session starts `graphical-session.target` and publishes its Wayland environment to systemd. UWSM provides this setup, and recent Hyprland also supports native systemd integration. Start the service after `WAYLAND_DISPLAY` and `HYPRLAND_INSTANCE_SIGNATURE` are set for the current session. [Hyprland systemd integration](https://wiki.hypr.land/configuring/extra/systemd/) · [UWSM](https://wiki.hypr.land/useful-utilities/uwsm/)
+
+For standalone Hyprland, add one launch command to the compositor config. The Lua form belongs in `hyprland.lua`.
+
+```lua
+hl.on("hyprland.start", function()
+    hl.exec_cmd("~/.local/bin/cubicle run")
+end)
+```
+
+Use `exec-once = ~/.local/bin/cubicle run` in older `hyprland.conf` files. [Hyprland autostart](https://wiki.hypr.land/configuring/core/autostart/)

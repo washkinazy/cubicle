@@ -1,6 +1,6 @@
 # Cubicle
 
-Cubicle is a modular Wayland shell written in Rust. The first surface is a panel with clickable workspaces on the left, a local clock and calendar in the center, and a StatusNotifier system tray on the right. Workspace support is available for Umbriel and niri.
+Cubicle is a modular Wayland shell written in Rust. The first surface is a panel with clickable workspaces on the left, a local clock and calendar in the center, and a StatusNotifier system tray on the right. Workspace support is available for Umbriel, niri, and Hyprland.
 
 Open the speaker button to adjust volume, microphone gain and mute, and choose default audio devices. [Audio panel](docs/audio.md)
 
@@ -14,7 +14,7 @@ The bar shows NetworkManager status and opens a native Wi-Fi panel. See [network
 
 Cubicle's idle manager provides **Keep Awake** in Control Center and optional timers for display blanking, lock, and suspend. Fullscreen windows, media, and configured game IDs can pause the timers automatically. See [idle management and Keep Awake](docs/idle.md).
 
-The built-in lock screen shows your wallpaper, the bar clock format, and a password field. Set up a compatible system PAM password policy and bind `cubicle lock` in Umbriel or niri. [Lock screen setup](docs/lock-screen.md)
+The built-in lock screen shows your wallpaper, the bar clock format, and a password field. Set up a compatible system PAM password policy and bind `cubicle lock` in Umbriel, niri, or Hyprland. [Lock screen setup](docs/lock-screen.md)
 
 Use the button past the tray or bind `cubicle session` to open the menu for locking, suspending, restarting, logging out, and shutting down. [Session menu](docs/session.md)
 
@@ -57,7 +57,7 @@ Open a GitHub pull request into `main` from a feature branch. Run `just prepare-
 just install
 ```
 
-The installer builds a release binary into `~/.local/bin`, adds the initial config and any missing bundled themes, and installs the shell and lock screen user units and the Cubicle desktop entry. It runs as your own user. See [installation and startup](docs/installation.md) to enable the service in Umbriel or niri.
+The installer builds a release binary into `~/.local/bin`, adds the initial config and any missing bundled themes, and installs the shell and lock screen user units and the Cubicle desktop entry. It runs as your own user. See [installation and startup](docs/installation.md) to enable the service in Umbriel, niri, or Hyprland.
 
 **Optional runtime dependency.** GeoClue is required for automatic Night Light location. Its package is `geoclue2` on Fedora and `geoclue-2.0` on Debian and Ubuntu. `just install` warns if it cannot find GeoClue and continues the installation. [Night Light setup](docs/display.md#follow-sunset-and-sunrise)
 

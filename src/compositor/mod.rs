@@ -1,3 +1,4 @@
+mod hyprland;
 mod niri;
 mod umbriel;
 
@@ -36,6 +37,7 @@ pub struct Workspace {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     Niri(u64),
+    Hyprland(String),
     Umbriel { index: u32, output: Option<String> },
 }
 
@@ -44,6 +46,7 @@ pub struct Connection {
     backend: Backend,
     path: PathBuf,
     expected_peer: Option<UCred>,
+    hyprland: Option<hyprland::Sockets>,
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -52,6 +55,7 @@ pub struct Discovery {
     display: Option<PathBuf>,
     niri: Option<PathBuf>,
     umbriel: Option<PathBuf>,
+    hyprland: Option<hyprland::Location>,
 }
 
 impl Discovery {
@@ -75,6 +79,7 @@ impl Discovery {
             display,
             niri: ipc_path("NIRI_SOCKET"),
             umbriel: ipc_path("UMBRIEL_SOCKET"),
+            hyprland: hyprland::Location::from_env(),
         }
     }
 
@@ -86,6 +91,21 @@ impl Discovery {
         self.current_display_connection().is_ok()
     }
 
+    pub(crate) fn requires_logout_confirmation(&self) -> bool {
+        self.current_display_connection()
+            .is_ok_and(|connection| connection.backend == Backend::Hyprland)
+    }
+
+    fn hyprland_connection(&self, display: &Path) -> Option<Connection> {
+        let sockets = self.hyprland.as_ref()?.sockets(display)?;
+        Some(Connection {
+            backend: Backend::Hyprland,
+            path: sockets.command.clone(),
+            expected_peer: None,
+            hyprland: Some(sockets),
+        })
+    }
+
     fn current_display_connection(&self) -> io::Result<Connection> {
         // Power and logout always target the current display, including when
         // workspace IPC was explicitly directed to a different socket.
@@ -94,11 +114,12 @@ impl Discovery {
             .as_deref()
             .filter(|display| is_socket(display))
             .and_then(|display| match self.backend {
-                Backend::Auto => {
-                    niri::display_connection(display).or_else(|| umbriel_sibling(display))
-                }
+                Backend::Auto => niri::display_connection(display)
+                    .or_else(|| umbriel_sibling(display))
+                    .or_else(|| self.hyprland_connection(display)),
                 Backend::Niri => niri::display_connection(display),
                 Backend::Umbriel => umbriel_sibling(display),
+                Backend::Hyprland => self.hyprland_connection(display),
                 Backend::None => None,
             });
         connection.ok_or_else(|| {
@@ -111,6 +132,9 @@ impl Discovery {
 
     pub(crate) async fn set_outputs_powered(&self, powered: bool) -> io::Result<()> {
         let connection = self.current_display_connection()?;
+        if let Some(sockets) = &connection.hyprland {
+            return sockets.set_outputs_powered(powered).await;
+        }
         let request = match connection.backend {
             Backend::Niri => niri::set_outputs_powered(powered),
             Backend::Umbriel => umbriel::set_outputs_powered(powered),
@@ -121,8 +145,14 @@ impl Discovery {
             .await
     }
 
-    pub(crate) async fn logout(&self) -> io::Result<()> {
+    pub(crate) async fn logout(&self, confirmed: bool) -> io::Result<()> {
         let connection = self.current_display_connection()?;
+        if let Some(sockets) = &connection.hyprland {
+            if !confirmed {
+                return Err(io::Error::other("Hyprland logout requires confirmation"));
+            }
+            return sockets.logout().await;
+        }
         let request = match connection.backend {
             Backend::Niri => niri::logout(),
             Backend::Umbriel => umbriel::logout(),
@@ -155,7 +185,7 @@ impl Discovery {
                     .then(|| Connection::new(Backend::Umbriel, path.clone())),
                 None => self.display.as_deref().and_then(umbriel_sibling),
             },
-            Backend::Auto => self.current_display_connection().ok(),
+            Backend::Auto | Backend::Hyprland => self.current_display_connection().ok(),
             Backend::None => None,
         }
     }
@@ -173,6 +203,7 @@ impl Connection {
             backend,
             path,
             expected_peer: None,
+            hyprland: None,
         }
     }
 
@@ -203,6 +234,9 @@ impl Connection {
     }
 
     pub async fn activate(self, target: Target) -> io::Result<()> {
+        if let (Some(sockets), Target::Hyprland(selector)) = (&self.hyprland, &target) {
+            return sockets.activate(selector).await;
+        }
         let request = match target {
             Target::Niri(id) if self.backend == Backend::Niri => niri::activate(id),
             Target::Umbriel { index, output } if self.backend == Backend::Umbriel => {
@@ -214,6 +248,9 @@ impl Connection {
     }
 
     async fn receive(&self, sender: &mut futures::channel::mpsc::Sender<Update>) -> io::Result<()> {
+        if let Some(sockets) = &self.hyprland {
+            return sockets.receive(self, sender).await;
+        }
         let request = match self.backend {
             Backend::Niri => niri::subscribe(),
             Backend::Umbriel => umbriel::subscribe(),
@@ -418,6 +455,7 @@ mod tests {
             display: display.map(Path::to_owned),
             niri: None,
             umbriel: None,
+            hyprland: None,
         }
     }
 
@@ -589,6 +627,7 @@ mod tests {
             backend: Backend::Niri,
             path,
             expected_peer: Some(expected),
+            hyprland: None,
         };
         let serve = async {
             let (mut socket, _) = listener.accept().await.unwrap();

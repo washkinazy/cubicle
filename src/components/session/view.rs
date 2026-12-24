@@ -16,10 +16,15 @@ pub(crate) const HEIGHT: u32 = 278;
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     Run(Action),
+    CancelLogout,
     Close,
 }
 
-pub(crate) fn view(theme: &Theme, failed: Option<Action>) -> Element<'_, Message> {
+pub(crate) fn view(
+    theme: &Theme,
+    failed: Option<Action>,
+    confirm_logout: bool,
+) -> Element<'_, Message> {
     let mut menu = column![
         row![
             text("Session")
@@ -33,6 +38,23 @@ pub(crate) fn view(theme: &Theme, failed: Option<Action>) -> Element<'_, Message
         .align_y(Alignment::Center)
     ]
     .spacing(6);
+
+    if confirm_logout {
+        menu = menu
+            .push(text("Log out of this Hyprland session?").size(fonts::standard_size(14)))
+            .push(
+                row![
+                    button("Cancel")
+                        .style(style::control(theme, false))
+                        .on_press(Message::CancelLogout),
+                    button("Log out")
+                        .style(style::control(theme, true))
+                        .on_press(Message::Run(Action::LogoutConfirmed)),
+                ]
+                .spacing(6),
+            );
+        return panel(theme, menu);
+    }
 
     if let Some(action) = failed {
         menu = menu.push(text(format!("{} failed", label(action))).size(fonts::standard_size(13)));
@@ -54,6 +76,10 @@ pub(crate) fn view(theme: &Theme, failed: Option<Action>) -> Element<'_, Message
         );
     }
 
+    panel(theme, menu)
+}
+
+fn panel<'a>(theme: &'a Theme, menu: iced::widget::Column<'a, Message>) -> Element<'a, Message> {
     container(scrollable(menu.width(Length::Fill)))
         .width(Length::Fill)
         .height(Length::Fill)
@@ -67,7 +93,7 @@ fn label(action: Action) -> &'static str {
         Action::Lock => "Lock",
         Action::Suspend => "Suspend",
         Action::Restart => "Restart",
-        Action::Logout => "Log out",
+        Action::Logout | Action::LogoutConfirmed => "Log out",
         Action::Shutdown => "Shut down",
     }
 }

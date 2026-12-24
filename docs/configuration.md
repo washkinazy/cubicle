@@ -8,7 +8,7 @@ The running shell reloads the selected theme, clock formatting, bar padding, and
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `compositor.backend` | `"auto"` | Detect Umbriel or niri from the session sockets. Select `"umbriel"`, `"niri"`, or `"none"` explicitly as needed. With `"none"`, workspace IPC is disabled. |
+| `compositor.backend` | `"auto"` | Detect Umbriel, niri, or Hyprland from the session sockets. Select `"umbriel"`, `"niri"`, `"hyprland"`, or `"none"` explicitly as needed. With `"none"`, workspace IPC is disabled. |
 | `bar.position` | `"top"` | Screen edge. Also accepts `"bottom"`. |
 | `bar.height` | `36` | Height in logical pixels, from 28 to 128. |
 | `bar.reserve_space` | `true` | Reserve the bar's height in the compositor's usable area. |
@@ -34,7 +34,7 @@ The running shell reloads the selected theme, clock formatting, bar padding, and
 | `idle.enabled` | `true` | Enable idle tracking, the Keep Awake control, and configured idle rules. |
 | `idle.status_seconds` | `300` | Show Idle after this many inactive seconds, from 1 to 86400. |
 | `idle.keep_awake_minutes` | `30` | Duration of the timed Keep awake preset, from 1 to 1440 minutes. |
-| `idle.timers.blank_seconds` | Unset | Turn displays off after 1–86400 seconds of inactivity on Umbriel or niri. |
+| `idle.timers.blank_seconds` | Unset | Turn displays off after 1–86400 seconds of inactivity on Umbriel, niri, or Hyprland. |
 | `idle.timers.lock_seconds` | Unset | Lock after 1–86400 seconds of inactivity. Requires a configured locker. |
 | `idle.timers.suspend_seconds` | Unset | Suspend after 1–86400 seconds of inactivity and lock confirmation. |
 | `idle.timers.lock_after_blank_seconds` | Unset | Compatibility setting for v0.3.0 configs. Lock 0–86400 seconds after blanking succeeds. Requires `blank_seconds` and a locker. Set either this or `lock_seconds`. In this mode, `suspend_seconds` must be at least the sum of the blank deadline and lock delay. |
@@ -87,6 +87,8 @@ The bar accepts `launcher`, `workspaces`, `clock`, `control-center`, `audio`, `b
 Existing `[bar.modules]` and `[modules]` boolean layouts still work. Replace the whole legacy table when adopting placement lists. Previous configs can still use `[clock]` or inline theme values. Use `[bar.clock]` for clock options and set `theme.file` to a palette in `themes/` when migrating.
 
 With `backend = "auto"`, Cubicle looks for the standard IPC socket beside the Wayland display socket. For niri, it derives `niri.<display>.<pid>.sock` from the display socket's peer process and checks that IPC comes from the same process and user. This works with an unset or stale `NIRI_SOCKET`. For Umbriel, Cubicle looks for `umbriel-<display>.sock` in the display directory. To use a custom IPC socket for workspaces, including when Wayland is supplied through an inherited file descriptor, select the compositor explicitly and set `NIRI_SOCKET` or `UMBRIEL_SOCKET`. Display power and logout still require IPC for the current named Wayland display.
+
+Hyprland uses `HYPRLAND_INSTANCE_SIGNATURE` and its standard command and event sockets under `$XDG_RUNTIME_DIR/hypr/`. Both automatic and explicit Hyprland selection require a named Wayland socket and the matching instance lock record. Normal workspaces appear in the bar. Special workspaces stay in Hyprland's scratchpad workflow. [Hyprland IPC](https://wiki.hypr.land/ipc/)
 
 ## Theme files
 

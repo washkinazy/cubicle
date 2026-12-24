@@ -256,6 +256,7 @@ struct App {
     session: session::Service,
     session_action: Option<SessionAction>,
     session_error: Option<session::Action>,
+    session_confirm_logout: bool,
     notifications: notifications::Notifications,
     idle: Option<idle::Service>,
     night_light: Option<night_light::Service>,
@@ -339,6 +340,7 @@ impl App {
             session,
             session_action: None,
             session_error: None,
+            session_confirm_logout: false,
             notifications,
             idle,
             night_light,
@@ -695,7 +697,19 @@ impl App {
             {
                 match message {
                     session::view::Message::Close => return self.close_tool(),
-                    session::view::Message::Run(action) if self.session_action.is_none() => {
+                    session::view::Message::CancelLogout => self.session_confirm_logout = false,
+                    session::view::Message::Run(session::Action::Logout)
+                        if self.session_action.is_none()
+                            && self.session.needs_logout_confirmation() =>
+                    {
+                        self.session_error = None;
+                        self.session_confirm_logout = true;
+                    }
+                    session::view::Message::Run(action)
+                        if self.session_action.is_none()
+                            && (action == session::Action::LogoutConfirmed)
+                                == self.session_confirm_logout =>
+                    {
                         self.session_error = None;
                         self.session_action = Some(SessionAction::Closing {
                             window,
@@ -1165,6 +1179,9 @@ impl App {
 
     fn take_tool(&mut self) -> Option<(Id, Task<Message>)> {
         let (id, tool) = self.tool.take()?;
+        if tool.is_session() {
+            self.session_confirm_logout = false;
+        }
         if tool == Tool::Clipboard
             && let Some(clipboard) = &mut self.clipboard
         {
@@ -1284,8 +1301,12 @@ impl App {
                     }
                 }
                 Tool::SessionBar | Tool::SessionCentered => {
-                    return session::view::view(&self.theme, self.session_error)
-                        .map(move |message| Message::SessionMenu(id, message));
+                    return session::view::view(
+                        &self.theme,
+                        self.session_error,
+                        self.session_confirm_logout,
+                    )
+                    .map(move |message| Message::SessionMenu(id, message));
                 }
             }
         }

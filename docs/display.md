@@ -39,6 +39,14 @@ In niri, add this to your `binds` block.
 Mod+Shift+G repeat=false hotkey-overlay-title="Toggle Night Light" { spawn "cubicle" "night-light" "toggle"; }
 ```
 
+In Hyprland, add the Lua binding to `hyprland.lua`.
+
+```lua
+hl.bind("SUPER + SHIFT + G", hl.dsp.exec_cmd("cubicle night-light toggle"))
+```
+
+For hyprlang in `hyprland.conf`, use `bind = SUPER SHIFT, G, exec, cubicle night-light toggle`.
+
 ### Follow sunset and sunrise
 
 Use `[night_light.solar]` in place of `[night_light.schedule]` to apply warmth between sunset and sunrise. Set `source = "geoclue"` to get an approximate location from the system GeoClue service.

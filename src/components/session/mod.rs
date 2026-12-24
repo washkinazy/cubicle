@@ -21,6 +21,7 @@ pub(crate) enum Action {
     Suspend,
     Restart,
     Logout,
+    LogoutConfirmed,
     Shutdown,
 }
 
@@ -28,14 +29,20 @@ pub(crate) enum Action {
 pub(crate) struct Service {
     idle: idle::PowerActions,
     compositor: Discovery,
+    confirm_logout: bool,
 }
 
 impl Service {
     pub(crate) fn new(config: &Config, discovery: Discovery, named_wayland_display: bool) -> Self {
         Self {
             idle: idle::PowerActions::new(config, named_wayland_display),
+            confirm_logout: discovery.requires_logout_confirmation(),
             compositor: discovery,
         }
+    }
+
+    pub(crate) fn needs_logout_confirmation(&self) -> bool {
+        self.confirm_logout
     }
 
     pub(crate) async fn perform(self, action: Action) -> Result<(), String> {
@@ -51,9 +58,9 @@ impl Service {
                 .await
                 .map_err(|error| error.to_string()),
             Action::Restart => request_system_power("reboot").await,
-            Action::Logout => self
+            Action::Logout | Action::LogoutConfirmed => self
                 .compositor
-                .logout()
+                .logout(action == Action::LogoutConfirmed)
                 .await
                 .map_err(|error| error.to_string()),
             Action::Shutdown => request_system_power("poweroff").await,
