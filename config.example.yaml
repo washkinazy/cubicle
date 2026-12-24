@@ -22,6 +22,15 @@ bar:
     show_seconds: false
     # use_24_hour: false # Show the time with AM or PM.
 
+appearance:
+  # Background transparency from 0 (opaque) to 100 (transparent).
+  # Text, icons, interactive controls, and the lock screen stay opaque.
+  transparency:
+    bar: 0
+    osd: 0
+    notifications: 0
+    panels: 0
+
 osd:
   # Overlays and their event sources are enabled by default.
   # enabled: false
@@ -35,6 +44,8 @@ osd:
 notifications:
   # Takes desktop notifications if the session has no other notification daemon.
   # enabled: false
+  # follow-bar or top-left, top-center, top-right, bottom-left, bottom-center, bottom-right.
+  placement: "follow-bar"
   timeout_ms: 5000
   history_limit: 50
   do_not_disturb: false

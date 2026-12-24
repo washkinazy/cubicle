@@ -4,6 +4,7 @@ Cubicle takes desktop notifications from applications over the session D-Bus whe
 
 ```yaml
 notifications:
+  placement: "follow-bar"
   timeout_ms: 5000
   history_limit: 50
   do_not_disturb: false
@@ -12,6 +13,8 @@ notifications:
 If another service already owns `org.freedesktop.Notifications`, Cubicle leaves it in control and reports the conflict in the history panel. Restart Cubicle after releasing that name. To switch back, disable Cubicle notifications, restart Cubicle, and start the previous daemon.
 
 Open **Notifications** through **Controls** or place `notifications` directly in the bar. You can also bind `cubicle notifications` to a compositor shortcut. The history panel lists recent notifications and offers **Do Not Disturb** and **Clear history**. Close it with the button or Escape. History and the in-session Do Not Disturb state reset when Cubicle exits.
+
+Set `notifications.placement` to `top-left`, `top-center`, `top-right`, `bottom-left`, `bottom-center`, or `bottom-right` to choose the popup location. `follow-bar` places the popup on the right, on the same edge as the bar. Popups inset by the bar height when they share its edge. The history panel stays on the bar edge. Restart Cubicle after changing placement.
 
 One popup shows the most recent active notification. The history panel shows earlier notices and offers action buttons while each notice is active. Do Not Disturb silences ordinary popups while keeping their history. Critical notifications can still appear. Clear history removes archived entries. The popup's **Dismiss** button closes that notification.
 

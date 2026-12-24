@@ -548,7 +548,7 @@ impl Launcher {
             .padding(16)
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(move |_| style::backdrop(theme))
+            .style(move |_| style::panel_backdrop(theme))
             .into()
     }
 }

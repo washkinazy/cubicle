@@ -4,7 +4,7 @@ Run `cubicle init` to install [config.example.yaml](../config.example.yaml) as `
 
 Edit the YAML file in your text editor and validate it with `cubicle check-config`. Use `cubicle --config ./local.yaml run` to select another file. `init` and `check-config` also accept `--config PATH`. Use regular files of at most 256 KiB for the main config, palettes, and wallpaper settings. Omitted settings use built-in defaults. Features with an `enabled` switch are on by default. Set that feature’s `enabled: false` to disable it. Unknown settings and invalid values produce an error. Use a single YAML document without duplicate keys, aliases, anchors, merge keys, or custom tags. Quote strings that look like numbers or booleans, hex colors, and the bar divider `"|"`.
 
-The running shell reloads the selected theme, clock formatting, bar padding, and bar spacing after valid edits, including when an editor replaces a file on save. It keeps the last valid values while the main config or selected theme is missing or invalid. Restart Cubicle to apply other changes to the main config.
+The running shell reloads the selected theme, clock formatting, bar padding, bar spacing, and background transparency after valid edits, including when an editor replaces a file on save. It keeps the last valid values while the main config or selected theme is missing or invalid. Restart Cubicle to apply other changes to the main config.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -20,6 +20,10 @@ The running shell reloads the selected theme, clock formatting, bar padding, and
 | `bar.right` | `["control-center", "audio", "bluetooth", "network", "system-tray", "|", "session-menu"]` | Ordered items in the right region. |
 | `bar.clock.show_seconds` | `false` | Include seconds in the time. |
 | `bar.clock.use_24_hour` | `true` | Use a 24-hour clock. Set `false` for a 12-hour clock with AM or PM. |
+| `appearance.transparency.bar` | `0` | Bar background transparency as an integer from 0 to 100. |
+| `appearance.transparency.osd` | `0` | On-screen display background transparency as an integer from 0 to 100. |
+| `appearance.transparency.notifications` | `0` | Notification popup and history background transparency as an integer from 0 to 100. |
+| `appearance.transparency.panels` | `0` | Management panel, popover, tray menu, and tooltip background transparency as an integer from 0 to 100. |
 | `osd.enabled` | `true` | Enable the on-screen display and its observers. |
 | `osd.volume` | `true` | Show default output volume and mute changes. |
 | `osd.microphone` | `true` | Show mute changes for the default audio input. |
@@ -28,6 +32,7 @@ The running shell reloads the selected theme, clock formatting, bar padding, and
 | `osd.timeout_ms` | `1500` | Time in milliseconds to keep the display visible after the latest change, from 250 to 10000. |
 | `osd.bottom_margin` | `80` | Bottom inset in logical pixels, from 0 to 240. |
 | `notifications.enabled` | `true` | Offer a desktop notification service, popups, and a history panel. |
+| `notifications.placement` | `"follow-bar"` | Popup placement. Also accepts `"top-left"`, `"top-center"`, `"top-right"`, `"bottom-left"`, `"bottom-center"`, and `"bottom-right"`. |
 | `notifications.timeout_ms` | `5000` | Default notification lifetime in milliseconds, from 1000 to 30000. |
 | `notifications.history_limit` | `50` | Number of entries retained in memory, from 1 to 200. |
 | `notifications.do_not_disturb` | `false` | Start with ordinary popups silenced. Critical popups still appear and all entries go to history. |
@@ -112,8 +117,9 @@ Each theme file uses the following keys at its top level. Colors are six-digit s
 | `accent_source` | `"configured"` | Use the preset accent or select `"wallpaper"` to sample the wallpaper on the bar output. |
 | `accent` | `"#88C0D0"` | Selected and highlighted controls. |
 | `accent_foreground` | `"#2E3440"` | Text on highlighted controls. |
-| `radius` | `8` | Control corner radius in logical pixels, from 0 to 32. |
-| `opacity` | `0.94` | Bar background opacity, from 0 to 1. |
+| `radius` | `0` | Control corner radius in logical pixels, from 0 to 32. Popups and the OSD use square edges. |
+
+Zero background transparency is opaque. At 100 the background is fully transparent while labels, icons, and controls still render normally. The lock screen remains opaque. Older palette files may contain `opacity`, which is accepted for compatibility. Set `appearance.transparency.bar` in the main configuration to change the bar background.
 
 `cubicle check-config` validates the selected file, including whether it exists. Cubicle uses its built-in Nord palette when selection is omitted. A wallpaper accent falls back to the preset accent and foreground when the image is unavailable or the sample fails the contrast check.
 

@@ -490,7 +490,7 @@ dependencies = [
 
 [[package]]
 name = "cubicle"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "cosmic-text 0.19.0",
  "futures",
@@ -2826,8 +2826,6 @@ dependencies = [
 [[package]]
 name = "softbuffer"
 version = "0.4.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aac18da81ebbf05109ab275b157c22a653bb3c12cf884450179942f81bcbf6c3"
 dependencies = [
  "bytemuck",
  "fastrand",

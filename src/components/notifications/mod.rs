@@ -45,6 +45,7 @@ pub(crate) struct Notifications {
     service: Option<Service>,
     snapshot: Arc<Snapshot>,
     edge: config::Position,
+    placement: config::NotificationPlacement,
     output: Option<String>,
     panel_height: u32,
     wants_history: bool,
@@ -58,6 +59,7 @@ impl Notifications {
             service: config.enabled.then(|| Service::new(config)),
             snapshot: Arc::new(Snapshot::starting(config.do_not_disturb)),
             edge: bar.position,
+            placement: config.placement,
             output: bar.output.clone(),
             panel_height: bar.height,
             wants_history: false,
@@ -164,10 +166,22 @@ impl Notifications {
 
     fn reconcile(&mut self) -> Vec<Action> {
         let mut actions = Vec::new();
-        let config = layout(self.edge, &self.output, self.panel_height, true);
+        let config = layout(
+            self.edge,
+            &self.output,
+            self.panel_height,
+            true,
+            self.placement,
+        );
         self.history
             .set_visible(self.wants_history, config, &mut actions);
-        let config = layout(self.edge, &self.output, self.panel_height, false);
+        let config = layout(
+            self.edge,
+            &self.output,
+            self.panel_height,
+            false,
+            self.placement,
+        );
         self.toast.set_visible(
             !self.wants_history && self.snapshot.toast.is_some(),
             config,
@@ -251,7 +265,7 @@ impl Notifications {
         container(content)
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(move |_| style::backdrop(theme))
+            .style(move |_| style::notification_history(theme))
             .into()
     }
 }
@@ -285,30 +299,46 @@ impl Window {
 }
 
 fn layout(
-    edge: config::Position,
+    bar_edge: config::Position,
     output: &Option<String>,
     panel_height: u32,
     history: bool,
+    placement: config::NotificationPlacement,
 ) -> NewLayerShellSettings {
-    let inset = panel_height as i32 + 12;
-    let (anchor, margin) = match edge {
-        config::Position::Top => (
-            Anchor::Top,
-            Margin {
-                top: inset,
-                right: 12,
-                ..Margin::default()
-            },
-        ),
-        config::Position::Bottom => (
-            Anchor::Bottom,
-            Margin {
-                bottom: inset,
-                right: 12,
-                ..Margin::default()
-            },
-        ),
+    use config::{NotificationPlacement as Place, Position};
+
+    let (edge, horizontal) = match (history, placement) {
+        (true, _) | (false, Place::FollowBar) => (bar_edge, Anchor::Right),
+        (false, Place::TopLeft) => (Position::Top, Anchor::Left),
+        (false, Place::TopCenter) => (Position::Top, Anchor::empty()),
+        (false, Place::TopRight) => (Position::Top, Anchor::Right),
+        (false, Place::BottomLeft) => (Position::Bottom, Anchor::Left),
+        (false, Place::BottomCenter) => (Position::Bottom, Anchor::empty()),
+        (false, Place::BottomRight) => (Position::Bottom, Anchor::Right),
     };
+    const INSET: i32 = 12;
+    let vertical_inset = INSET
+        + if edge == bar_edge {
+            panel_height as i32
+        } else {
+            0
+        };
+    let mut margin = Margin::default();
+    let anchor = match edge {
+        Position::Top => {
+            margin.top = vertical_inset;
+            Anchor::Top
+        }
+        Position::Bottom => {
+            margin.bottom = vertical_inset;
+            Anchor::Bottom
+        }
+    };
+    if horizontal == Anchor::Left {
+        margin.left = INSET;
+    } else if horizontal == Anchor::Right {
+        margin.right = INSET;
+    }
     NewLayerShellSettings {
         size: if history {
             LayerSize::px(396, 500)
@@ -316,7 +346,7 @@ fn layout(
             LayerSize::px(368, 172)
         },
         layer: Layer::Overlay,
-        anchor: anchor | Anchor::Right,
+        anchor: anchor | horizontal,
         // Zero tells the compositor to position the surface within its usable area.
         // Use -1 so the explicit margin works with both reserved and floating bars.
         exclusive_zone: Some(-1),
@@ -365,7 +395,7 @@ fn toast_view<'a>(notice: &'a Notice, theme: &'a config::Theme) -> Element<'a, M
     container(content)
         .width(Length::Fill)
         .height(Length::Fill)
-        .style(move |_| style::card(theme))
+        .style(move |_| style::notification_toast(theme))
         .into()
 }
 
@@ -442,4 +472,58 @@ pub(crate) fn open_history() -> config::Result<()> {
             .map_err(|_| "notification history request timed out")?
             .map_err(|error| format!("could not open notification history: {error}").into())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use config::{NotificationPlacement as Place, Position};
+
+    #[test]
+    fn placement_anchors_to_requested_edge_and_accounts_for_the_bar() {
+        for (placement, anchor, insets) in [
+            (
+                Place::FollowBar,
+                Anchor::Top | Anchor::Right,
+                [48, 12, 0, 0],
+            ),
+            (Place::TopLeft, Anchor::Top | Anchor::Left, [48, 0, 0, 12]),
+            (Place::TopCenter, Anchor::Top, [48, 0, 0, 0]),
+            (Place::TopRight, Anchor::Top | Anchor::Right, [48, 12, 0, 0]),
+            (
+                Place::BottomLeft,
+                Anchor::Bottom | Anchor::Left,
+                [0, 0, 12, 12],
+            ),
+            (Place::BottomCenter, Anchor::Bottom, [0, 0, 12, 0]),
+            (
+                Place::BottomRight,
+                Anchor::Bottom | Anchor::Right,
+                [0, 12, 12, 0],
+            ),
+        ] {
+            let settings = layout(Position::Top, &Some("DP-1".into()), 36, false, placement);
+            let margin = settings.margin.unwrap();
+            assert_eq!(settings.anchor, anchor);
+            assert_eq!(
+                [margin.top, margin.right, margin.bottom, margin.left],
+                insets
+            );
+            assert_eq!(settings.exclusive_zone, Some(-1));
+            assert!(
+                matches!(settings.output_option, OutputOption::OutputName(name) if name == "DP-1")
+            );
+        }
+    }
+
+    #[test]
+    fn follow_bar_and_history_remain_on_the_bar_side() {
+        for (history, placement) in [(false, Place::FollowBar), (true, Place::TopLeft)] {
+            let settings = layout(Position::Bottom, &None, 40, history, placement);
+            assert_eq!(settings.anchor, Anchor::Bottom | Anchor::Right);
+            let margin = settings.margin.unwrap();
+            assert_eq!(margin.bottom, 52);
+            assert_eq!(margin.right, 12);
+        }
+    }
 }

@@ -146,7 +146,7 @@ async fn read_live(
     }
     (
         Ok(Some(LiveConfig {
-            theme: config.theme,
+            theme: config.surface_theme(),
             clock: config.bar.clock,
             bar_padding: config.bar.padding,
             bar_spacing: config.bar.spacing,

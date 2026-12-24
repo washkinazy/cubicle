@@ -283,8 +283,7 @@ impl Overlay {
         container(content.spacing(10).align_y(Alignment::Center))
             .padding([4, 12])
             .center(Length::Fill)
-            // The Wayland software buffer has no alpha channel. Paint it edge to edge.
-            .style(move |_| style::card(theme).border(border::rounded(0)))
+            .style(move |_| style::osd(theme))
             .into()
     }
 }
@@ -305,7 +304,7 @@ fn level<'a>(
             .style(move |_| progress_bar::Style {
                 background: track.into(),
                 bar: accent.into(),
-                border: border::rounded(4),
+                border: border::rounded(0),
             }),
     ]
 }

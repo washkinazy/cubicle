@@ -158,7 +158,7 @@ impl ControlCenter {
             .width(Length::Fill)
             .height(Length::Fill)
             .padding(16)
-            .style(move |_| style::backdrop(theme))
+            .style(move |_| style::panel_backdrop(theme))
             .into()
     }
 

@@ -292,7 +292,7 @@ impl App {
         (config_path, wallpaper_path): (PathBuf, PathBuf),
         clipboard_connection: wayland_client::Connection,
     ) -> (Self, Task<Message>) {
-        let theme = config.theme.clone();
+        let theme = config.surface_theme();
         let audio = audio::Service::new(audio::Sources {
             output: config.bar.layout.contains(config::BarItem::Audio)
                 || config.bar.layout.contains(config::BarItem::ControlCenter)

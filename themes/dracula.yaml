@@ -8,5 +8,4 @@ muted: "#C9C9D7"
 accent: "#BD93F9"
 accent_foreground: "#282A36"
 accent_source: "configured" # or "wallpaper"
-radius: 8
-opacity: 0.94
+radius: 0
