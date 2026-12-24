@@ -1,18 +1,18 @@
 [package]
 name = "cubicle"
-version = "0.10.0"
+version = "0.10.1"
 edition = "2024"
 description = "A modular Wayland shell in Rust"
 
 [dependencies]
-cosmic-text = "0.15"
+cosmic-text = "0.19"
 futures = "0.3"
 iced = { version = "0.14", default-features = false, features = ["advanced", "tiny-skia", "wayland", "tokio", "image-without-codecs", "svg"] }
 iced_exwlshell = { version = "0.21.4", default-features = false, features = ["macros"] }
 iced_wayland_subscriber = "0.21.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 libc = "0.2"
-libloading = "0.8"
+libloading = "0.9"
 rustix = { version = "1.1", features = ["fs", "net", "pipe", "process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

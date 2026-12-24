@@ -224,7 +224,7 @@ impl Renderer {
         color: Rgb,
     ) {
         let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(size, line_height(size)));
-        buffer.set_wrap(&mut self.fonts, Wrap::None);
+        buffer.set_wrap(Wrap::None);
         let family = match self.font.as_str() {
             "sans-serif" => Family::SansSerif,
             "monospace" => Family::Monospace,
@@ -232,7 +232,8 @@ impl Renderer {
             name => Family::Name(name),
         };
         let attributes = Attrs::new().family(family).weight(weight);
-        buffer.set_text(&mut self.fonts, text, &attributes, Shaping::Advanced, None);
+        buffer.set_text(text, &attributes, Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut self.fonts, false);
         let Some(run) = buffer.layout_runs().next() else {
             return;
         };
@@ -305,6 +306,29 @@ fn dim(channel: u8) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lock_text_is_shaped_and_drawn() {
+        let mut renderer = Renderer::new(&Config::default(), None);
+        let size = Size::new((640, 360), 1).unwrap();
+        let mut pixels = renderer.background(size);
+        let background = pixels.clone();
+        let mut view = Canvas {
+            pixels: &mut pixels,
+            size,
+        };
+
+        renderer.text(
+            &mut view,
+            "12:34",
+            32.0,
+            100,
+            Weight::NORMAL,
+            Rgb(255, 255, 255),
+        );
+
+        assert_ne!(pixels, background);
+    }
 
     #[test]
     fn oversized_buffers_fall_back_to_a_lower_scale_when_possible() {
