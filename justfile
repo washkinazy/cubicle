@@ -24,7 +24,7 @@ fmt:
 fmt-check:
     cargo fmt --all -- --check
 
-# Check that both Cargo files agree on the Cubicle version.
+# Check that the Cargo files and RPM spec agree on the Cubicle version.
 version-check:
     python3 scripts/version.py check
 

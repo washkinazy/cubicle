@@ -1,0 +1,83 @@
+name: Build COPR release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      COPR_CONFIG:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published Cubicle release tag (for example v0.13.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cubicle-copr-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    if: github.repository == 'washkinazy/cubicle' && github.ref == 'refs/heads/main'
+    name: Submit Fedora build to COPR
+    runs-on: ubuntu-24.04
+    container: registry.fedoraproject.org/fedora:45
+    timeout-minutes: 10
+
+    steps:
+      - name: Validate release tag
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: '[[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]'
+
+      - name: Install submission tools
+        run: dnf install -y git gh python3 copr-cli
+
+      - name: Confirm release is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          state=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')
+          test "$state" = false
+
+      - name: Check out release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+
+      - name: Verify Cargo and RPM versions
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          version=$(python3 scripts/version.py check --number)
+          test "v$version" = "$RELEASE_TAG"
+
+      - name: Submit tagged sources to COPR
+        env:
+          COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          test -n "$COPR_CONFIG"
+          umask 077
+          config=$(mktemp)
+          trap 'rm -f "$config"' EXIT
+          printf '%s\n' "$COPR_CONFIG" > "$config"
+          unset COPR_CONFIG
+          copr-cli --config "$config" buildscm washkinazy/cubicle \
+            --clone-url https://github.com/washkinazy/cubicle.git \
+            --type git --commit "$RELEASE_TAG" \
+            --subdir packaging --spec cubicle.spec --method rpkg --nowait

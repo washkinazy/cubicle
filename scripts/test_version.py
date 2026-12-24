@@ -34,6 +34,15 @@ name = "cubicle-tools"
 version = "2.8.7"
 '''
 
+SPEC = b'''Name:           cubicle
+Version:        2.8.7
+Release:        1%{?dist}
+
+%changelog
+* Thu Dec 24 2026 Fixture - 2.8.7-1
+- Initial package
+'''
+
 
 class VersionTest(unittest.TestCase):
     def setUp(self):
@@ -53,6 +62,9 @@ class VersionTest(unittest.TestCase):
         self.git("commit", "-qm", "Fixture release")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.git("switch", "-qc", "codex/fixture")
+        self.spec = self.root / "packaging" / "cubicle.spec"
+        self.spec.parent.mkdir()
+        self.spec.write_bytes(SPEC)
 
     def git(self, *args):
         return subprocess.run(
@@ -88,6 +100,10 @@ class VersionTest(unittest.TestCase):
         replacement = target.replace(b"2.8.7", number.encode())
         for path, original in [(self.manifest, MANIFEST), (self.lock, LOCK)]:
             self.assertEqual(path.read_bytes(), original.replace(target, replacement))
+        self.assertEqual(
+            self.spec.read_bytes(),
+            SPEC.replace(b"Version:        2.8.7", b"Version:        " + number.encode()),
+        )
 
     def test_patch_and_minor_preparation_only_update_the_local_version(self):
         self.manifest.chmod(0o640)
@@ -106,10 +122,14 @@ class VersionTest(unittest.TestCase):
         title = "fix: verify the active base"
         self.cli("check", "--base=origin/main", f"--title={title}", error="expected version 2.8.8")
         self.cli("prepare", title)
-        self.git("add", "Cargo.toml", "Cargo.lock")
+        self.git("add", "Cargo.toml", "Cargo.lock", "packaging/cubicle.spec")
         self.git("commit", "-qm", "Updated fixture base")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.cli("check", "--base=origin/main", f"--title={title}", error="expected version 2.8.9")
+        self.cli("prepare", title)
+        self.assert_version("2.8.9")
+        self.spec.write_bytes(SPEC)
+        self.cli("check", error="differs from packaging/cubicle.spec version")
         self.cli("prepare", title)
         self.assert_version("2.8.9")
 

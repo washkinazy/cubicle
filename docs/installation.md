@@ -1,5 +1,21 @@
 # Installation and startup
 
+## Fedora packages
+
+The Cubicle COPR provides x86_64 packages for Fedora 44, Fedora 45, and Rawhide. [Cubicle COPR repository](https://copr.fedorainfracloud.org/coprs/washkinazy/cubicle/)
+
+```sh
+sudo dnf copr enable washkinazy/cubicle
+sudo dnf install cubicle
+cubicle init
+```
+
+The RPM provides `/usr/bin/cubicle`, systemd user units, and a desktop entry. Run `cubicle init` as your regular user to create the initial YAML config and bundled themes. Use the session startup steps below to enable the shell when you are ready.
+
+If you previously installed from source, run `command -v cubicle` and `systemctl --user cat cubicle.service cubicle-lock@.service` to see which executable and units take precedence. Move the old executable and the unit files installed by `just install` out of their locations below when switching to the RPM. Then run `systemctl --user daemon-reload` and restart Cubicle if it was already running.
+
+## Source installation
+
 For a source build, install the build dependencies listed in [the README](../README.md). Run the installer from a Cubicle checkout as your regular user.
 
 ```sh
@@ -40,7 +56,7 @@ systemctl --user enable --now cubicle.service
 
 The installer leaves the service's enabled and running state alone. After an upgrade, reload its definition and restart the running service with `systemctl --user daemon-reload` and `systemctl --user restart cubicle.service`.
 
-For a compositor session launched without systemd supervision, run `~/.local/bin/cubicle run` directly or add that executable to your compositor's startup configuration. Pick one launch method per session.
+For a compositor session launched without systemd supervision, run `cubicle run` directly or add it to your compositor's startup configuration. Pick one launch method per session.
 
 ### Check niri startup
 
@@ -56,8 +72,8 @@ For standalone Hyprland, add one launch command to the compositor config. The Lu
 
 ```lua
 hl.on("hyprland.start", function()
-    hl.exec_cmd("~/.local/bin/cubicle run")
+    hl.exec_cmd("cubicle run")
 end)
 ```
 
-Use `exec-once = ~/.local/bin/cubicle run` in older `hyprland.conf` files. [Hyprland autostart](https://wiki.hypr.land/configuring/core/autostart/)
+Use `exec-once = cubicle run` in older `hyprland.conf` files. [Hyprland autostart](https://wiki.hypr.land/configuring/core/autostart/)
