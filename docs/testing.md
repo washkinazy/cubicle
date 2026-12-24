@@ -15,6 +15,20 @@ target/debug/cubicle --config "$config_dir/config.toml" run
 4. Launch two apps that export StatusNotifier items. Check that both icons appear together between the controls and the Session button. Test activation and context menus, then exit both apps and check that the tray section disappears. For an item that exports a DBusMenu, open a submenu and activate an enabled row. Verify that a changing icon or status updates even with the clock disabled.
 5. Disable each module in turn and relaunch. Check that the remaining modules are visible and the clock stays centered.
 
+## Automated compositor smoke checks
+
+The smoke script creates temporary Wayland and config directories, checks native workspace IPC discovery, and waits for the compositor to report Cubicle's bar in its layer list. The script starts niri without session integration and keeps both D-Bus addresses inside the fixture. GitHub's **Compositor smoke** workflow runs the niri check on pull requests that touch application code or the harness.
+
+Build Cubicle first, then run the desired check as a regular user.
+
+```sh
+cargo build --locked
+python3 scripts/smoke-compositor.py niri target/debug/cubicle
+python3 scripts/smoke-compositor.py umbriel target/debug/cubicle --render-node /dev/dri/renderD128
+```
+
+The niri check requires Weston and Mesa software rendering. Umbriel needs an accessible graphics render node even on a headless output. Select the render node for your machine. The checks below cover additional features and hardware-dependent behavior.
+
 ## Session menu smoke test
 
 In disposable Umbriel and niri sessions, check that the Session button stays at the right end of the bar with an empty or populated tray. Click it and check that the popup opens into the screen from the bar edge. Escape and an outside click should dismiss it. Run `cubicle session` on an isolated session bus and confirm that the same actions appear in a centered overlay. Use fixture power commands or disposable compositor sessions when testing the actions.
