@@ -1,7 +1,39 @@
+use std::path::Path;
+
+use rustix::net::{
+    AddressFamily, SocketAddrUnix, SocketFlags, SocketType, UCred, connect, socket_with,
+    sockopt::socket_peercred,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Target, Workspace};
+use super::{Connection, Target, Workspace, is_socket};
+use crate::config::Backend;
+
+pub(super) fn display_connection(display: &Path) -> Option<Connection> {
+    let name = display.file_name()?.to_str()?;
+    let peer = peer_at(display)?;
+    let path = display.with_file_name(format!("niri.{name}.{}.sock", peer.pid.as_raw_pid()));
+    is_socket(&path).then_some(Connection {
+        backend: Backend::Niri,
+        path,
+        expected_peer: Some(peer),
+    })
+}
+
+pub(super) fn peer_at(path: &Path) -> Option<UCred> {
+    // Avoid a blocking connect if the peer has an overloaded accept queue.
+    let address = SocketAddrUnix::new(path).ok()?;
+    let socket = socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::NONBLOCK | SocketFlags::CLOEXEC,
+        None,
+    )
+    .ok()?;
+    connect(&socket, &address).ok()?;
+    socket_peercred(&socket).ok()
+}
 
 #[derive(Deserialize)]
 struct NiriWorkspace {

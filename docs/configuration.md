@@ -86,7 +86,7 @@ The bar accepts `launcher`, `workspaces`, `clock`, `control-center`, `audio`, `b
 
 Existing `[bar.modules]` and `[modules]` boolean layouts still work. Replace the whole legacy table when adopting placement lists. Previous configs can still use `[clock]` or inline theme values. Use `[bar.clock]` for clock options and set `theme.file` to a palette in `themes/` when migrating.
 
-With `backend = "auto"`, Cubicle looks for the standard IPC socket beside the Wayland display socket. For niri, the `NIRI_SOCKET` filename must match the current display. For Umbriel, Cubicle looks for `umbriel-<display>.sock` in the display directory. To use a custom IPC socket or a Wayland display supplied through an inherited file descriptor, select the compositor explicitly and set `NIRI_SOCKET` or `UMBRIEL_SOCKET` to its IPC socket.
+With `backend = "auto"`, Cubicle looks for the standard IPC socket beside the Wayland display socket. For niri, it derives `niri.<display>.<pid>.sock` from the display socket's peer process and checks that IPC comes from the same process and user. This works with an unset or stale `NIRI_SOCKET`. For Umbriel, Cubicle looks for `umbriel-<display>.sock` in the display directory. To use a custom IPC socket for workspaces, including when Wayland is supplied through an inherited file descriptor, select the compositor explicitly and set `NIRI_SOCKET` or `UMBRIEL_SOCKET`. Display power and logout still require IPC for the current named Wayland display.
 
 ## Theme files
 
