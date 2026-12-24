@@ -53,6 +53,20 @@ Open a GitHub pull request into `main` from a feature branch. Run `just prepare-
 
 ## Install
 
+### Fedora packages
+
+Cubicle builds x86_64 packages for Fedora 44, Fedora 45, and Rawhide after each GitHub release created from validated `main`. [Cubicle COPR repository](https://copr.fedorainfracloud.org/coprs/washkinazy/cubicle/)
+
+```sh
+sudo dnf copr enable washkinazy/cubicle
+sudo dnf install cubicle
+cubicle init
+```
+
+Choose how to launch Cubicle in your compositor session. [Installation and startup](docs/installation.md)
+
+### From source
+
 ```sh
 just install
 ```
@@ -64,3 +78,7 @@ The installer builds a release binary into `~/.local/bin`, adds the initial conf
 The installer also runs directly as `./scripts/install.sh`. Use `cubicle check-config` to validate the installed configuration or `cubicle doctor` to check session capabilities and dependencies. [Diagnostics and idle measurement](docs/diagnostics.md)
 
 Edit `~/.config/cubicle/config.yaml` in your text editor. Choose a palette from `~/.config/cubicle/themes/` and set the text, monospace, and icon families under `fonts`. The selected theme, clock formatting, bar padding, and bar spacing reload after valid edits. [Configuration reference](docs/configuration.md) · [Architecture](docs/architecture.md)
+
+## License
+
+Cubicle is available under the [MIT License](LICENSE).

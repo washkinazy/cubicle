@@ -13,13 +13,16 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE = "origin/main"
-FILES = ("Cargo.toml", "Cargo.lock")
+CARGO_FILES = ("Cargo.toml", "Cargo.lock")
+SPEC = "packaging/cubicle.spec"
+FILES = (*CARGO_FILES, SPEC)
 CORE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 FEATURE = re.compile(r"^feat(?:\([^\r\n()]+\))?:")
 BREAKING = re.compile(r"^[a-z]+(?:\([^\r\n()]+\))?!:")
 RELEASE = re.compile(r"release: v(\S+)")
 TABLE = re.compile(r"(?m)^[ \t]*(\[\[?[^\r\n\]]+\]\]?)[ \t]*(?:#[^\r\n]*)?\r?$")
 VERSION = re.compile(r"(?m)^[ \t]*version[ \t]*=[ \t]*(?P<quote>['\"])(?P<value>[^'\"\r\n]+)(?P=quote)[ \t]*(?:#[^\r\n]*)?\r?$")
+RPM_VERSION = re.compile(r"(?m)^Version:[ \t]*(?P<value>[^\s]+)[ \t]*\r?$")
 
 
 def parse_version(value):
@@ -54,15 +57,14 @@ def git(*args):
     ).stdout.decode("utf-8")
 
 
-def read_files(base=None):
-    if base is None:
-        return tuple((ROOT / name).read_bytes().decode("utf-8") for name in FILES)
+def read_base_version(base):
     revision = git("rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}").strip()
-    return tuple(git("show", f"{revision}:{file}") for file in FILES)
+    files = tuple(git("show", f"{revision}:{file}") for file in CARGO_FILES)
+    return checked_cargo_version(files)
 
 
 def package_versions(files):
-    manifest, lock = (tomllib.loads(content) for content in files)
+    manifest, lock = (tomllib.loads(content) for content in files[:len(CARGO_FILES)])
     root = manifest["package"]
     if root.get("name") != "cubicle":
         raise ValueError("Cargo.toml package must be cubicle")
@@ -77,11 +79,26 @@ def package_versions(files):
     return parse_version(root["version"]), parse_version(packages[index]["version"]), index, len(packages)
 
 
-def checked_version(files):
+def checked_cargo_version(files):
     manifest, lock, _, _ = package_versions(files)
     if manifest != lock:
         raise ValueError(f"Cargo.toml version {describe(manifest)} differs from Cargo.lock version {describe(lock)}")
     return manifest
+
+
+def rpm_version_field(content):
+    fields = list(RPM_VERSION.finditer(content))
+    if len(fields) != 1:
+        raise ValueError(f"{SPEC} must contain one Version field")
+    return fields[0]
+
+
+def checked_version(files):
+    cargo = checked_cargo_version(files)
+    rpm = parse_version(rpm_version_field(files[2])["value"])
+    if cargo != rpm:
+        raise ValueError(f"Cargo version {describe(cargo)} differs from {SPEC} version {describe(rpm)}")
+    return cargo
 
 
 def replace_version(content, heading, index, count, old, new):
@@ -101,14 +118,17 @@ def replace_version(content, heading, index, count, old, new):
 
 def apply_version(files, version):
     manifest, lock, index, count = package_versions(files)
+    spec = files[2]
+    start, stop = rpm_version_field(spec).span("value")
     updated = (
         replace_version(files[0], "[package]", 0, 1, manifest, version),
         replace_version(files[1], "[[package]]", index, count, lock, version),
+        spec[:start] + describe(version) + spec[stop:],
     )
     if checked_version(updated) != version:
-        raise ValueError("could not update both package versions")
+        raise ValueError("could not update package versions")
 
-    # Stage both files before replacing either one. Repeating the operation
+    # Stage all files before replacing any of them. Repeating the operation
     # recalculates from the same base and repairs an interrupted replacement.
     staged = []
     try:
@@ -118,7 +138,7 @@ def apply_version(files, version):
             path = ROOT / name
             if path.is_symlink() or not path.is_file():
                 raise ValueError(f"{name} must be a regular file")
-            with NamedTemporaryFile(dir=ROOT, delete=False) as temp:
+            with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
                 staged.append((Path(temp.name), path))
                 os.fchmod(temp.fileno(), S_IMODE(path.stat().st_mode))
                 temp.write(replacement.encode("utf-8"))
@@ -146,18 +166,18 @@ def main():
     try:
         if args.command == "check" and (args.base is None) != (args.title is None):
             parser.error("check --base and --title must be used together")
-        files = read_files()
+        files = tuple((ROOT / name).read_bytes().decode("utf-8") for name in FILES)
         if args.command == "check":
             version = checked_version(files)
             if args.base is not None:
-                expected = expected_version(checked_version(read_files(args.base)), args.title)
+                expected = expected_version(read_base_version(args.base), args.title)
                 if version != expected:
                     raise ValueError(f"expected version {describe(expected)} for this PR, got {describe(version)}")
         else:
             branch = git("branch", "--show-current").strip()
             if branch in ("", "main"):
                 raise ValueError("prepare versions on a feature branch")
-            base = checked_version(read_files(args.base))
+            base = read_base_version(args.base)
             if args.command == "major":
                 version = (base[0] + 1, 0, 0)
                 apply_version(files, version)

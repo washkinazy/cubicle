@@ -6,7 +6,7 @@ Umbriel, niri, and Hyprland use the same `ext-session-lock-v1` interface. The co
 
 ## Enable
 
-Run `just install` to install the lock screen user service template, then run `systemctl --user daemon-reload`.
+Install Cubicle from Fedora COPR or run `just install` to install the lock screen user service template. Then run `systemctl --user daemon-reload`. [Installation options](installation.md)
 
 Cubicle uses `/etc/pam.d/cubicle` when an administrator has installed a dedicated policy. Otherwise it can use Fedora's system `password-auth` profile. On distributions without `password-auth`, install a dedicated PAM policy. For Debian or Ubuntu, use `auth include common-auth` and `account include common-account` in a local copy of [the sample policy](../packaging/cubicle.pam). Ask your administrator to install it as `/etc/pam.d/cubicle` with root ownership and mode `0644`. Use a policy with a single password prompt.
 
