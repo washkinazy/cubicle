@@ -60,7 +60,6 @@ fn fixture(position: Position, width: u32) -> (Bar, Id) {
     config.clipboard.enabled = true;
     config.theme.background = Rgb(29, 47, 69);
     config.theme.surface = Rgb(58, 71, 92);
-    config.theme.opacity = 1.0;
     let (mut bar, _) = Bar::new(config, Discovery::from_env(Backend::None));
     drop(bar.monitor_changed(1));
     let super::Action::OpenPanel { id, .. } = bar.update(Message::OpenPanel) else {
@@ -435,7 +434,6 @@ fn tray_pixmaps_share_the_bar_background_and_leave_no_empty_section() {
     let background = [29, 47, 69, 255];
     let theme = config::Theme {
         background: Rgb(background[0], background[1], background[2]),
-        opacity: 1.0,
         ..Default::default()
     };
     assert!(tray_view::section(&[], &theme).is_none());
@@ -448,7 +446,7 @@ fn tray_pixmaps_share_the_bar_background_and_leave_no_empty_section() {
         .width(Length::Fill)
         .height(Length::Fill)
         .align_y(Alignment::Center)
-        .style(|_| style::backdrop(&theme));
+        .style(|_| style::bar(&theme));
     let frame = snapshot(bar_background.into(), TRAY_WIDTH, height, 1.0, |_| {});
 
     let pixels = frame.as_chunks::<4>().0;

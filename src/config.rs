@@ -23,6 +23,7 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub struct Config {
     pub compositor: Compositor,
     pub bar: Bar,
+    pub(crate) appearance: Appearance,
     pub osd: Osd,
     pub notifications: Notifications,
     pub idle: Idle,
@@ -40,6 +41,7 @@ pub struct Config {
 struct ConfigFile {
     compositor: Compositor,
     bar: BarFile,
+    appearance: Appearance,
     modules: Option<LegacyModules>,
     clock: Option<Clock>,
     osd: Osd,
@@ -214,6 +216,7 @@ impl Default for Osd {
 #[serde(default, deny_unknown_fields)]
 pub struct Notifications {
     pub enabled: bool,
+    pub placement: NotificationPlacement,
     pub timeout_ms: u64,
     pub history_limit: usize,
     pub do_not_disturb: bool,
@@ -223,11 +226,44 @@ impl Default for Notifications {
     fn default() -> Self {
         Self {
             enabled: true,
+            placement: NotificationPlacement::default(),
             timeout_ms: 5000,
             history_limit: 50,
             do_not_disturb: false,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum NotificationPlacement {
+    #[default]
+    FollowBar,
+    TopLeft,
+    TopCenter,
+    TopRight,
+    BottomLeft,
+    BottomCenter,
+    BottomRight,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct Appearance {
+    pub transparency: Transparency,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct Transparency {
+    pub bar: u8,
+    pub osd: u8,
+    pub notifications: u8,
+    pub panels: u8,
+}
+
+pub(crate) fn background_alpha(transparency: u8) -> f32 {
+    f32::from(100 - transparency) / 100.0
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -512,7 +548,10 @@ pub struct Theme {
     pub accent: Rgb,
     pub accent_foreground: Rgb,
     pub radius: u32,
-    pub opacity: f32,
+    // Accepted in older palettes. Background alpha now belongs to Appearance.
+    pub(crate) opacity: f32,
+    #[serde(skip)]
+    pub(crate) transparency: Transparency,
 }
 
 impl Default for Theme {
@@ -525,8 +564,9 @@ impl Default for Theme {
             accent_source: AccentSource::Configured,
             accent: Rgb(0x88, 0xc0, 0xd0),
             accent_foreground: Rgb(0x2e, 0x34, 0x40),
-            radius: 8,
-            opacity: 0.94,
+            radius: 0,
+            opacity: 1.0,
+            transparency: Transparency::default(),
         }
     }
 }
@@ -681,6 +721,12 @@ fn read_main(path: &Path) -> Result<Option<Config>> {
 }
 
 impl Config {
+    pub(crate) fn surface_theme(&self) -> Theme {
+        let mut theme = self.theme.clone();
+        theme.transparency = self.appearance.transparency;
+        theme
+    }
+
     fn theme_path(&self, config_path: &Path) -> Option<PathBuf> {
         self.theme_file.as_ref().map(|file| file.path(config_path))
     }
@@ -759,6 +805,7 @@ pub fn parse(source: &str) -> Result<Config> {
             layout,
             clock: bar.clock.or(settings.clock).unwrap_or_default(),
         },
+        appearance: settings.appearance,
         osd: settings.osd,
         notifications: settings.notifications,
         idle: settings.idle,
@@ -771,6 +818,17 @@ pub fn parse(source: &str) -> Result<Config> {
         launcher: settings.launcher,
     };
     presets::validate(&config.theme)?;
+    let transparency = config.appearance.transparency;
+    for (surface, percent) in [
+        ("bar", transparency.bar),
+        ("osd", transparency.osd),
+        ("notifications", transparency.notifications),
+        ("panels", transparency.panels),
+    ] {
+        if percent > 100 {
+            return Err(format!("appearance.transparency.{surface} must be in 0–100").into());
+        }
+    }
     for (key, name) in [
         ("fonts.standard", &config.fonts.standard),
         ("fonts.monospace", &config.fonts.monospace),
@@ -1000,6 +1058,52 @@ fn path_error(path: &Path, error: impl fmt::Display) -> Box<dyn std::error::Erro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn surface_transparency_defaults_to_opaque_and_checks_each_percentage() {
+        assert_eq!(
+            parse("").unwrap().appearance.transparency,
+            Transparency::default()
+        );
+        let config =
+            parse("appearance:\n  transparency: {bar: 50, osd: 20, notifications: 100}").unwrap();
+        assert_eq!(
+            config.surface_theme().transparency,
+            Transparency {
+                bar: 50,
+                osd: 20,
+                notifications: 100,
+                panels: 0,
+            }
+        );
+        for surface in ["bar", "osd", "notifications", "panels"] {
+            for value in ["-1", "101", "0.5"] {
+                assert!(
+                    parse(&format!(
+                        "appearance:\n  transparency:\n    {surface}: {value}"
+                    ))
+                    .is_err()
+                );
+            }
+        }
+        let legacy = parse("theme: {opacity: 0.5}").unwrap();
+        assert_eq!(legacy.surface_theme().transparency.bar, 0);
+        assert_eq!(legacy.theme.radius, 0);
+    }
+
+    #[test]
+    fn notification_placement_uses_kebab_case_values() {
+        assert_eq!(
+            parse("").unwrap().notifications.placement,
+            NotificationPlacement::FollowBar
+        );
+        let config = parse("notifications: {placement: bottom-center}").unwrap();
+        assert_eq!(
+            config.notifications.placement,
+            NotificationPlacement::BottomCenter
+        );
+        assert!(parse("notifications: {placement: center}").is_err());
+    }
 
     #[test]
     fn example_and_empty_config_resolve_to_built_in_defaults() {

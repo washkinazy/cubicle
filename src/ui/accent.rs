@@ -1,4 +1,4 @@
-use crate::config::{AccentSource, Rgb, Theme};
+use crate::config::{AccentSource, Rgb, Theme, background_alpha};
 
 use super::style::{ACCENT_TINT, ACTIVE_ACCENT_ALPHA};
 
@@ -60,11 +60,12 @@ pub(crate) fn resolve(configured: &Theme, sample: Option<Rgb>) -> Theme {
 fn accessible(theme: &Theme, sample: Rgb) -> Option<(Rgb, Rgb)> {
     let black = Rgb(0, 0, 0);
     let white = Rgb(255, 255, 255);
+    let bar = background_alpha(theme.transparency.bar);
     let backdrops = [
         theme.surface,
         theme.background,
-        mix(black, theme.background, theme.opacity),
-        mix(white, theme.background, theme.opacity),
+        mix(black, theme.background, bar),
+        mix(white, theme.background, bar),
     ];
     if backdrops.iter().any(|&background| {
         contrast(theme.foreground, background) < TEXT_CONTRAST
@@ -170,7 +171,10 @@ mod tests {
         assert!(contrast(generated.accent, theme.surface) >= TEXT_CONTRAST);
         assert_eq!(resolve(&theme, None), theme);
         let unreadable = Theme {
-            opacity: 0.0,
+            transparency: crate::config::Transparency {
+                bar: 100,
+                ..Default::default()
+            },
             ..theme
         };
         assert_eq!(resolve(&unreadable, sample), unreadable);

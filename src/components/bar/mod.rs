@@ -177,10 +177,11 @@ pub(crate) struct Bar {
 
 impl Bar {
     pub fn new(config: Config, compositor: Discovery) -> (Self, Task<Message>) {
+        let theme = config.surface_theme();
         let state = Self {
             panel_output: config.bar.output.clone(),
             settings: config.bar,
-            theme: config.theme,
+            theme,
             backend: config.compositor.backend,
             compositor,
             panel: Panel::Absent,
@@ -674,7 +675,7 @@ impl Bar {
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_y(Alignment::Center)
-                .style(move |_| style::backdrop(theme)),
+                .style(move |_| style::bar(theme)),
             )
             .on_move(|point| Message::HoverCursor(point.x))
             .on_exit(Message::HideHover)

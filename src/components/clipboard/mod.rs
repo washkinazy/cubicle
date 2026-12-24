@@ -253,7 +253,7 @@ impl Clipboard {
             .padding(18)
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(move |_| style::card(theme))
+            .style(move |_| style::panel_card(theme))
             .into()
     }
 }

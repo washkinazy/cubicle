@@ -3,7 +3,7 @@ use iced::{
     widget::{button, container},
 };
 
-use crate::config::{Rgb, Theme as ThemeConfig};
+use crate::config::{Rgb, Theme as ThemeConfig, background_alpha};
 
 pub(super) const ACCENT_TINT: f32 = 0.19;
 pub(super) const ACTIVE_ACCENT_ALPHA: f32 = 0.82;
@@ -12,22 +12,45 @@ pub fn color(Rgb(red, green, blue): Rgb) -> Color {
     Color::from_rgb8(red, green, blue)
 }
 
-pub fn backdrop(config: &ThemeConfig) -> container::Style {
-    let mut background = color(config.background);
-    background.a = config.opacity;
+fn surface(config: &ThemeConfig, fill: Rgb, transparency: u8) -> container::Style {
+    let mut background = color(fill);
+    background.a = background_alpha(transparency);
     container::Style::default()
         .background(background)
         .color(color(config.foreground))
 }
 
+pub fn bar(config: &ThemeConfig) -> container::Style {
+    surface(config, config.background, config.transparency.bar)
+}
+
+pub fn panel_backdrop(config: &ThemeConfig) -> container::Style {
+    surface(config, config.background, config.transparency.panels)
+}
+
 pub fn panel(config: &ThemeConfig) -> container::Style {
-    container::Style::default()
-        .background(color(config.surface))
-        .color(color(config.foreground))
+    surface(config, config.surface, config.transparency.panels)
+}
+
+pub fn panel_card(config: &ThemeConfig) -> container::Style {
+    panel(config).border(iced::border::rounded(config.radius))
+}
+
+pub fn notification_toast(config: &ThemeConfig) -> container::Style {
+    surface(config, config.surface, config.transparency.notifications)
+        .border(iced::border::rounded(config.radius))
+}
+
+pub fn notification_history(config: &ThemeConfig) -> container::Style {
+    surface(config, config.background, config.transparency.notifications)
+}
+
+pub fn osd(config: &ThemeConfig) -> container::Style {
+    surface(config, config.surface, config.transparency.osd)
 }
 
 pub fn card(config: &ThemeConfig) -> container::Style {
-    panel(config).border(iced::border::rounded(config.radius))
+    surface(config, config.surface, 0).border(iced::border::rounded(config.radius))
 }
 
 pub fn bar_control(
@@ -95,6 +118,37 @@ pub fn control(
 mod tests {
     use super::*;
     use button::Status;
+
+    #[test]
+    fn surface_transparency_does_not_change_foreground_or_inner_cards() {
+        use crate::config::Transparency;
+
+        let config = ThemeConfig {
+            transparency: Transparency {
+                bar: 50,
+                osd: 100,
+                notifications: 25,
+                panels: 75,
+            },
+            ..Default::default()
+        };
+        for (style, alpha) in [
+            (bar(&config), 0.50),
+            (osd(&config), 0.0),
+            (notification_toast(&config), 0.75),
+            (notification_history(&config), 0.75),
+            (panel(&config), 0.25),
+            (panel_backdrop(&config), 0.25),
+            (panel_card(&config), 0.25),
+            (card(&config), 1.0),
+        ] {
+            let Some(Background::Color(background)) = style.background else {
+                panic!("expected a solid surface color");
+            };
+            assert_eq!(background.a, alpha);
+            assert_eq!(style.text_color, Some(color(config.foreground)));
+        }
+    }
 
     #[test]
     fn bar_controls_use_only_text_color_for_every_state() {

@@ -88,8 +88,17 @@ def nested_env(root):
     }
 
 
-def run_smoke(stack, root, backend, binary, render_node):
+def run_smoke(stack, root, backend, binary, render_node, notifications):
     env = nested_env(root)
+    if notifications:
+        socket = root / "notification-bus"
+        address = f"unix:path={socket}"
+        bus = launch(
+            stack, ["dbus-daemon", "--session", "--nofork", "--nopidfile", f"--address={address}"],
+            env, root / "dbus.log",
+        )
+        await_value("the private notification bus", socket.is_socket, bus)
+        env["DBUS_SESSION_BUS_ADDRESS"] = address
     runtime = Path(env["XDG_RUNTIME_DIR"])
     if backend == "niri":
         env["LIBGL_ALWAYS_SOFTWARE"] = "1"
@@ -141,8 +150,10 @@ def run_smoke(stack, root, backend, binary, render_node):
     config.write_text(
         'bar:\n  left: [workspaces]\n  middle: [clock]\n  right: []\n'
         + ''.join(f"\n{feature}:\n  enabled: false\n" for feature in (
-            "osd", "notifications", "idle", "lock_screen", "night_light", "clipboard", "launcher",
-        )),
+            "osd", "idle", "lock_screen", "night_light", "clipboard", "launcher",
+        ))
+        + ("\nnotifications:\n  placement: bottom-center\n" if notifications
+           else "\nnotifications:\n  enabled: false\n"),
         encoding="utf-8",
     )
     diagnostics = check_output([binary, "--config", str(config), "doctor"], env)
@@ -155,9 +166,10 @@ def run_smoke(stack, root, backend, binary, render_node):
     if not workspaces:
         raise RuntimeError("the native workspace query did not return a workspace")
 
+    cubicle_log = root / "cubicle.log"
     cubicle = launch(
         stack, [binary, "--config", str(config), "run"],
-        env, root / "cubicle.log",
+        env | ({"WAYLAND_DEBUG": "client"} if notifications else {}), cubicle_log,
     )
 
     def bar_mapped():
@@ -166,12 +178,44 @@ def run_smoke(stack, root, backend, binary, render_node):
     await_value("the Cubicle bar in the compositor's layer list", bar_mapped, cubicle)
     print(f"Cubicle mapped its bar and found workspace IPC in {backend}")
 
+    if notifications:
+        owner = ["gdbus", "call", "--session", "--dest", "org.freedesktop.DBus",
+                 "--object-path", "/org/freedesktop/DBus",
+                 "--method", "org.freedesktop.DBus.NameHasOwner", "org.freedesktop.Notifications"]
+        await_value("Cubicle's notification bus name", lambda: "true" in check_output(owner, env), cubicle)
+        check_output(
+            ["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
+             "--object-path", "/org/freedesktop/Notifications",
+             "--method", "org.freedesktop.Notifications.Notify",
+             "Cubicle smoke", "0", "", "Placement fixture", "", "[]", "{}", "0"],
+            env,
+        )
+        await_value(
+            "the notification toast in the compositor's layer list",
+            lambda: "cubicle-notification" in check_output([*native_ipc, "layers"], env),
+            cubicle,
+        )
+        # Match the notification surface by namespace before checking the
+        # bottom-only layer-shell anchor. No horizontal edge means centered.
+        trace = cubicle_log.read_text(errors="replace")
+        surface = re.search(
+            r'get_layer_surface\([^\n]*?(zwlr_layer_surface_v1[@#]\d+)[^\n]*"cubicle-notification"\)',
+            trace,
+        )
+        if not surface or f"{surface[1]}.set_anchor(2)" not in trace:
+            raise RuntimeError("notification toast did not request a bottom-center anchor")
+        print(f"Cubicle mapped a bottom-center notification toast in {backend}")
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("backend", choices=("umbriel", "niri"))
     parser.add_argument("binary", type=Path)
     parser.add_argument("--render-node", type=Path, help="DRM render node for Umbriel")
+    parser.add_argument(
+        "--check-notifications", action="store_true",
+        help="start a private D-Bus daemon and check notification mapping (enabled in hosted CI)",
+    )
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     render_node = None
@@ -186,7 +230,9 @@ def main():
         root = Path(directory)
         try:
             with ExitStack() as stack:
-                run_smoke(stack, root, args.backend, str(binary), render_node)
+                run_smoke(
+                    stack, root, args.backend, str(binary), render_node, args.check_notifications,
+                )
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             for log in sorted(root.glob("*.log")):
                 print(f"{log.name}\n{log.read_text(errors='replace')[-6000:]}")

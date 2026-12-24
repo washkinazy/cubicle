@@ -17,7 +17,7 @@ target/debug/cubicle --config "$config_dir/config.yaml" run
 
 ## Automated compositor smoke checks
 
-The smoke script creates temporary Wayland and config directories, checks native workspace IPC discovery, and waits for the compositor to report Cubicle's bar in its layer list. The script starts niri without session integration and keeps both D-Bus addresses inside the fixture. GitHub's **Compositor smoke** workflow runs the niri check on pull requests that touch application code or the harness.
+The smoke script creates temporary Wayland and config directories, checks native workspace IPC discovery, and waits for the compositor to report Cubicle's bar in its layer list. The script starts niri without session integration and keeps both D-Bus addresses inside the fixture. GitHub's **Compositor smoke** workflow runs the niri check on pull requests that touch application code or the harness. It also runs `--check-notifications`, which starts a private D-Bus daemon, sends a fixture notification, and checks that the toast maps with the bottom-center Wayland anchor.
 
 Build Cubicle first, then run the desired check as a regular user.
 
