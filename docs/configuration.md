@@ -1,8 +1,8 @@
 # Configuration
 
-Run `cubicle init` to install [config.example.toml](../config.example.toml) as `~/.config/cubicle/config.toml` and add the bundled themes in `~/.config/cubicle/themes/`. An absolute `XDG_CONFIG_HOME` puts both under `$XDG_CONFIG_HOME/cubicle/`. Run `cubicle init` again to add missing preset files while keeping your existing config and themes.
+Run `cubicle init` to install [config.example.yaml](../config.example.yaml) as `~/.config/cubicle/config.yaml` and add the bundled themes in `~/.config/cubicle/themes/`. An absolute `XDG_CONFIG_HOME` puts both under `$XDG_CONFIG_HOME/cubicle/`. Run `cubicle init` again to add missing preset files while keeping your existing config and themes.
 
-Edit the TOML file in your text editor and validate it with `cubicle check-config`. Use `cubicle --config ./local.toml run` to select another file. `init` and `check-config` also accept `--config PATH`. Use regular files of at most 256 KiB for the main config and palettes. Omitted settings use built-in defaults. Features with an `enabled` switch are on by default. Set that feature’s `enabled = false` to disable it. Unknown settings and invalid values produce an error.
+Edit the YAML file in your text editor and validate it with `cubicle check-config`. Use `cubicle --config ./local.yaml run` to select another file. `init` and `check-config` also accept `--config PATH`. Use regular files of at most 256 KiB for the main config, palettes, and wallpaper settings. Omitted settings use built-in defaults. Features with an `enabled` switch are on by default. Set that feature’s `enabled: false` to disable it. Unknown settings and invalid values produce an error. Use a single YAML document without duplicate keys, aliases, anchors, merge keys, or custom tags. Quote strings that look like numbers or booleans, hex colors, and the bar divider `"|"`.
 
 The running shell reloads the selected theme, clock formatting, bar padding, and bar spacing after valid edits, including when an editor replaces a file on save. It keeps the last valid values while the main config or selected theme is missing or invalid. Restart Cubicle to apply other changes to the main config.
 
@@ -61,7 +61,7 @@ The running shell reloads the selected theme, clock formatting, bar padding, and
 | `clipboard.history_limit` | `30` | Keep 1–100 recent text entries, subject to the total memory limit. |
 | `launcher.enabled` | `true` | Make the launcher available to the bar and enable its session shortcut endpoint. |
 | `launcher.file_roots` | `[]` | Search under home by default. Set up to eight absolute directory paths to scope file name search. |
-| `theme.file` | Built-in Nord | Select a single `.toml` filename in `themes/` beside the main config. |
+| `theme.file` | Built-in Nord | Select a single `.yaml` filename in `themes/` beside the main config. |
 | `fonts.standard` | `"sans-serif"` | Installed family for labels, prompts, and message text. |
 | `fonts.monospace` | `"monospace"` | Installed family for fixed-width text such as paths, calendar numbers, and numeric readouts. |
 | `fonts.nerd` | `"Symbols Nerd Font Mono"` | Installed [Nerd Fonts](https://www.nerdfonts.com/) family for Cubicle’s own UI icons. |
@@ -75,28 +75,28 @@ Cubicle scales each role from its base size, preserving the relative sizes of la
 
 List a module to show it and omit it to hide it. An omitted region uses its default. Use `[]` to leave a region empty and `"|"` to divide visible items. Place a module only once across the three regions. Restart Cubicle after changing placements.
 
-```toml
-[bar]
-left = ["workspaces"]
-middle = ["clock"]
-right = ["control-center", "system-tray", "|", "session-menu"]
+```yaml
+bar:
+  left: ["workspaces"]
+  middle: ["clock"]
+  right: ["control-center", "system-tray", "|", "session-menu"]
 ```
 
-The bar accepts `launcher`, `workspaces`, `clock`, `control-center`, `audio`, `bluetooth`, `network`, `system-tray`, `session-menu`, `wallpaper`, `clipboard`, `notifications`, `keep-awake`, and `night-light`. Items that need a service or protocol appear when that service is available. Control Center groups quick settings. Place `keep-awake` or `night-light` to show its own control instead of Control Center's conditional status icon. Bar placement controls visibility. A feature's `enabled = false` turns the feature itself off.
+The bar accepts `launcher`, `workspaces`, `clock`, `control-center`, `audio`, `bluetooth`, `network`, `system-tray`, `session-menu`, `wallpaper`, `clipboard`, `notifications`, `keep-awake`, and `night-light`. Items that need a service or protocol appear when that service is available. Control Center groups quick settings. Place `keep-awake` or `night-light` to show its own control instead of Control Center's conditional status icon. Bar placement controls visibility. A feature's `enabled: false` turns the feature itself off.
 
-Existing `[bar.modules]` and `[modules]` boolean layouts still work. Replace the whole legacy table when adopting placement lists. Previous configs can still use `[clock]` or inline theme values. Use `[bar.clock]` for clock options and set `theme.file` to a palette in `themes/` when migrating.
+Existing `bar.modules` and `modules` boolean layouts still work. Replace the whole legacy table when adopting placement lists. Previous configs can still use `clock` or inline theme values. Use `bar.clock` for clock options and set `theme.file` to a palette in `themes/` when migrating.
 
-With `backend = "auto"`, Cubicle looks for the standard IPC socket beside the Wayland display socket. For niri, it derives `niri.<display>.<pid>.sock` from the display socket's peer process and checks that IPC comes from the same process and user. This works with an unset or stale `NIRI_SOCKET`. For Umbriel, Cubicle looks for `umbriel-<display>.sock` in the display directory. To use a custom IPC socket for workspaces, including when Wayland is supplied through an inherited file descriptor, select the compositor explicitly and set `NIRI_SOCKET` or `UMBRIEL_SOCKET`. Display power and logout still require IPC for the current named Wayland display.
+With `backend: "auto"`, Cubicle looks for the standard IPC socket beside the Wayland display socket. For niri, it derives `niri.<display>.<pid>.sock` from the display socket's peer process and checks that IPC comes from the same process and user. This works with an unset or stale `NIRI_SOCKET`. For Umbriel, Cubicle looks for `umbriel-<display>.sock` in the display directory. To use a custom IPC socket for workspaces, including when Wayland is supplied through an inherited file descriptor, select the compositor explicitly and set `NIRI_SOCKET` or `UMBRIEL_SOCKET`. Display power and logout still require IPC for the current named Wayland display.
 
 Hyprland uses `HYPRLAND_INSTANCE_SIGNATURE` and its standard command and event sockets under `$XDG_RUNTIME_DIR/hypr/`. Both automatic and explicit Hyprland selection require a named Wayland socket and the matching instance lock record. Normal workspaces appear in the bar. Special workspaces stay in Hyprland's scratchpad workflow. [Hyprland IPC](https://wiki.hypr.land/ipc/)
 
 ## Theme files
 
-Set `file` under `[theme]` in the main config. When `--config PATH` is used, Cubicle looks for `themes/` beside that file.
+Set `file` under `theme` in the main config. When `--config PATH` is used, Cubicle looks for `themes/` beside that file.
 
-```toml
-[theme]
-file = "catppuccin-mocha.toml"
+```yaml
+theme:
+  file: "catppuccin-mocha.yaml"
 ```
 
 Cubicle ships Nord, Tokyo Night, Catppuccin Mocha and Latte, Dracula, and Gruvbox Dark. Copy a preset to a new filename to make your own variant. [Bundled theme files](../themes) · [Nord](https://www.nordtheme.com/docs/colors-and-palettes/) · [Tokyo Night](https://github.com/tokyo-night/tokyo-night-vscode-theme) · [Catppuccin](https://catppuccin.com/palette/) · [Dracula](https://github.com/dracula/dracula-theme#color-palette-oss) · [Gruvbox](https://github.com/morhetz/gruvbox/blob/master/colors/gruvbox.vim)
@@ -119,14 +119,14 @@ Each theme file uses the following keys at its top level. Colors are six-digit s
 
 ## Wallpaper file
 
-Cubicle reads optional `wallpaper.toml` beside the main config. This includes the main config selected using `--config PATH`. `cubicle check-config` also validates the wallpaper file when it exists. The shell applies valid wallpaper edits live and keeps the last valid values when an edit is invalid. When `wallpaper.toml` is absent, Cubicle's wallpaper is disabled.
+Cubicle reads optional `wallpaper.yaml` beside the main config. This includes the main config selected using `--config PATH`. `cubicle check-config` also validates the wallpaper file when it exists. The shell applies valid wallpaper edits live and keeps the last valid values when an edit is invalid. When `wallpaper.yaml` is absent, Cubicle's wallpaper is disabled.
 
-For an existing configuration, move the settings out of `[wallpaper]` in the main file into the top level of `wallpaper.toml`. Move `[wallpaper.outputs]`, if present, into `[outputs]` in that file. [Wallpaper template](../wallpaper.example.toml)
+Convert any previous `wallpaper.toml` into `wallpaper.yaml` before using the picker. Keep `image`, `fit`, and `background` as top-level keys and put display-specific paths under `outputs`. [Wallpaper template](../wallpaper.example.yaml)
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | `true` when the file exists | Create a non-interactive background layer on every connected output. |
-| `image` | Unset | Default PNG or JPEG path, either absolute or relative to `wallpaper.toml`. |
+| `image` | Unset | Default PNG or JPEG path, either absolute or relative to `wallpaper.yaml`. |
 | `fit` | `"cover"` | Scale and crop to fit. Use `"contain"` to show the whole image or `"fill"` to stretch it. |
 | `background` | `theme.background` | Color behind the image or when an image is unavailable. |
 | `outputs` | `{}` | Override image paths by Wayland output name. Supports up to eight overrides. |

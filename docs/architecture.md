@@ -20,7 +20,7 @@ Cubicle runs as one Rust executable. `main.rs` loads the configuration and dispa
 | `components/notifications` | Hosts the desktop notification service and owns the popup and history panel. |
 | `components/clipboard` | Reads regular data-control selections, manages bounded text history, and offers selected entries back to Wayland. |
 
-The application passes idle status to the bar and forwards Keep awake requests to the idle service. The bar uses the tray service and compositor adapters through their typed interfaces. Shared presentation helpers live in `ui/style.rs`. Configuration parsing and validation are independent of the UI. The read-only `config/watch` module watches the main and wallpaper TOML files and sends validated settings to the application.
+The application passes idle status to the bar and forwards Keep awake requests to the idle service. The bar uses the tray service and compositor adapters through their typed interfaces. Shared presentation helpers live in `ui/style.rs`. Configuration parsing and validation are independent of the UI. The read-only `config/watch` module watches the main and wallpaper YAML files and sends validated settings to the application.
 
 Add shell features under `components/` and wire their subscriptions and surfaces through the application.
 
@@ -28,7 +28,7 @@ Add shell features under `components/` and wire their subscriptions and surfaces
 
 [Iced](https://iced.rs/) provides the widgets and rendering. [iced_exwlshell](https://github.com/waycrate/exwlshelleventloop) gives the bar a Wayland layer surface and the calendar an anchored popup. The panel is edge-anchored and can reserve an exclusive zone for maximized and tiled windows.
 
-[COSMIC's design system](https://system76.com/cosmic/ux) is the reference for a shared palette and independently configurable panel modules. Cubicle defines semantic color, spacing, and corner-radius settings in TOML. The panel and other surfaces use the same theme helpers.
+[COSMIC's design system](https://system76.com/cosmic/ux) is the reference for a shared palette and independently configurable panel modules. Cubicle defines semantic color, spacing, and corner-radius settings in YAML. The panel and other surfaces use the same theme helpers.
 
 ## Compositors
 

@@ -42,7 +42,7 @@ pub(super) fn read_source(path: &Path, follow: bool) -> io::Result<Option<(Strin
     let metadata = file.metadata()?;
     if !metadata.is_file() || metadata.len() > MAX_CONFIG_BYTES as u64 {
         return Err(io::Error::other(
-            "expected a regular TOML file of at most 256 KiB",
+            "expected a regular YAML file of at most 256 KiB",
         ));
     }
     if !follow {
@@ -291,8 +291,8 @@ mod tests {
     #[tokio::test]
     async fn reports_invalid_edits_and_recovers_on_atomic_replacement() {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("config.toml");
-        fs::write(&path, "[bar.clock]\nshow_seconds = false\n").unwrap();
+        let path = folder.path().join("config.yaml");
+        fs::write(&path, "bar: {clock: {show_seconds: false}}\n").unwrap();
         let mut events = std::pin::pin!(stream(&path));
         assert!(
             !tokio::time::timeout(Duration::from_secs(3), events.next())
@@ -314,7 +314,7 @@ mod tests {
                 .is_err()
         );
 
-        replace(&path, "[bar.clock]\nshow_seconds = true\n");
+        replace(&path, "bar: {clock: {show_seconds: true}}\n");
         assert!(
             tokio::time::timeout(Duration::from_secs(3), events.next())
                 .await
@@ -332,23 +332,23 @@ mod tests {
         use crate::config::Rgb;
 
         let folder = tempfile::tempdir().unwrap();
-        let config = folder.path().join("config.toml");
+        let config = folder.path().join("config.yaml");
         let themes = folder.path().join("themes");
-        let theme = themes.join("fixture.toml");
-        fs::write(&config, "[theme]\nfile = \"fixture.toml\"\n").unwrap();
+        let theme = themes.join("fixture.yaml");
+        fs::write(&config, "theme: {file: \"fixture.yaml\"}\n").unwrap();
         let mut events = std::pin::pin!(stream(&config));
         assert!(next_config(&mut events).await.is_err());
 
         fs::create_dir(&themes).unwrap();
-        replace(&theme, "background = \"#123456\"\n");
+        replace(&theme, "background: \"#123456\"\n");
         assert_eq!(
             next_config(&mut events).await.unwrap().theme.background,
             Rgb(0x12, 0x34, 0x56)
         );
 
-        replace(&theme, "background = \"invalid\"\n");
+        replace(&theme, "background: \"invalid\"\n");
         assert!(next_config(&mut events).await.is_err());
-        replace(&theme, "background = \"#654321\"\n");
+        replace(&theme, "background: \"#654321\"\n");
         assert_eq!(
             next_config(&mut events).await.unwrap().theme.background,
             Rgb(0x65, 0x43, 0x21)
@@ -362,15 +362,15 @@ mod tests {
         use crate::config::Rgb;
 
         let folder = tempfile::tempdir().unwrap();
-        let config = folder.path().join("config.toml");
+        let config = folder.path().join("config.yaml");
         let themes = folder.path().join("themes");
         let first = folder.path().join("first");
         let second = folder.path().join("second");
         fs::create_dir(&first).unwrap();
         fs::create_dir(&second).unwrap();
-        fs::write(first.join("fixture.toml"), "background = \"#123456\"\n").unwrap();
-        fs::write(second.join("fixture.toml"), "background = \"#654321\"\n").unwrap();
-        fs::write(&config, "[theme]\nfile = \"fixture.toml\"\n").unwrap();
+        fs::write(first.join("fixture.yaml"), "background: \"#123456\"\n").unwrap();
+        fs::write(second.join("fixture.yaml"), "background: \"#654321\"\n").unwrap();
+        fs::write(&config, "theme: {file: \"fixture.yaml\"}\n").unwrap();
         symlink(&first, &themes).unwrap();
         let mut events = std::pin::pin!(stream(&config));
         assert_eq!(

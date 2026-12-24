@@ -11,7 +11,7 @@ use rustix::io::{FdFlags, fcntl_setfd};
 #[test]
 fn run_exits_when_the_wayland_registry_stalls() {
     let directory = tempfile::tempdir().unwrap();
-    let config = directory.path().join("config.toml");
+    let config = directory.path().join("config.yaml");
     fs::write(&config, "").unwrap();
     // Keep the peer open without replying to the registry request. Pass the
     // client descriptor to Cubicle as a launcher would.

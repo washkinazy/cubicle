@@ -19,7 +19,7 @@ struct Fixture {
 impl Fixture {
     fn new(settings: &str, unit: &'static str) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("config.toml"), settings).unwrap();
+        fs::write(dir.path().join("config.yaml"), settings).unwrap();
         executable(
             &dir.path().join("systemctl"),
             r#"#!/bin/sh
@@ -53,7 +53,7 @@ esac
             .env("TEST_LOCK_UNIT", self.unit)
             .arg(action)
             .arg("--config")
-            .arg(dir.join("config.toml"));
+            .arg(dir.join("config.yaml"));
         command
     }
 
@@ -74,7 +74,7 @@ esac
 
 fn run_action(action: &str, failed_step: &str, expected_calls: &[&str]) -> bool {
     let fixture = Fixture::new(
-        "[lock_screen]\nenabled = true\n[idle.logind]\nlock_unit = 'test-lock.service'\n",
+        "lock_screen: {enabled: true}\nidle: {logind: {lock_unit: \"test-lock.service\"}}\n",
         "test-lock.service",
     );
     fixture.run(&mut fixture.command(action, failed_step), expected_calls)
@@ -106,7 +106,7 @@ fn explicit_external_lock_takes_precedence_over_the_built_in_locker() {
 #[test]
 fn built_in_suspend_requires_the_calling_compositors_lock() {
     let fixture = Fixture::new(
-        "[lock_screen]\nenabled = true\n",
+        "lock_screen: {enabled: true}\n",
         r"cubicle-lock@nested\x20display.service",
     );
     let dir = fixture.dir.path().canonicalize().unwrap();
@@ -154,7 +154,7 @@ printf '%s\n' "$TEST_LOCK_UNIT"
 
 #[test]
 fn foreground_locker_rejects_wayland_keyboard_tracing_before_pam() {
-    let fixture = Fixture::new("[lock_screen]\nenabled = true\n", "unused.service");
+    let fixture = Fixture::new("lock_screen: {enabled: true}\n", "unused.service");
     let output = fixture
         .command("lock-screen", "")
         .env("WAYLAND_DEBUG", "client")

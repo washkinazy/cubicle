@@ -10,11 +10,12 @@ use std::{
 };
 
 use serde::{Deserialize, Deserializer, de};
+use serde_saphyr::{Budget, DuplicateKeyPolicy, MergeKeyPolicy, Options};
 
 use bar_layout::LegacyModules;
 pub use bar_layout::{BarItem, BarLayout};
 
-pub(crate) const EXAMPLE: &str = include_str!("../config.example.toml");
+pub(crate) const EXAMPLE: &str = include_str!("../config.example.yaml");
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -558,17 +559,56 @@ pub fn default_path() -> Result<PathBuf> {
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
     {
-        return Ok(path.join("cubicle/config.toml"));
+        return Ok(path.join("cubicle/config.yaml"));
     }
 
     let home = env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .ok_or("HOME is unavailable and XDG_CONFIG_HOME is unset or relative")?;
-    Ok(home.join(".config/cubicle/config.toml"))
+    Ok(home.join(".config/cubicle/config.yaml"))
+}
+
+pub fn validate_settings_path(path: &Path) -> Result<()> {
+    if path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("toml"))
+    {
+        return Err(path_error(
+            path,
+            "Cubicle settings use YAML. Select a YAML settings file",
+        ));
+    }
+    Ok(())
+}
+
+// A format cutover must not cause an existing user's idle and privacy
+// settings to be silently replaced with defaults.
+fn check_legacy_settings(path: &Path) -> Result<()> {
+    if path.extension().is_none_or(|extension| extension != "yaml") {
+        return Ok(());
+    }
+    let old = path.with_extension("toml");
+    match fs::symlink_metadata(&old) {
+        Ok(_) => Err(path_error(
+            path,
+            format!(
+                "found legacy settings at {}. Convert them to YAML before continuing",
+                old.display()
+            ),
+        )),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(path_error(&old, error)),
+    }
 }
 
 pub fn initialize(path: &Path) -> Result<()> {
+    validate_settings_path(path)?;
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => check_legacy_settings(path)?,
+        Err(error) => return Err(path_error(path, error)),
+        Ok(_) => {}
+    }
     if path
         .file_name()
         .is_none_or(|name| name == presets::DIRECTORY)
@@ -616,10 +656,16 @@ fn install_missing(path: &Path, source: &str) -> Result<()> {
 }
 
 pub fn load(path: &Path, allow_missing: bool) -> Result<Config> {
+    validate_settings_path(path)?;
     let mut config = match read_main(path)? {
         Some(config) => config,
-        None if allow_missing => Config::default(),
-        None => return Err(path_error(path, io::Error::from(io::ErrorKind::NotFound))),
+        None => {
+            check_legacy_settings(path)?;
+            if !allow_missing {
+                return Err(path_error(path, io::Error::from(io::ErrorKind::NotFound)));
+            }
+            Config::default()
+        }
     };
     if let Some(theme_path) = config.theme_path(path) {
         config.theme = presets::load(&theme_path)?;
@@ -640,16 +686,48 @@ impl Config {
     }
 }
 
+fn parse_yaml<'de, T: Deserialize<'de>>(source: &'de str) -> Result<T> {
+    if source.len() > watch::MAX_CONFIG_BYTES {
+        return Err("configuration exceeds 256 KiB".into());
+    }
+    let mut budget = Budget::default();
+    budget.max_depth = 16;
+    budget.flow_nesting_limit = 16;
+    budget.max_events = 32_768;
+    budget.max_anchors = 0;
+    budget.max_aliases = 0;
+    budget.max_documents = 1;
+    let mut options = Options::default();
+    options.budget = Some(budget);
+    options.duplicate_keys = DuplicateKeyPolicy::Error;
+    options.merge_keys = MergeKeyPolicy::Error;
+    options.no_schema = true;
+    options.strict_booleans = true;
+    options.reject_unsupported_tags = true;
+    options.with_snippet = false;
+    // An empty or comment-only settings file selects the documented defaults.
+    let content = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let source = if content.lines().all(|line| {
+        let line = line.trim();
+        line.is_empty() || line.starts_with('#')
+    }) {
+        "{}"
+    } else {
+        source
+    };
+    Ok(serde_saphyr::from_str_with_options(source, options)?)
+}
+
 pub fn parse(source: &str) -> Result<Config> {
-    let settings: ConfigFile = toml::from_str(source)?;
+    let settings: ConfigFile = parse_yaml(source)?;
     let bar = settings.bar;
     if bar.modules.is_some() && settings.modules.is_some() {
-        return Err("choose one of [bar.modules] and legacy [modules]".into());
+        return Err("choose one of bar.modules and legacy modules".into());
     }
     let legacy = bar.modules.or(settings.modules);
     let has_placement = bar.left.is_some() || bar.middle.is_some() || bar.right.is_some();
     if has_placement && legacy.is_some() {
-        return Err("choose bar.left, bar.middle, and bar.right or the legacy [bar.modules] or [modules] table".into());
+        return Err("choose bar.left, bar.middle, and bar.right or the legacy bar.modules or modules mapping".into());
     }
     let defaults = BarLayout::default();
     let layout = match legacy {
@@ -662,7 +740,7 @@ pub fn parse(source: &str) -> Result<Config> {
     };
     layout.validate()?;
     if bar.clock.is_some() && settings.clock.is_some() {
-        return Err("choose one of [bar.clock] and legacy [clock]".into());
+        return Err("choose one of bar.clock and legacy clock".into());
     }
     let (theme, theme_file) = match settings.theme {
         presets::Selection::Default => (Theme::default(), None),
@@ -926,12 +1004,30 @@ mod tests {
     #[test]
     fn example_and_empty_config_resolve_to_built_in_defaults() {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("config.toml");
+        let path = folder.path().join("config.yaml");
         initialize(&path).unwrap();
         let mut example = load(&path, false).unwrap();
         assert!(example.theme_file.take().is_some());
         assert_eq!(example, Config::default());
         assert_eq!(parse("").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn yaml_settings_reject_ambiguous_and_unbounded_documents() {
+        for invalid in [
+            "bar: {height: 44, height: 48}",
+            "bar: &size {height: 44}",
+            "bar: *size",
+            "bar: {<<: {height: 44}}",
+            "bar: !env {height: 44}",
+            "bar: {reserve_space: yes}",
+            "---\nbar: {height: 44}\n---\nbar: {height: 48}",
+            "[bar]\nheight = 44",
+        ] {
+            assert!(parse(invalid).is_err(), "{invalid}");
+        }
+        assert!(parse(&" ".repeat(watch::MAX_CONFIG_BYTES + 1)).is_err());
+        assert_eq!(parse("# Defaults\n").unwrap(), Config::default());
     }
 
     #[test]
@@ -958,7 +1054,7 @@ mod tests {
             "clipboard",
             "launcher",
         ]
-        .map(|feature| format!("[{feature}]\nenabled = false\n"))
+        .map(|feature| format!("{feature}: {{enabled: false}}\n"))
         .concat();
         assert_eq!(flags(parse(&off).unwrap()), [false; 7]);
     }
@@ -967,11 +1063,12 @@ mod tests {
     fn placement_is_ordered_and_defaults_only_omitted_regions() {
         let defaults = BarLayout::default();
         assert_eq!(parse(EXAMPLE).unwrap().bar.layout, defaults);
-        let placed =
-            parse("[bar]\nleft = []\nright = ['session-menu', '|', 'workspaces', '|', 'audio']")
-                .unwrap()
-                .bar
-                .layout;
+        let placed = parse(
+            "bar: {left: [], right: [\"session-menu\", \"|\", \"workspaces\", \"|\", \"audio\"]}\n",
+        )
+        .unwrap()
+        .bar
+        .layout;
         assert!(placed.left.is_empty());
         assert_eq!(placed.middle, defaults.middle);
         assert_eq!(
@@ -989,21 +1086,21 @@ mod tests {
 
         for (source, diagnostic) in [
             (
-                "[bar]\nleft = ['clock']",
+                "bar: {left: [\"clock\"]}\n",
                 "place the bar module 'clock' only once",
             ),
             (
-                "[bar]\nright = ['audio', 'audio']",
+                "bar: {right: [\"audio\", \"audio\"]}\n",
                 "place the bar module 'audio' only once",
             ),
-            ("[bar]\nleft = ['unknown']", "unknown"),
+            ("bar: {left: [\"unknown\"]}\n", "unknown"),
             (
-                "[bar]\nleft = []\n[bar.modules]\nclock = false",
-                "legacy [bar.modules]",
+                "bar: {left: [], modules: {clock: false}}\n",
+                "legacy bar.modules",
             ),
             (
-                "[bar]\nright = []\n[modules]\nworkspaces = false",
-                "legacy [bar.modules]",
+                "bar: {right: []}\nmodules: {workspaces: false}\n",
+                "legacy bar.modules",
             ),
         ] {
             let error = parse(source).unwrap_err().to_string();
@@ -1013,9 +1110,12 @@ mod tests {
 
     #[test]
     fn legacy_modules_preserve_ungrouped_controls_and_disabled_modules() {
-        let source = "workspaces = false\ntray = false\ncontrol_center = false\nbluetooth = false";
-        for header in ["[modules]", "[bar.modules]"] {
-            let layout = parse(&format!("{header}\n{source}")).unwrap().bar.layout;
+        let source = "{workspaces: false, tray: false, control_center: false, bluetooth: false}";
+        for config in [
+            format!("modules: {source}"),
+            format!("bar: {{modules: {source}}}"),
+        ] {
+            let layout = parse(&config).unwrap().bar.layout;
             assert_eq!(layout.left, [BarItem::Launcher]);
             assert_eq!(layout.middle, [BarItem::Clock]);
             assert_eq!(
@@ -1036,8 +1136,7 @@ mod tests {
 
     #[test]
     fn font_sizes_default_independently_and_validate_each_role() {
-        let families = "[fonts]\nstandard = 'Cantarell'\nmonospace = 'DejaVu Sans Mono'\n\
-                        nerd = 'Symbols Nerd Font Mono'";
+        let families = "fonts:\n  standard: Cantarell\n  monospace: DejaVu Sans Mono\n  nerd: Symbols Nerd Font Mono\n";
         let legacy = parse(families).unwrap().fonts;
         assert_eq!(legacy.standard, "Cantarell");
         assert_eq!(legacy.monospace, "DejaVu Sans Mono");
@@ -1051,7 +1150,7 @@ mod tests {
             (16, 16, 16)
         );
 
-        let sized = parse(&format!("{families}\nstandard_size = 8\nnerd_size = 24"))
+        let sized = parse(&format!("{families}  standard_size: 8\n  nerd_size: 24"))
             .unwrap()
             .fonts;
         assert_eq!(
@@ -1061,7 +1160,7 @@ mod tests {
 
         for key in ["standard_size", "monospace_size", "nerd_size"] {
             for size in [7, 25] {
-                let error = parse(&format!("{families}\n{key} = {size}"))
+                let error = parse(&format!("{families}  {key}: {size}"))
                     .unwrap_err()
                     .to_string();
                 assert!(
@@ -1074,7 +1173,7 @@ mod tests {
 
     #[test]
     fn solar_night_light_validates_its_location_and_excludes_fixed_schedules() {
-        let solar = "[night_light.solar]\nlatitude = -90\nlongitude = 180";
+        let solar = "night_light: {solar: {latitude: -90, longitude: 180}}\n";
         let config = parse(solar).unwrap();
         assert_eq!(
             config.night_light.solar,
@@ -1085,33 +1184,33 @@ mod tests {
         );
         assert!(config.night_light.schedule.is_none());
 
-        let geoclue = "[night_light.solar]\nsource = 'geoclue'";
+        let geoclue = "night_light: {solar: {source: \"geoclue\"}}\n";
         assert_eq!(
             parse(geoclue).unwrap().night_light.solar,
             Some(NightLightSolar::GeoClue)
         );
 
-        let fixed = "[night_light.schedule]\nstart = '21:00'\nend = '07:00'";
+        let fixed = "night_light: {schedule: {start: \"21:00\", end: \"07:00\"}}\n";
         assert!(parse(fixed).unwrap().night_light.solar.is_none());
-        assert!(parse(&format!("{fixed}\n{solar}")).is_err());
-        assert!(parse(&format!("{fixed}\n{geoclue}")).is_err());
+        assert!(parse("night_light: {schedule: {start: \"21:00\", end: \"07:00\"}, solar: {latitude: 0, longitude: 0}}").is_err());
+        assert!(parse("night_light: {schedule: {start: \"21:00\", end: \"07:00\"}, solar: {source: geoclue}}").is_err());
 
         for location in [
             "",
-            "latitude = 0",
-            "longitude = 0",
-            "latitude = -90.1\nlongitude = 0",
-            "latitude = 90.1\nlongitude = 0",
-            "latitude = 0\nlongitude = -180.1",
-            "latitude = 0\nlongitude = 180.1",
-            "latitude = nan\nlongitude = 0",
-            "latitude = 0\nlongitude = inf",
-            "source = 'other'",
-            "source = 'geoclue'\nlatitude = 0",
-            "source = 'geoclue'\nlatitude = 0\nlongitude = 0",
+            "latitude: 0",
+            "longitude: 0",
+            "latitude: -90.1, longitude: 0",
+            "latitude: 90.1, longitude: 0",
+            "latitude: 0, longitude: -180.1",
+            "latitude: 0, longitude: 180.1",
+            "latitude: .nan, longitude: 0",
+            "latitude: 0, longitude: .inf",
+            "source: 'other'",
+            "source: 'geoclue', latitude: 0",
+            "source: 'geoclue', latitude: 0, longitude: 0",
         ] {
             assert!(
-                parse(&format!("[night_light.solar]\n{location}")).is_err(),
+                parse(&format!("night_light: {{solar: {{{location}}}}}")).is_err(),
                 "{location}"
             );
         }
@@ -1119,15 +1218,14 @@ mod tests {
 
     #[test]
     fn idle_configuration_defaults_to_tracking_without_running_commands() {
-        let idle = parse("[bar]\nheight = 40").unwrap().idle;
+        let idle = parse("bar: {height: 40}\n").unwrap().idle;
         assert!(idle.enabled);
         assert_eq!(idle.status_seconds, 300);
         assert_eq!(idle.keep_awake_minutes, 30);
         assert!(idle.rules.is_empty());
 
         let idle = parse(
-            "[idle]\nstatus_seconds = 1\nkeep_awake_minutes = 1440\n\
-             [[idle.rules]]\nseconds = 86400\ncommand = ['true', 'two words']",
+            "idle: {status_seconds: 1, keep_awake_minutes: 1440, rules: [{seconds: 86400, command: [\"true\", \"two words\"]}]}\n",
         )
         .unwrap()
         .idle;
@@ -1138,39 +1236,42 @@ mod tests {
     #[test]
     fn idle_configuration_rejects_out_of_bounds_values_and_invalid_commands() {
         for settings in [
-            "status_seconds = 0",
-            "status_seconds = 86401",
-            "keep_awake_minutes = 0",
-            "keep_awake_minutes = 1441",
-        ] {
-            assert!(parse(&format!("[idle]\n{settings}")).is_err(), "{settings}");
-        }
-
-        for settings in [
-            "seconds = 0\ncommand = ['true']",
-            "seconds = 86401\ncommand = ['true']",
-            "seconds = 1\ncommand = []",
-            "seconds = 1\ncommand = ['  ']",
-            "seconds = 1\ncommand = ['true']\nresume = ['']",
-            "seconds = 1\ncommand = ['true', \"\\u0000\"]",
+            "status_seconds: 0",
+            "status_seconds: 86401",
+            "keep_awake_minutes: 0",
+            "keep_awake_minutes: 1441",
         ] {
             assert!(
-                parse(&format!("[[idle.rules]]\n{settings}")).is_err(),
+                parse(&format!("idle: {{{settings}}}")).is_err(),
                 "{settings}"
             );
         }
 
-        let rule = "[[idle.rules]]\nseconds = 600\ncommand = ['true']\n";
-        assert!(parse(&rule.repeat(32)).is_ok());
-        assert!(parse(&rule.repeat(33)).is_err());
+        for settings in [
+            "seconds: 0, command: ['true']",
+            "seconds: 86401, command: ['true']",
+            "seconds: 1, command: []",
+            "seconds: 1, command: ['  ']",
+            "seconds: 1, command: ['true'], resume: ['']",
+            "seconds: 1, command: ['true', \"\\u0000\"]",
+        ] {
+            assert!(
+                parse(&format!("idle: {{rules: [{{{settings}}}]}}")).is_err(),
+                "{settings}"
+            );
+        }
+
+        let rule = "    - {seconds: 600, command: ['true']}\n";
+        assert!(parse(&format!("idle:\n  rules:\n{}", rule.repeat(32))).is_ok());
+        assert!(parse(&format!("idle:\n  rules:\n{}", rule.repeat(33))).is_err());
     }
 
     #[test]
     fn idle_configuration_validates_actions_and_safeguards() {
-        let lock = "[idle.logind]\nlock_unit = 'wm-lock.service'\n";
-        let rule = "[[idle.rules]]\nseconds = 60\n";
+        let lock = "idle:\n  logind: {lock_unit: wm-lock.service}\n";
+        let rule = "  rules:\n    - seconds: 60\n";
         let config = parse(&format!(
-            "{lock}{rule}action = 'suspend'\ninhibit_when = ['playback', 'recording', 'media']"
+            "{lock}{rule}      action: suspend\n      inhibit_when: [playback, recording, media]"
         ))
         .unwrap();
         assert_eq!(config.idle.rules[0].action, Some(IdleAction::Suspend));
@@ -1184,11 +1285,11 @@ mod tests {
         );
 
         for invalid in [
-            format!("[lock_screen]\nenabled = false\n{rule}action = 'lock'"),
-            format!("{lock}{rule}action = 'lock'\ncommand = ['true']"),
-            format!("{lock}{rule}action = 'suspend'\ninhibit_when = ['video']"),
-            "[idle.logind]\nlock_unit = '-invalid.service'".into(),
-            "[idle.logind]\nlock_unit = 'wm-lock.target'".into(),
+            format!("lock_screen: {{enabled: false}}\nidle:\n{rule}      action: lock"),
+            format!("{lock}{rule}      action: lock\n      command: ['true']"),
+            format!("{lock}{rule}      action: suspend\n      inhibit_when: [video]"),
+            "idle: {logind: {lock_unit: '-invalid.service'}}".into(),
+            "idle: {logind: {lock_unit: wm-lock.target}}".into(),
         ] {
             assert!(parse(&invalid).is_err(), "{invalid}");
         }
@@ -1196,11 +1297,11 @@ mod tests {
 
     #[test]
     fn osd_configuration_is_optional_and_defaults_independently() {
-        let old_config = parse("[bar]\nheight = 44").unwrap();
+        let old_config = parse("bar: {height: 44}\n").unwrap();
         assert_eq!(old_config.bar.height, 44);
         assert_eq!(old_config.osd, Osd::default());
 
-        let config = parse("[osd]\nenabled = false\nlock_keys = false").unwrap();
+        let config = parse("osd: {enabled: false, lock_keys: false}\n").unwrap();
         assert!(!config.osd.enabled);
         assert!(!config.osd.lock_keys);
         assert!(config.osd.volume);
@@ -1214,17 +1315,16 @@ mod tests {
         for (timeout, margin) in [(250, 0), (10_000, 240)] {
             assert!(
                 parse(&format!(
-                    "[osd]\ntimeout_ms = {timeout}\nbottom_margin = {margin}"
+                    "osd: {{timeout_ms: {timeout}, bottom_margin: {margin}}}"
                 ))
                 .is_ok()
             );
         }
-        for settings in [
-            "timeout_ms = 249",
-            "timeout_ms = 10001",
-            "bottom_margin = 241",
-        ] {
-            assert!(parse(&format!("[osd]\n{settings}")).is_err(), "{settings}");
+        for settings in ["timeout_ms: 249", "timeout_ms: 10001", "bottom_margin: 241"] {
+            assert!(
+                parse(&format!("osd: {{{settings}}}")).is_err(),
+                "{settings}"
+            );
         }
     }
 }

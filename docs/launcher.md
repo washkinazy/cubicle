@@ -8,10 +8,10 @@ Use **Launcher** where placed in the bar or run `cubicle launcher` from a compos
 
 Use the arrow keys to select a result, Enter to open it, and Escape to dismiss the launcher. **Ctrl+1**, **Ctrl+2**, and **Ctrl+3** switch between Actions, Apps, and Files. All tabs and results also accept clicks. The search starts fresh when you reopen the launcher.
 
-```toml
-[launcher]
-# Optional. Omit file_roots to search HOME.
-# file_roots = ["/home/example/Documents", "/home/example/Pictures"]
+```yaml
+launcher: {}
+  # Optional. Omit file_roots to search HOME.
+  # file_roots: ["/home/example/Documents", "/home/example/Pictures"]
 ```
 
 Install GLib's `gio` command for launching apps and opening files. Cubicle's own actions are available independently.

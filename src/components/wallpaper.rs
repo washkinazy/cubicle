@@ -397,13 +397,13 @@ mod tests {
     #[test]
     fn background_layer_tracks_output_identity_and_image_override() {
         let config = settings::parse(
-            r#"enabled = true
-image = "default.png"
-[outputs]
-"DP-2" = "second.png""#,
+            r#"enabled: true
+image: "default.png"
+outputs:
+  "DP-2": "second.png""#,
         )
         .unwrap();
-        let mut wallpaper = Wallpaper::new(config, Path::new("/tmp/example/wallpaper.toml"));
+        let mut wallpaper = Wallpaper::new(config, Path::new("/tmp/example/wallpaper.yaml"));
 
         let first = wallpaper.output_changed(8, Some("DP-1"));
         let (id, settings) = first.open.unwrap();
@@ -431,7 +431,7 @@ image = "default.png"
                 enabled: true,
                 ..settings::Config::default()
             },
-            Path::new("wallpaper.toml"),
+            Path::new("wallpaper.yaml"),
         );
         let (id, _) = wallpaper.output_changed(8, None).open.unwrap();
         drop(wallpaper.output_removed(8));
@@ -444,15 +444,15 @@ image = "default.png"
     #[test]
     fn image_cache_retries_when_a_disconnected_output_frees_the_budget() {
         let config = settings::parse(
-            r#"enabled = true
-[outputs]
-DP-1 = "first.png"
-DP-2 = "second.png"
-DP-3 = "third.png"
-DP-4 = "fourth.png""#,
+            r#"enabled: true
+outputs:
+  DP-1: "first.png"
+  DP-2: "second.png"
+  DP-3: "third.png"
+  DP-4: "fourth.png""#,
         )
         .unwrap();
-        let mut wallpaper = Wallpaper::new(config, Path::new("/tmp/example/wallpaper.toml"));
+        let mut wallpaper = Wallpaper::new(config, Path::new("/tmp/example/wallpaper.yaml"));
         let image_loaded = |name: &str| {
             Message::Loaded(
                 Path::new("/tmp/example").join(name),

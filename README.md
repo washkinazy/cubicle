@@ -20,7 +20,7 @@ Use the button past the tray or bind `cubicle session` to open the menu for lock
 
 The desktop notification service uses the D-Bus name when it is free. It shows popups and keeps an in-session history with Do Not Disturb. See [notifications setup](docs/notifications.md).
 
-Open **Controls → Wallpaper** to choose an image. Cubicle saves wallpaper settings in `wallpaper.toml` beside the main config. Night Light can apply warmer display colors on supported outputs. Bind `cubicle night-light toggle` to pause or resume its schedule. [Night Light and wallpaper](docs/display.md)
+Open **Controls → Wallpaper** to choose an image. Cubicle saves wallpaper settings in `wallpaper.yaml` beside the main config. Night Light can apply warmer display colors on supported outputs. Bind `cubicle night-light toggle` to pause or resume its schedule. [Night Light and wallpaper](docs/display.md)
 
 Optional clipboard history keeps regular clipboard text in memory and lets you search, copy, and remove entries. [Clipboard history](docs/clipboard.md)
 
@@ -63,4 +63,4 @@ The installer builds a release binary into `~/.local/bin`, adds the initial conf
 
 The installer also runs directly as `./scripts/install.sh`. Use `cubicle check-config` to validate the installed configuration or `cubicle doctor` to check session capabilities and dependencies. [Diagnostics and idle measurement](docs/diagnostics.md)
 
-Edit `~/.config/cubicle/config.toml` in your text editor. Choose a palette from `~/.config/cubicle/themes/` and set the text, monospace, and icon families under `[fonts]`. The selected theme, clock formatting, bar padding, and bar spacing reload after valid edits. [Configuration reference](docs/configuration.md) · [Architecture](docs/architecture.md)
+Edit `~/.config/cubicle/config.yaml` in your text editor. Choose a palette from `~/.config/cubicle/themes/` and set the text, monospace, and icon families under `fonts`. The selected theme, clock formatting, bar padding, and bar spacing reload after valid edits. [Configuration reference](docs/configuration.md) · [Architecture](docs/architecture.md)

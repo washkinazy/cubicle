@@ -16,7 +16,7 @@ The first reading establishes a baseline silently. Cubicle combines mirrored key
 
 ## Configuration and shortcuts
 
-The OSD is enabled by default, including for existing configs without an `[osd]` table. Configure its sources, timeout, and bottom inset under [`[osd]` in the config reference](configuration.md).
+The OSD is enabled by default, including for existing configs without an `osd` table. Configure its sources, timeout, and bottom inset under [`osd` in the config reference](configuration.md).
 
 Keep your existing Umbriel or niri media key bindings. A change from the compositor, another app, or a command-line tool can appear in the OSD. For example, in a PipeWire session with WirePlumber:
 

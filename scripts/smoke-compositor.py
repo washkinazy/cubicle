@@ -137,10 +137,10 @@ def run_smoke(stack, root, backend, binary, render_node):
         native_ipc = ["umbriel"]
         workspaces = check_output([*native_ipc, "workspaces"], env).strip()
 
-    config = root / "cubicle.toml"
+    config = root / "cubicle.yaml"
     config.write_text(
-        '[bar]\nleft = ["workspaces"]\nmiddle = ["clock"]\nright = []\n'
-        + ''.join(f"\n[{feature}]\nenabled = false\n" for feature in (
+        'bar:\n  left: [workspaces]\n  middle: [clock]\n  right: []\n'
+        + ''.join(f"\n{feature}:\n  enabled: false\n" for feature in (
             "osd", "notifications", "idle", "lock_screen", "night_light", "clipboard", "launcher",
         )),
         encoding="utf-8",

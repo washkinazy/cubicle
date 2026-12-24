@@ -12,10 +12,10 @@ use rustix::{
 };
 use serde::Deserialize;
 
-use super::{Rgb, watch};
+use super::{Rgb, check_legacy_settings, parse_yaml, watch};
 
-const FILENAME: &str = "wallpaper.toml";
-const EXAMPLE: &str = include_str!("../../wallpaper.example.toml");
+const FILENAME: &str = "wallpaper.yaml";
+const EXAMPLE: &str = include_str!("../../wallpaper.example.yaml");
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
@@ -54,7 +54,7 @@ impl Config {
 pub(crate) fn path_for(main: &Path) -> super::Result<PathBuf> {
     if main.file_name().is_some_and(|name| name == FILENAME) {
         return Err(
-            "wallpaper.toml is reserved for wallpaper settings; select the main config instead"
+            "wallpaper.yaml is reserved for wallpaper settings; select the main config instead"
                 .into(),
         );
     }
@@ -62,7 +62,7 @@ pub(crate) fn path_for(main: &Path) -> super::Result<PathBuf> {
 }
 
 pub(crate) fn parse(source: &str) -> super::Result<Config> {
-    let config: Config = toml::from_str(source)?;
+    let config: Config = parse_yaml(source)?;
     if config.outputs.len() > 8 {
         return Err("wallpaper outputs supports up to eight overrides".into());
     }
@@ -83,7 +83,10 @@ pub(crate) fn parse(source: &str) -> super::Result<Config> {
 pub(crate) fn load(path: &Path) -> super::Result<Config> {
     let source = watch::read_source(path, true).map_err(|error| super::path_error(path, error))?;
     source.map_or_else(
-        || Ok(Config::default()),
+        || {
+            check_legacy_settings(path)?;
+            Ok(Config::default())
+        },
         |(source, _)| parse(&source).map_err(|error| super::path_error(path, error)),
     )
 }
@@ -92,14 +95,19 @@ pub(crate) fn stream(
     path: &Path,
 ) -> impl iced::futures::Stream<Item = Result<Config, String>> + use<> {
     watch::stream_with(path, |path| {
-        load(path).map_err(|_| "wallpaper.toml could not be read or failed validation".into())
+        load(path).map_err(|_| {
+            "wallpaper.yaml could not be read or failed validation. Run cubicle check-config for details"
+                .into()
+        })
     })
 }
 
 pub(crate) fn read_for_edit(path: &Path) -> super::Result<Option<String>> {
     let source = watch::read_source(path, false)?.map(|(source, _)| source);
     if let Some(source) = &source {
-        parse(source).map_err(|_| "wallpaper.toml failed validation; fix it before applying")?;
+        parse(source).map_err(|_| "wallpaper.yaml failed validation; fix it before applying")?;
+    } else {
+        check_legacy_settings(path)?;
     }
     Ok(source)
 }
@@ -110,46 +118,25 @@ pub(crate) fn save_image(
     image: &Path,
 ) -> super::Result<String> {
     let image = image.to_str().ok_or("the image path must be valid UTF-8")?;
-    let mut document: toml_edit::DocumentMut = expected.unwrap_or(EXAMPLE).parse()?;
-    let removed = document.as_table_mut().remove_entry("enabled");
-    let mut value = toml_edit::Value::from(image);
-    if let Some(previous) = document.get("image").and_then(toml_edit::Item::as_value) {
-        *value.decor_mut() = previous.decor().clone();
+    if expected.is_none() {
+        check_legacy_settings(path)?;
     }
-    document["image"] = toml_edit::Item::Value(value);
-    if let Some((key, old)) = removed
-        && let Some(mut image_key) = document.as_table_mut().key_mut("image")
-    {
-        // Move comments from the obsolete setting to the image key.
-        let prefix = key
-            .leaf_decor()
-            .prefix()
-            .and_then(toml_edit::RawString::as_str)
-            .unwrap_or("");
-        let inline = old
-            .as_value()
-            .and_then(|value| value.decor().suffix())
-            .and_then(toml_edit::RawString::as_str)
-            .unwrap_or("")
-            .trim();
-        let decor = image_key.leaf_decor_mut();
-        let current = decor
-            .prefix()
-            .and_then(toml_edit::RawString::as_str)
-            .unwrap_or("");
-        let mut comments = prefix.to_owned();
-        if !inline.is_empty() {
-            comments.push_str(inline);
-            comments.push('\n');
-        }
-        comments.push_str(current);
-        decor.set_prefix(comments);
+    let original = expected.unwrap_or(EXAMPLE);
+    let mut updated = parse(original)?;
+    let document: yaml_edit::YamlFile = original.parse()?;
+    if !document.set("image", yaml_edit::ScalarValue::double_quoted(image)) {
+        return Err("the wallpaper configuration must contain a mapping".into());
     }
+    if !updated.enabled && !document.set("enabled", true) {
+        return Err("could not enable the wallpaper configuration".into());
+    }
+    updated.enabled = true;
+    updated.image = Some(PathBuf::from(image));
+
     let source = document.to_string();
-    if source.len() > watch::MAX_CONFIG_BYTES {
-        return Err("wallpaper.toml exceeds 256 KiB".into());
+    if parse(&source)? != updated {
+        return Err("saving the image changed other wallpaper settings".into());
     }
-    parse(&source)?;
     store(path, expected, source.as_bytes())?;
     Ok(source)
 }
@@ -160,7 +147,7 @@ fn store(path: &Path, expected: Option<&str>, source: &[u8]) -> io::Result<()> {
         .ok_or_else(|| io::Error::other("missing config directory"))?;
     fs::create_dir_all(parent)?;
     let lock = File::from(unix::open(
-        path.with_extension("toml.lock"),
+        path.with_extension("yaml.lock"),
         OFlags::CREATE | OFlags::RDWR | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOFOLLOW,
         Mode::RUSR | Mode::WUSR,
     )?);
@@ -188,7 +175,7 @@ fn store(path: &Path, expected: Option<&str>, source: &[u8]) -> io::Result<()> {
     if let Some((_, metadata)) = &existing {
         if !owned(metadata, user) {
             return Err(io::Error::other(
-                "wallpaper.toml must be owned by you and have one link",
+                "wallpaper.yaml must be owned by you and have one link",
             ));
         }
         if metadata.gid() != staged.as_file().metadata()?.gid() {
@@ -233,7 +220,7 @@ fn version(metadata: &Metadata) -> (u64, u64, i64, i64) {
 }
 
 fn conflict() -> io::Error {
-    io::Error::other("wallpaper.toml changed on disk. Reopen Wallpaper before applying")
+    io::Error::other("wallpaper.yaml changed on disk. Reopen Wallpaper before applying")
 }
 
 #[cfg(test)]
@@ -245,20 +232,20 @@ mod tests {
     #[test]
     fn existing_wallpaper_is_enabled_by_default_but_absent_file_is_inert() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("wallpaper.toml");
+        let path = dir.path().join("wallpaper.yaml");
         assert!(!load(&path).unwrap().enabled);
 
-        fs::write(&path, "image = 'fixture.png'").unwrap();
+        fs::write(&path, "image: \"fixture.png\"\n").unwrap();
         assert!(load(&path).unwrap().enabled);
 
-        fs::write(&path, "enabled = false\nimage = 'fixture.png'").unwrap();
+        fs::write(&path, "enabled: false\nimage: \"fixture.png\"\n").unwrap();
         assert!(!load(&path).unwrap().enabled);
     }
 
     #[test]
     fn creates_wallpaper_without_replacing_an_unexpected_file() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("wallpaper.toml");
+        let path = dir.path().join("wallpaper.yaml");
         assert!(read_for_edit(&path).unwrap().is_none());
 
         let image = Path::new("/fixtures/first.png");
@@ -272,17 +259,58 @@ mod tests {
     }
 
     #[test]
+    fn preserves_quoted_and_multiline_paths_in_a_marked_document() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallpaper.yaml");
+        let mut baseline =
+            "# Before the document.\n---\nimage: old.png # Keep beside the image.\n".to_owned();
+        fs::write(&path, &baseline).unwrap();
+        for name in [
+            "123",
+            "a # comment: b",
+            " space ",
+            "line\nbreak",
+            "slash\\and\"quote",
+        ] {
+            let new_path = Path::new(name);
+            baseline = save_image(&path, Some(&baseline), new_path).unwrap();
+            assert!(baseline.contains("# Before the document."));
+            assert!(baseline.contains("# Keep beside the image."));
+            assert_eq!(load(&path).unwrap().image.as_deref(), Some(new_path));
+        }
+    }
+
+    #[test]
+    fn refuses_to_replace_a_legacy_wallpaper_with_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallpaper.yaml");
+        let original = "enabled = false\n";
+        let legacy = dir.path().join("wallpaper.toml");
+        fs::write(&legacy, original).unwrap();
+        assert!(
+            load(&path)
+                .unwrap_err()
+                .to_string()
+                .contains("Convert them to YAML")
+        );
+        assert!(read_for_edit(&path).is_err());
+        assert!(save_image(&path, None, Path::new("replacement.png")).is_err());
+        assert!(!path.exists());
+        assert_eq!(fs::read_to_string(legacy).unwrap(), original);
+    }
+
+    #[test]
     fn applies_atomically_and_preserves_user_settings_and_concurrent_edits() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("wallpaper.toml");
+        let path = dir.path().join("wallpaper.yaml");
         let original = r##"# Keep this comment.
-enabled = false # Keep this one too.
-image = "old.png"
-fit = "contain"
-background = "#112233"
+enabled: false # Keep this one too.
+image: "old.png"
+fit: "contain"
+background: "#112233"
 
-[outputs]
-"DP-1" = "override.png"
+outputs:
+  "DP-1": "override.png"
 "##;
         fs::write(&path, original).unwrap();
         let baseline = read_for_edit(&path).unwrap().unwrap();
@@ -296,14 +324,14 @@ background = "#112233"
         assert_eq!(fs::read_to_string(&path).unwrap(), saved);
         assert!(saved.contains("# Keep this comment."));
         assert!(saved.contains("# Keep this one too."));
-        assert!(!saved.contains("enabled ="));
+        assert!(saved.contains("enabled: true"));
         let config = load(&path).unwrap();
         assert_eq!(config.image.as_deref(), Some(image));
         assert_eq!(config.fit, Fit::Contain);
         assert_eq!(config.background, Some(Rgb(0x11, 0x22, 0x33)));
         assert_eq!(config.outputs["DP-1"], Path::new("override.png"));
 
-        let external = "# Changed by the user.\nenabled = false\n";
+        let external = "# Changed by the user.\nenabled: false\n";
         fs::write(&path, external).unwrap();
         let error = save_image(&path, Some(&saved), image).unwrap_err();
         assert!(error.to_string().contains("changed on disk"));

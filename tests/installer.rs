@@ -29,14 +29,14 @@ fn installer_writes_user_files_and_preserves_config_on_upgrade() {
 
     install();
     let executable = home.join(".local/bin/cubicle");
-    let config = config_dir.join("cubicle/config.toml");
-    let wallpaper = config.with_file_name("wallpaper.toml");
+    let config = config_dir.join("cubicle/config.yaml");
+    let wallpaper = config.with_file_name("wallpaper.yaml");
     let themes = config.with_file_name("themes");
     let services = config_dir.join("systemd/user");
     let desktop = data_dir.join("applications/io.github.washkinazy.cubicle.desktop");
     assert_eq!(
         fs::read_to_string(&config).unwrap(),
-        include_str!("../config.example.toml")
+        include_str!("../config.example.yaml")
     );
     assert_eq!(
         fs::read_to_string(services.join("cubicle.service")).unwrap(),
@@ -52,15 +52,15 @@ fn installer_writes_user_files_and_preserves_config_on_upgrade() {
     );
     assert!(!services.join("graphical-session.target.wants").exists());
 
-    let dracula = themes.join("dracula.toml");
+    let dracula = themes.join("dracula.yaml");
     assert_eq!(
         fs::read_to_string(&dracula).unwrap(),
-        include_str!("../themes/dracula.toml")
+        include_str!("../themes/dracula.yaml")
     );
-    let custom = "[bar]\nheight = 44\n";
-    let custom_theme = "# Local theme\nbackground = \"#123456\"\n";
-    let custom_wallpaper = "enabled = false\nbackground = \"#654321\"\n";
-    let nord = themes.join("nord.toml");
+    let custom = "bar: {height: 44}\n";
+    let custom_theme = "# Local theme\nbackground: \"#123456\"\n";
+    let custom_wallpaper = "enabled: false\nbackground: \"#654321\"\n";
+    let nord = themes.join("nord.yaml");
     fs::write(&config, custom).unwrap();
     fs::write(&nord, custom_theme).unwrap();
     fs::write(&wallpaper, custom_wallpaper).unwrap();
@@ -71,7 +71,7 @@ fn installer_writes_user_files_and_preserves_config_on_upgrade() {
     assert_eq!(fs::read_to_string(wallpaper).unwrap(), custom_wallpaper);
     assert_eq!(
         fs::read_to_string(dracula).unwrap(),
-        include_str!("../themes/dracula.toml")
+        include_str!("../themes/dracula.yaml")
     );
     assert!(
         Command::new(executable)

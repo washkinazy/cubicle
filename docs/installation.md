@@ -13,8 +13,8 @@ The installer writes these files:
 | File | Location |
 | --- | --- |
 | Executable | `~/.local/bin/cubicle` |
-| Initial config | `~/.config/cubicle/config.toml` |
-| Bundled themes | `~/.config/cubicle/themes/*.toml` |
+| Initial config | `~/.config/cubicle/config.yaml` |
+| Bundled themes | `~/.config/cubicle/themes/*.yaml` |
 | User service | `~/.config/systemd/user/cubicle.service` |
 | Lock screen service template | `~/.config/systemd/user/cubicle-lock@.service` |
 | Desktop entry | `~/.local/share/applications/io.github.washkinazy.cubicle.desktop` |
@@ -24,6 +24,10 @@ An absolute `XDG_CONFIG_HOME` relocates the config and service directories. An a
 The built-in lock screen uses a system PAM password policy. See [lock screen setup](lock-screen.md#enable).
 
 The desktop entry identifies Cubicle when it requests automatic Night Light location. The installer checks for GeoClue in the standard system D-Bus service directories and warns if it is missing. [GeoClue setup](display.md#follow-sunset-and-sunrise)
+
+## Convert existing settings
+
+Cubicle reads YAML for its main settings, wallpaper, and themes. If the default `config.toml` is still present when `config.yaml` is missing, convert it before starting Cubicle or rerunning the installer. Start from the example YAML files and copy your settings into the matching YAML keys. Convert custom palettes to `themes/*.yaml`, update `theme.file`, and put wallpaper settings in `wallpaper.yaml`. Keep your original files as a backup and run `cubicle check-config` before starting Cubicle. [Settings reference](configuration.md)
 
 ## Start with your Wayland session
 

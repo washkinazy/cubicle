@@ -7,7 +7,7 @@ Cubicle is a Linux Wayland shell. See [README.md](README.md) for development and
 - `src/main.rs` dispatches CLI commands. `src/app.rs` owns the Iced runtime, subscriptions, and window routing.
 - `src/components/` contains peer shell components. Each component owns its state and behavior. The bar presents controls for other components through their typed interfaces.
 - `src/compositor/` translates Umbriel and niri IPC into shared models. Probe Wayland capabilities for features that depend on optional protocols.
-- `src/config.rs` owns TOML defaults, loading, and validation. Keep option definitions aligned with `config.example.toml` and [the config reference](docs/configuration.md).
+- `src/config.rs` owns YAML defaults, loading, and validation. Keep option definitions aligned with `config.example.yaml` and [the config reference](docs/configuration.md).
 - `src/ui/` contains reusable presentation and theme helpers. `packaging/` and `scripts/` contain the systemd unit and installer.
 
 ## Branch and review workflow
@@ -27,6 +27,6 @@ Cubicle is a Linux Wayland shell. See [README.md](README.md) for development and
 - Keep blocking IPC, D-Bus requests, image decoding, and filesystem work off the UI update path. Prefer subscriptions and one-shot deadlines. When a source requires polling, bound the interval and lifetime and document the reason.
 - Treat session D-Bus payloads, compositor events, paths, clipboard data, and image inputs as external data. Bound their size and lifetime. Pass subprocess arguments directly as argv. Preserve ownership checks when exposing actions over IPC.
 - When adding a settings writer, validate with the same parser as `cubicle check-config`. Commit complete files atomically and preserve other edits or report a conflict. Keep the last valid state when a watched config becomes invalid.
-- If you add or change a config option, update its defaults, `config.example.toml`, and [the config reference](docs/configuration.md) together. The CLI embeds the example as its init template.
+- If you add or change a config option, update its defaults, `config.example.yaml`, and [the config reference](docs/configuration.md) together. The CLI embeds the example as its init template.
 - Run `just check` before the audit. Exercise changed Wayland surfaces in both nested or disposable Umbriel and niri sessions. Use shared Wayland protocols for features that both compositors support and document capability-dependent behavior. Use temporary config and runtime directories, fake mutating commands, and fixture media or clipboard data. Keep personal content, real hostnames, and local paths out of screenshots and fixtures.
 - Run private D-Bus tests in GitHub Actions when testing from the SELinux-enforcing sandbox with `NoNewPrivs`. Starting `dbus-run-session` from that sandbox can trigger host SELinux alerts. A nested Wayland test that does not exercise D-Bus can run with both bus addresses pointed at unused temporary paths.

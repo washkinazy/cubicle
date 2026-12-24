@@ -1,12 +1,12 @@
 # Notifications
 
-Cubicle takes desktop notifications from applications over the session D-Bus when no other daemon owns the notification service. Set `enabled = false` under `[notifications]` to disable it. The settings below are the defaults.
+Cubicle takes desktop notifications from applications over the session D-Bus when no other daemon owns the notification service. Set `enabled: false` under `notifications` to disable it. The settings below are the defaults.
 
-```toml
-[notifications]
-timeout_ms = 5000
-history_limit = 50
-do_not_disturb = false
+```yaml
+notifications:
+  timeout_ms: 5000
+  history_limit: 50
+  do_not_disturb: false
 ```
 
 If another service already owns `org.freedesktop.Notifications`, Cubicle leaves it in control and reports the conflict in the history panel. Restart Cubicle after releasing that name. To switch back, disable Cubicle notifications, restart Cubicle, and start the previous daemon.
