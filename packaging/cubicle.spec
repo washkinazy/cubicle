@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           cubicle
-Version:        0.13.1
+Version:        0.13.2
 Release:        1%{?dist}
 Summary:        Modular desktop shell for Wayland
 # Cubicle is MIT. The other terms cover statically linked Cargo dependencies.
@@ -15,8 +15,15 @@ BuildRequires:  gcc
 BuildRequires:  python3
 BuildRequires:  pkgconfig(xkbcommon)
 BuildRequires:  systemd-rpm-macros
+# Rendering tests load system fonts and the Wayland client library at runtime.
+BuildRequires:  default-fonts-core-mono
+BuildRequires:  default-fonts-core-sans
+BuildRequires:  libwayland-client
+Requires:       default-fonts-core-sans
+Requires:       libwayland-client%{?_isa}
 Requires:       pam
 Requires:       systemd
+Recommends:     default-fonts-core-mono
 Recommends:     geoclue2
 Recommends:     glib2
 Recommends:     pipewire-utils
