@@ -4,12 +4,12 @@ Run this in a disposable Umbriel, niri, or Hyprland session with an isolated ses
 
 ```sh
 config_dir=$(mktemp -d)
-target/debug/cubicle --config "$config_dir/config.toml" init
-target/debug/cubicle --config "$config_dir/config.toml" check-config
-target/debug/cubicle --config "$config_dir/config.toml" run
+target/debug/cubicle --config "$config_dir/config.yaml" init
+target/debug/cubicle --config "$config_dir/config.yaml" check-config
+target/debug/cubicle --config "$config_dir/config.yaml" run
 ```
 
-1. Check that the bar spans the screen and reserves its configured height. Repeat with `position = "bottom"`.
+1. Check that the bar spans the screen and reserves its configured height. Repeat with `position: "bottom"`.
 2. Switch workspaces from the compositor and check that the highlighted workspace updates. Click another workspace button and verify that it activates.
 3. Open the calendar from the centered clock. Compare the highlighted date with the local date, move forward and backward a month, and dismiss the popup.
 4. Launch two apps that export StatusNotifier items. Check that both icons appear together between the controls and the Session button. Test activation and context menus, then exit both apps and check that the tray section disappears. For an item that exports a DBusMenu, open a submenu and activate an enabled row. Verify that a changing icon or status updates even with the clock disabled.
@@ -41,7 +41,7 @@ In disposable Umbriel, niri, and Hyprland sessions, check that the Session butto
 
 `just test` renders a narrow panel and calendar with Iced's headless tiny-skia renderer at 1× and 1.5×. The test checks panel colors, clock centering, popup direction, and the current-day accent. It uses a fixed date and no desktop services.
 
-Run Cubicle with a temporary config in a nested session. Edit a theme color and check that the running bar redraws. Save an invalid edit, then check that the last valid theme is still visible. Restore valid TOML and check that live reload resumes. Change the bar edge and restart Cubicle to verify placement. On a nested compositor with multiple outputs, repeat with different output scales and both bar edges.
+Run Cubicle with a temporary config in a nested session. Edit a theme color and check that the running bar redraws. Save an invalid edit, then check that the last valid theme is still visible. Restore valid YAML and check that live reload resumes. Change the bar edge and restart Cubicle to verify placement. On a nested compositor with multiple outputs, repeat with different output scales and both bar edges.
 
 ## OSD smoke test
 
@@ -49,7 +49,7 @@ Run Cubicle with a temporary config in a nested session. Edit a theme color and 
 2. Raise, lower, and mute the default playback device using your existing shortcuts. Check the speaker icon and level bar, and confirm mute clears the bar. Toggle microphone mute and check its icon. With supported hardware, change display brightness and toggle the keyboard locks.
 3. Make several changes in quick succession. Check that one overlay updates and dismisses after the configured timeout from the last change.
 4. Click where the overlay overlaps a window. The underlying window should receive the click. Check that the panel still responds and the overlay never reserves screen space.
-5. Set `osd.enabled = false` and restart. Check that volume and brightness changes no longer open the overlay.
+5. Set `enabled: false` under `osd` and restart. Check that volume and brightness changes no longer open the overlay.
 
 ## Idle smoke test
 
@@ -71,7 +71,7 @@ dbus-run-session -- env CUBICLE_TEST_PRIVATE_BUS=1 cargo test --locked mpris_sig
 
 ## Lock screen smoke test
 
-Run in disposable Umbriel, niri, and Hyprland sessions with an isolated PAM test account. Use a temporary Cubicle config with the default lock screen and a fixture image in `wallpaper.toml`. Run `cubicle --config PATH lock-screen` from inside each nested session.
+Run in disposable Umbriel, niri, and Hyprland sessions with an isolated PAM test account. Use a temporary Cubicle config with the default lock screen and a fixture image in `wallpaper.yaml`. Run `cubicle --config PATH lock-screen` from inside each nested session.
 
 1. Check that the lock covers every output and the password field masks input. Add or remove an output while locked.
 2. Check that the clock displays the same time format as the bar, including its seconds and 12-hour or 24-hour settings.

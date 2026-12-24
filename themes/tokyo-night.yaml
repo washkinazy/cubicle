@@ -1,0 +1,12 @@
+# Cubicle palette based on Tokyo Night.
+# https://github.com/tokyo-night/tokyo-night-vscode-theme
+
+background: "#1A1B26"
+surface: "#24283B"
+foreground: "#C0CAF5"
+muted: "#A9B1D6"
+accent: "#7AA2F7"
+accent_foreground: "#1A1B26"
+accent_source: "configured" # or "wallpaper"
+radius: 8
+opacity: 0.94

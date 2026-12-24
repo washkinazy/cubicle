@@ -1,0 +1,132 @@
+# Install this file and the bundled themes with `cubicle init`.
+
+compositor:
+  # auto, umbriel, niri, hyprland, or none. "none" enables the bar without workspace IPC.
+  backend: "auto"
+
+bar:
+  # Logical pixels. The default output is chosen by the Wayland compositor.
+  position: "top" # top or bottom
+  height: 36
+  # reserve_space: false # Overlay windows instead of reserving bar space.
+  padding: 8
+  spacing: 6
+  # output: "DP-1"
+
+  # Placement enables a bar module. Use [] for an empty region and "|" for a divider.
+  left: ["launcher", "workspaces"]
+  middle: ["clock"]
+  right: ["control-center", "audio", "bluetooth", "network", "system-tray", "|", "session-menu"]
+
+  clock:
+    show_seconds: false
+    # use_24_hour: false # Show the time with AM or PM.
+
+osd:
+  # Overlays and their event sources are enabled by default.
+  # enabled: false
+  # volume: false
+  # microphone: false
+  # brightness: false
+  # lock_keys: false # Caps Lock, Num Lock, and Scroll Lock
+  timeout_ms: 1500
+  bottom_margin: 80 # logical pixels
+
+notifications:
+  # Takes desktop notifications if the session has no other notification daemon.
+  # enabled: false
+  timeout_ms: 5000
+  history_limit: 50
+  do_not_disturb: false
+
+idle:
+  # Track desktop inactivity and make the Keep Awake control available.
+  # enabled: false
+  status_seconds: 300
+  keep_awake_minutes: 30
+  # Enable any of these stages. Unset stages are skipped.
+  # timers:
+  #   blank_seconds: 900    # Seconds of inactivity before turning off displays
+  #   lock_seconds: 960     # Seconds of inactivity before locking
+  #   lock_after_blank_seconds: 60 # Alternative to lock_seconds. Requires blank_seconds.
+  #   suspend_seconds: 1800 # Seconds of inactivity before suspend. Cubicle confirms the lock first.
+  #   inhibit_when: ["fullscreen", "playback", "media", "game"] # Use [] to clear these defaults.
+
+  # Optional exact app IDs for the "game" safeguard, including windowed games.
+  # activity:
+  #   game_app_ids: []
+
+  # Optional external locker override for lock and sleep. It must use Type=notify.
+  # logind:
+  #   lock_unit: "wm-lock.service"
+
+  # Optional independent rules. Enable the entries you need under this list.
+  # rules:
+  #   # Run a custom command and optionally reverse it when activity resumes.
+  #   - seconds: 900
+  #     command: ["niri", "msg", "action", "power-off-monitors"]
+  #     resume: ["niri", "msg", "action", "power-on-monitors"]
+  #     inhibit_when: ["media"]
+  #   # Use action in place of command for a built-in lock or suspend.
+  #   - seconds: 1200
+  #     action: "lock"
+  #     inhibit_when: ["media"]
+  #   - seconds: 1800
+  #     action: "suspend"
+  #     inhibit_when: ["playback", "recording", "media"]
+
+# The lock screen uses Fedora's password-auth or a dedicated Cubicle PAM policy
+# and the enabled default image from wallpaper.yaml.
+# lock_screen:
+#   enabled: false
+
+night_light:
+  # Manual Night Light is available where Wayland gamma control is supported.
+  # enabled: false
+  temperature: 4500 # Kelvin, 2000–6500
+  # Automatic mode can pause for active media, fullscreen apps, and configured games.
+  # pause_on_media: false
+  # pause_for_fullscreen_and_games: false
+
+  # Choose one schedule table. With both omitted, Night Light is manual.
+  # Automatic warmth reaches the configured temperature 30 minutes after the start.
+  # Fixed times use the local clock.
+  # schedule:
+  #   start: "21:00"
+  #   end: "07:00"
+
+  # Solar mode follows sunset and sunrise. Use GeoClue for automatic location.
+  # solar:
+  #   source: "geoclue"
+
+  # Alternatively, supply fixed coordinates instead of GeoClue.
+  # solar:
+  #   latitude: 51.507
+  #   longitude: -0.127
+
+  # Wallpaper settings belong in wallpaper.yaml beside this file.
+  # See wallpaper.example.yaml or open Wallpaper in Cubicle.
+
+clipboard:
+  # Store regular clipboard text in memory while Cubicle runs.
+  # enabled: false
+  history_limit: 30 # 1–100
+
+# By default the Files tab searches your home directory. Use up to eight absolute paths.
+# launcher:
+#   enabled: false
+#   file_roots: ["/home/example/Documents"]
+
+theme:
+  # File in themes/ beside this config. Changes to the selected palette reload live.
+  file: "nord.yaml"
+
+fonts:
+  # Use installed family names. Restart Cubicle to pick up font changes.
+  standard: "sans-serif"
+  monospace: "monospace"
+  nerd: "Symbols Nerd Font Mono"
+  # Base sizes in logical pixels (8–24). Smaller labels and larger headings scale with the base.
+  standard_size: 16
+  monospace_size: 16
+  nerd_size: 16

@@ -6,26 +6,26 @@ use std::{
 
 use serde::{Deserialize, Deserializer, de};
 
-use super::{Result, Theme, path_error, watch};
+use super::{Result, Theme, parse_yaml, path_error, watch};
 
 pub(super) const DIRECTORY: &str = "themes";
 
 pub(super) const BUNDLED: &[(&str, &str)] = &[
-    ("nord.toml", include_str!("../../themes/nord.toml")),
+    ("nord.yaml", include_str!("../../themes/nord.yaml")),
     (
-        "tokyo-night.toml",
-        include_str!("../../themes/tokyo-night.toml"),
+        "tokyo-night.yaml",
+        include_str!("../../themes/tokyo-night.yaml"),
     ),
     (
-        "catppuccin-mocha.toml",
-        include_str!("../../themes/catppuccin-mocha.toml"),
+        "catppuccin-mocha.yaml",
+        include_str!("../../themes/catppuccin-mocha.yaml"),
     ),
     (
-        "catppuccin-latte.toml",
-        include_str!("../../themes/catppuccin-latte.toml"),
+        "catppuccin-latte.yaml",
+        include_str!("../../themes/catppuccin-latte.yaml"),
     ),
-    ("dracula.toml", include_str!("../../themes/dracula.toml")),
-    ("gruvbox.toml", include_str!("../../themes/gruvbox.toml")),
+    ("dracula.yaml", include_str!("../../themes/dracula.yaml")),
+    ("gruvbox.yaml", include_str!("../../themes/gruvbox.yaml")),
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,9 +41,9 @@ pub(super) enum Selection {
 
 impl<'de> Deserialize<'de> for Selection {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        let mut section = toml::Table::deserialize(deserializer)?;
+        let mut section = serde_json::Map::<String, serde_json::Value>::deserialize(deserializer)?;
         let Some(filename) = section.remove("file") else {
-            return Theme::deserialize(toml::Value::Table(section))
+            return Theme::deserialize(serde_json::Value::Object(section))
                 .map(Self::Inline)
                 .map_err(de::Error::custom);
         };
@@ -58,10 +58,10 @@ impl<'de> Deserialize<'de> for Selection {
             || filename.contains('\\')
             || filename.chars().any(char::is_control)
             || path.file_name() != Some(OsStr::new(&filename))
-            || path.extension() != Some(OsStr::new("toml"))
+            || path.extension() != Some(OsStr::new("yaml"))
         {
             return Err(de::Error::custom(
-                "theme.file must be a single .toml filename of at most 128 bytes",
+                "theme.file must be a single .yaml filename of at most 128 bytes",
             ));
         }
         Ok(Self::Import(ThemeFile(filename)))
@@ -87,7 +87,7 @@ pub(super) fn load(path: &Path) -> Result<Theme> {
                 io::Error::new(io::ErrorKind::NotFound, "theme file not found"),
             )
         })?;
-    let theme = toml::from_str(&source).map_err(|error| path_error(path, error))?;
+    let theme = parse_yaml(&source).map_err(|error| path_error(path, error))?;
     validate(&theme).map_err(|error| path_error(path, error))?;
     Ok(theme)
 }

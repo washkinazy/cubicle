@@ -1,6 +1,6 @@
 [package]
 name = "cubicle"
-version = "0.10.1"
+version = "0.11.0"
 edition = "2024"
 description = "A modular Wayland shell in Rust"
 
@@ -15,13 +15,13 @@ libc = "0.2"
 libloading = "0.9"
 rustix = { version = "1.1", features = ["fs", "net", "pipe", "process"] }
 serde = { version = "1", features = ["derive"] }
+serde-saphyr = { version = "3.1", default-features = false, features = ["deserialize"] }
 serde_json = "1"
 smithay-client-toolkit = "0.21"
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
-toml = "1.1"
-toml_edit = "0.25"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+yaml-edit = "0.3.6"
 zbus = { version = "6.6", default-features = false, features = ["proxy", "service", "tokio"] }

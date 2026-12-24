@@ -103,6 +103,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
     }
     let using_default_path = path.is_none();
     let path = path.map_or_else(config::default_path, Ok)?;
+    config::validate_settings_path(&path)?;
     let wallpaper_path = config::wallpaper::path_for(&path)?;
     match command.as_deref().unwrap_or("run") {
         "init" => {

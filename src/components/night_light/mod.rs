@@ -377,7 +377,7 @@ mod tests {
 
     fn schedule(start: &str, end: &str) -> NightLightSchedule {
         config::parse(&format!(
-            "[night_light.schedule]\nstart = \"{start}\"\nend = \"{end}\"",
+            "night_light: {{schedule: {{start: \"{start}\", end: \"{end}\"}}}}\n",
         ))
         .unwrap()
         .night_light
@@ -553,7 +553,7 @@ mod tests {
             schedule: Some(schedule("20:00", "06:00")),
             ..manual.clone()
         };
-        let solar = config::parse("[night_light.solar]\nlatitude = 0\nlongitude = 0")
+        let solar = config::parse("night_light: {solar: {latitude: 0, longitude: 0}}\n")
             .unwrap()
             .night_light;
 

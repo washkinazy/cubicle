@@ -6,13 +6,13 @@ Cubicle manages Night Light and wallpaper through the bar. Use `cubicle check-co
 
 Night Light is enabled by default on supported outputs. Open **Controls** to switch warmth on or off or select **Automatic** to return to the schedule. If you place `night-light` in the bar, left-click its button to toggle warmth and right-click to return to the schedule. Without a schedule, automatic mode keeps warmth off. A manual setting lasts until a restart or until you switch back to automatic mode.
 
-```toml
-[night_light]
-temperature = 4500
+```yaml
+night_light:
+  temperature: 4500
 
-[night_light.schedule]
-start = "21:00"
-end = "07:00"
+  schedule:
+    start: "21:00"
+    end: "07:00"
 ```
 
 The two times use your local 24-hour clock and must differ. This example applies warmth from 21:00 until 07:00 the next morning. Cubicle releases gamma control when warmth ends, including after a fade-out, so the compositor can restore the display. The control shows availability and how many displays received the adjustment. Gamma control requires a compatible compositor and display backend. It is exclusive per output, so stop other color-temperature tools such as Gammastep before switching that output to Cubicle. [Wayland gamma control](https://wayland.app/protocols/wlr-gamma-control-unstable-v1)
@@ -25,7 +25,7 @@ Automatic Night Light pauses during MPRIS video playback and during playback tha
 
 `cubicle night-light toggle` sends a request to the running Cubicle session. With a fixed or solar schedule, the shortcut pauses Night Light and the next press resumes the schedule. This follows Gammastep's toggle behavior and works during the day as well as at night. With no schedule, the shortcut toggles manual warmth. [Gammastep release notes](https://sources.debian.org/src/gammastep/2.0.9-1/NEWS.md)
 
-If the bar has Control Center and no standalone Night Light module, it shows a separate Night Light icon while manually paused or when activity interrupts scheduled warmth. Hover to see the reason. Click after a manual pause to resume the schedule or turn manual warmth back on. Click during an activity pause to open Controls. Normal automatic operation stays in Control Center, including daytime when warmth is off. If you disabled Night Light, remove `night_light.enabled = false` and restart Cubicle before using the shortcut.
+If the bar has Control Center and no standalone Night Light module, it shows a separate Night Light icon while manually paused or when activity interrupts scheduled warmth. Hover to see the reason. Click after a manual pause to resume the schedule or turn manual warmth back on. Click during an activity pause to open Controls. Normal automatic operation stays in Control Center, including daytime when warmth is off. If you disabled Night Light, remove `enabled: false` under `night_light` and restart Cubicle before using the shortcut.
 
 In Umbriel, add this to your bindings table.
 
@@ -49,24 +49,25 @@ For hyprlang in `hyprland.conf`, use `bind = SUPER SHIFT, G, exec, cubicle night
 
 ### Follow sunset and sunrise
 
-Use `[night_light.solar]` in place of `[night_light.schedule]` to apply warmth between sunset and sunrise. Set `source = "geoclue"` to get an approximate location from the system GeoClue service.
+Use `night_light.solar` in place of `night_light.schedule` to apply warmth between sunset and sunrise. Set `source: "geoclue"` to get an approximate location from the system GeoClue service.
 
-```toml
-[night_light.solar]
-source = "geoclue"
+```yaml
+night_light:
+  solar:
+    source: "geoclue"
 ```
 
 Cubicle requests city-level accuracy while automatic Night Light can apply warmth. It refreshes the location hourly and keeps it in memory. GeoClue uses the system's location providers, which can include network services. The desktop or system must authorize Cubicle's desktop ID, `io.github.washkinazy.cubicle`. In standalone Wayland sessions, authorization depends on the session's GeoClue agent or the system's GeoClue policy. When location is unavailable, Control Center shows that status, automatic warmth stays off, and Cubicle retries in five minutes. Manual warmth remains available wherever gamma control is supported. [GeoClue client API](https://www.freedesktop.org/software/geoclue/docs/gdbus-org.freedesktop.GeoClue2.Client.html) · [GeoClue policy and providers](https://man.archlinux.org/man/extra/geoclue/geoclue.5.en)
 
 For a fixed location, supply both coordinates in decimal degrees, with north and east positive. This example uses London.
 
-```toml
-[night_light]
-temperature = 4500
+```yaml
+night_light:
+  temperature: 4500
 
-[night_light.solar]
-latitude = 51.507
-longitude = -0.127
+  solar:
+    latitude: 51.507
+    longitude: -0.127
 ```
 
 Cubicle calculates the sun's position locally and checks it at minute boundaries, with more frequent checks during the warm-up. Solar mode uses UTC, so changes to your local timezone or daylight saving time do not shift the schedule. During polar night warmth stays on, and during polar day it stays off. [NOAA solar calculation details](https://www.gml.noaa.gov/grad/solcalc/solareqns.PDF)
@@ -75,15 +76,15 @@ Cubicle calculates the sun's position locally and checks it at minute boundaries
 
 Open **Controls → Wallpaper**, or search for **Wallpaper** in the launcher. Place `wallpaper` to open the picker directly from the bar. Browse a folder, select a PNG or JPEG, and click **Apply** after its preview loads. The picker enables wallpaper and updates the default image immediately. Per-output overrides still take precedence.
 
-The picker saves to `wallpaper.toml` beside your main configuration. You can edit that file directly to choose a fit, set a fallback color, add per-output images, or disable Cubicle's wallpaper. Valid edits apply without restarting. [Wallpaper template](../wallpaper.example.toml)
+The picker saves to `wallpaper.yaml` beside your main configuration. You can edit that file directly to choose a fit, set a fallback color, add per-output images, or disable Cubicle's wallpaper. Valid edits apply without restarting. [Wallpaper template](../wallpaper.example.yaml)
 
-```toml
-image = "wallpapers/default.png"
-fit = "cover"
-background = "#2E3440"
+```yaml
+image: "wallpapers/default.png"
+fit: "cover"
+background: "#2E3440"
 
-[outputs]
-"DP-1" = "wallpapers/desk.png"
+outputs:
+  "DP-1": "wallpapers/desk.png"
 ```
 
 The default image applies to all outputs without an override. Paths may be absolute or relative to the wallpaper file's directory. PNG and JPEG images can be at most 32 MiB, 8192 pixels on either side, and 16 million pixels total. Cubicle decodes one image at a time and caches up to 48 million pixels across the connected outputs. It uses the configured background color for an unset or unreadable image, or when an image exceeds the cache budget. Without a wallpaper background color, Cubicle uses `theme.background`.
