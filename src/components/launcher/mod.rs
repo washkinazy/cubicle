@@ -15,7 +15,7 @@ use std::{
 };
 
 use iced::{
-    Alignment, Border, Element, Length, Subscription, Task, mouse,
+    Alignment, Border, Element, Length, Padding, Pixels, Subscription, Task, mouse,
     widget::{Column, column, container, mouse_area, operation, scrollable, text, text_input},
 };
 use tokio::{
@@ -440,6 +440,7 @@ impl Launcher {
     }
 
     pub fn view<'a>(&'a self, theme: &'a config::Theme) -> Element<'a, Message> {
+        let search_size = fonts::standard_size(config::Fonts::BASE_SIZE);
         let search = text_input(self.mode.placeholder(), &self.query)
             .id("cubicle-launcher-query")
             .on_input(Message::Query)
@@ -448,7 +449,8 @@ impl Launcher {
                 index: self.selected,
             })
             .padding([10, 12])
-            .size(fonts::standard_size(16))
+            .size(search_size)
+            .line_height(Pixels((search_size.0 * 1.3).round()))
             .style(move |_, _| text_input::Style {
                 background: style::color(theme.surface)
                     .scale_alpha(config::background_alpha(theme.transparency.panels))
@@ -508,6 +510,9 @@ impl Launcher {
                 control.into()
             }
         }));
+        // Separate the field and selection so their edges do not share a
+        // device pixel when rendered at a fractional output scale.
+        let search = container(search).padding(Padding::default().bottom(3));
         let mut content = column![search].height(Length::Fill);
         let status = if let Some(failure) = self.failure {
             Some(failure)

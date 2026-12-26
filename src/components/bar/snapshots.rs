@@ -355,9 +355,9 @@ fn placed_controls_render_in_order_and_moved_clock_opens_at_the_pointer() {
 
 const TRAY_FIRST: [u8; 4] = [239, 75, 94, 255];
 const TRAY_SECOND: [u8; 4] = [70, 210, 153, 255];
-const TRAY_ART_SIZE: u32 = 18;
-const TRAY_ART_GAP: u32 = 12;
-const TRAY_WIDTH: u32 = 5 + TRAY_ART_SIZE + TRAY_ART_GAP + TRAY_ART_SIZE + 5;
+const TRAY_ART_SIZE: u32 = 14;
+const TRAY_ART_GAP: u32 = 16;
+const TRAY_WIDTH: u32 = 7 + TRAY_ART_SIZE + TRAY_ART_GAP + TRAY_ART_SIZE + 7;
 
 fn tray_pixmaps() -> Vec<TrayItem> {
     [TRAY_FIRST, TRAY_SECOND]
@@ -456,7 +456,7 @@ fn tray_pixmaps_share_the_bar_background_and_leave_no_empty_section() {
         let row = &pixels[center..center + TRAY_WIDTH as usize];
         let first = row.iter().position(|pixel| *pixel == TRAY_FIRST).unwrap() as u32;
         let second = row.iter().position(|pixel| *pixel == TRAY_SECOND).unwrap() as u32;
-        assert!(first.abs_diff(5) <= 1);
+        assert!(first.abs_diff(7) <= 1);
         assert!(second.abs_diff(first + TRAY_ART_SIZE + TRAY_ART_GAP) <= 1);
 
         let top = (height - TRAY_ART_SIZE) / 2;

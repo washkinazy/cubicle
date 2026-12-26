@@ -32,7 +32,8 @@ pub(crate) fn indicator<'a, Message: 'a>(
             speaker.push(
                 text(format!("{}%", volume.percent))
                     .font(fonts::monospace())
-                    .size(fonts::monospace_size(13)),
+                    .size(fonts::monospace_size(Fonts::BASE_SIZE))
+                    .line_height(style::BAR_ICON_SLOT),
             )
         }
     } else {

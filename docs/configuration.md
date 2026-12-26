@@ -74,7 +74,7 @@ The running shell reloads the selected theme, clock formatting, bar padding, bar
 | `fonts.monospace_size` | `16` | Base size for fixed-width text, from 8 to 24 logical pixels. |
 | `fonts.nerd_size` | `16` | Base size for Nerd Font icons, from 8 to 24 logical pixels. |
 
-Cubicle scales each role from its base size, preserving the relative sizes of labels, headings, and icons. Increase `bar.height` if larger text or icons need more room in the bar. The standard and monospace roles fall back to their generic system families. If the default Symbols Nerd Font Mono family is missing, Cubicle uses the first installed patched Nerd Font Mono family in alphabetical order. When the icon font or a glyph is unavailable, Cubicle shows text or a standard symbol at the standard text size. Tray icons supplied by applications keep their artwork and open their menus on click where supported. Restart Cubicle after changing a font family or size.
+Cubicle scales each role from its base size. Bar status labels and text icons use their role’s base size. Increase `bar.height` if larger text or icons need more room in the bar. The standard and monospace roles fall back to their generic system families. If the default Symbols Nerd Font Mono family is missing, Cubicle picks the first installed patched Nerd Font Mono family in alphabetical order and uses its proportional variant when installed. When the icon font or a glyph is unavailable, Cubicle shows text or a standard symbol at the standard text size. Tray icons supplied by applications keep their artwork and open their menus on click where supported. Restart Cubicle after changing a font family or size.
 
 ## Bar placement
 

@@ -225,14 +225,18 @@ pub(crate) fn glyph(icon: Icon, fallback: &str, size: u16) -> Text<'_> {
 
 pub(crate) fn bar_glyph<'a, Message: 'a>(icon: Icon, fallback: &'a str) -> Element<'a, Message> {
     icon_font(icon).map_or_else(
-        || text(fallback).size(standard_size(14)).into(),
+        || {
+            text(fallback)
+                .size(standard_size(Fonts::BASE_SIZE))
+                .line_height(BAR_ICON_SLOT)
+                .into()
+        },
         |font| {
-            // Mono icon glyphs paint well inside the font's em square.
             container(
                 text(icon.glyph())
                     .font(font)
-                    .size(nerd_size(28).0.min(32.0))
-                    .line_height(text::LineHeight::Absolute(BAR_ICON_SLOT)),
+                    .size(nerd_size(Fonts::BASE_SIZE))
+                    .line_height(BAR_ICON_SLOT),
             )
             .center(BAR_ICON_SLOT)
             .into()
@@ -265,13 +269,17 @@ fn installed_nerd_family(database: &fontdb::Database, requested: &str) -> Option
         if !requested.eq_ignore_ascii_case(Fonts::DEFAULT_NERD_FAMILY) {
             return None;
         }
-        database
+        let mono_family = database
             .faces()
             .flat_map(|face| face.families.iter())
             .map(|(family, _)| family)
             .filter(|family| family.ends_with(" Nerd Font Mono"))
-            .min()
-            .cloned()
+            .min()?;
+        let stem = mono_family.strip_suffix(" Mono")?;
+        Some(
+            installed_family(database, &format!("{stem} Propo"))
+                .unwrap_or_else(|| mono_family.clone()),
+        )
     })
 }
 
@@ -306,7 +314,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn missing_default_nerd_font_uses_installed_mono_family() {
+    fn missing_default_nerd_font_prefers_a_proportional_sibling() {
         let mut database = fontdb::Database::new();
         let add_family = |database: &mut fontdb::Database, family: &str| {
             database.push_face_info(fontdb::FaceInfo {
@@ -344,6 +352,20 @@ mod tests {
         assert_eq!(
             installed_nerd_family(&database, "Custom Missing Font"),
             None
+        );
+        add_family(&mut database, "Zulu Nerd Font Propo");
+        assert_eq!(
+            installed_nerd_family(&database, Fonts::DEFAULT_NERD_FAMILY).as_deref(),
+            Some("Bravo Nerd Font Mono"),
+        );
+        add_family(&mut database, "Bravo Nerd Font Propo");
+        assert_eq!(
+            installed_nerd_family(&database, Fonts::DEFAULT_NERD_FAMILY).as_deref(),
+            Some("Bravo Nerd Font Propo"),
+        );
+        assert_eq!(
+            installed_nerd_family(&database, "Bravo Nerd Font Mono").as_deref(),
+            Some("Bravo Nerd Font Mono"),
         );
         add_family(&mut database, Fonts::DEFAULT_NERD_FAMILY);
         assert_eq!(

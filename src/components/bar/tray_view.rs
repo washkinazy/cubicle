@@ -5,7 +5,7 @@ use iced::{
 }; // Enable PNG decoding for the image widget without the other codecs.
 
 use crate::{
-    config::Theme,
+    config::{Fonts, Theme},
     ui::{fonts, style},
 };
 
@@ -24,7 +24,7 @@ enum Icon {
     Svg(svg::Handle),
 }
 
-const ICON_SIZE: u32 = 18;
+const ICON_SIZE: u32 = 14;
 
 pub(super) fn section<'a>(items: &'a [TrayItem], theme: &'a Theme) -> Option<Element<'a, Message>> {
     (!items.is_empty()).then(|| {
@@ -66,7 +66,9 @@ impl TrayItem {
                 .height(ICON_SIZE)
                 .into(),
             Some(Icon::Svg(icon)) => svg(icon.clone()).width(ICON_SIZE).height(ICON_SIZE).into(),
-            None => text("•").size(fonts::standard_size(14)).into(),
+            None => text("•")
+                .size(fonts::standard_size(Fonts::BASE_SIZE))
+                .into(),
         };
 
         let action = |action| Message::TrayAction(self.metadata.address.clone(), action);
