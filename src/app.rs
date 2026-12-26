@@ -454,21 +454,13 @@ impl App {
             }),
             if self.tool.is_some_and(|(_, tool)| tool == Tool::Launcher) {
                 event::listen_with(|event, _, id| {
-                    let iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                        key, modifiers, ..
-                    }) = event
+                    let iced::Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) = event
                     else {
                         return None;
                     };
                     let message = match key {
                         Key::Named(Named::ArrowUp) => launcher::Message::Move(-1),
                         Key::Named(Named::ArrowDown) => launcher::Message::Move(1),
-                        Key::Character(key) if modifiers.control() => match key.as_str() {
-                            "1" => launcher::Message::Tab(launcher::Tab::Actions),
-                            "2" => launcher::Message::Tab(launcher::Tab::Apps),
-                            "3" => launcher::Message::Tab(launcher::Tab::Files),
-                            _ => return None,
-                        },
                         _ => return None,
                     };
                     Some(Message::LauncherKey(id, message))
@@ -668,15 +660,13 @@ impl App {
                     clipboard.update(message);
                 }
             }
-            Message::Launcher(launcher::Message::Open) if self.launcher.is_some() => {
-                if !self.tool.is_some_and(|(_, tool)| tool == Tool::Launcher) {
-                    return self.open_tool(Tool::Launcher);
+            Message::Launcher(launcher::Message::Open(mode)) => {
+                if let Some(launcher) = &mut self.launcher {
+                    if self.tool.is_some_and(|(_, tool)| tool == Tool::Launcher) {
+                        return launcher.opened(mode).map(Message::Launcher);
+                    }
+                    return self.open_tool_in_mode(Tool::Launcher, mode);
                 }
-            }
-            Message::Launcher(launcher::Message::Close)
-                if self.tool.is_some_and(|(_, tool)| tool == Tool::Launcher) =>
-            {
-                return self.close_tool();
             }
             Message::Launcher(message) => return self.launcher_message(message),
             Message::LauncherKey(id, message) if self.tool == Some((id, Tool::Launcher)) => {
@@ -1003,11 +993,19 @@ impl App {
     }
 
     fn open_tool(&mut self, tool: Tool) -> Task<Message> {
-        let hover = self.bar.dismiss_hover().map(Message::Bar);
-        hover.chain(self.open_tool_after_hover(tool))
+        self.open_tool_in_mode(tool, launcher::Mode::default())
     }
 
-    fn open_tool_after_hover(&mut self, tool: Tool) -> Task<Message> {
+    fn open_tool_in_mode(&mut self, tool: Tool, launcher_mode: launcher::Mode) -> Task<Message> {
+        let hover = self.bar.dismiss_hover().map(Message::Bar);
+        hover.chain(self.open_tool_after_hover(tool, launcher_mode))
+    }
+
+    fn open_tool_after_hover(
+        &mut self,
+        tool: Tool,
+        launcher_mode: launcher::Mode,
+    ) -> Task<Message> {
         // Keep the menu closed while the system or compositor can prompt for an action.
         if tool.is_session() && self.session_action.is_some() {
             return Task::none();
@@ -1032,7 +1030,7 @@ impl App {
         let close = self.close_tool();
         let id = Id::unique();
         let (namespace, width, height) = match tool {
-            Tool::Launcher => ("cubicle-launcher", 590, 440),
+            Tool::Launcher => ("cubicle-launcher", launcher::WIDTH, launcher::HEIGHT),
             Tool::Clipboard => ("cubicle-clipboard", 610, 460),
             Tool::ControlCenter | Tool::Audio | Tool::SessionBar => {
                 let Some(bar) = self.bar.panel_id() else {
@@ -1083,14 +1081,7 @@ impl App {
             self.tool_bar.output.as_deref()
         };
         let (anchor, margin) = match tool {
-            Tool::Launcher => (
-                Anchor::Top,
-                Margin {
-                    top: 64,
-                    ..Margin::default()
-                },
-            ),
-            Tool::SessionCentered => (Anchor::empty(), Margin::default()),
+            Tool::Launcher | Tool::SessionCentered => (Anchor::empty(), Margin::default()),
             _ => (anchor | Anchor::Right, margin),
         };
         let settings = NewLayerShellSettings {
@@ -1100,7 +1091,7 @@ impl App {
             exclusive_zone: Some(-1),
             margin: Some(margin),
             keyboard_interactivity: KeyboardInteractivity::Exclusive,
-            output_option: if tool == Tool::SessionCentered {
+            output_option: if matches!(tool, Tool::Launcher | Tool::SessionCentered) {
                 OutputOption::Active
             } else {
                 output.map_or(OutputOption::LastOutput, |output| {
@@ -1115,7 +1106,7 @@ impl App {
         if tool == Tool::Launcher
             && let Some(launcher) = &mut self.launcher
         {
-            let load = launcher.opened().map(Message::Launcher);
+            let load = launcher.opened(launcher_mode).map(Message::Launcher);
             return close.chain(Task::batch([open, load]));
         }
         if tool == Tool::Wallpaper {

@@ -35,7 +35,7 @@ pub(super) fn indicator(status: Status, theme: &Theme) -> Option<Element<'_, Mes
         Target::Idle,
         button(fonts::bar_glyph(icon, label))
             .style(style::bar_control(theme, true))
-            .padding([2, 8])
+            .padding(style::BAR_CONTROL_PADDING)
             .on_press(Message::OpenControlCenter),
     ))
 }
@@ -47,7 +47,7 @@ pub(super) fn view(status: Status, theme: &Theme) -> Element<'_, Message> {
     });
     let enabled = !matches!(status.phase, Phase::Connecting | Phase::Unavailable);
     let control = button(fonts::bar_glyph(icon, label))
-        .padding([2, 8])
+        .padding(style::BAR_CONTROL_PADDING)
         .style(style::bar_control(theme, inhibited(status)))
         .on_press_maybe(enabled.then_some(Message::ToggleAwake(false)));
     let control = mouse_area(control);

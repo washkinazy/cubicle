@@ -771,7 +771,7 @@ impl Bar {
                     ))
                     .on_press(Message::OpenAudio)
                     .style(style::bar_control(theme, open))
-                    .padding([2, 8]),
+                    .padding(style::BAR_CONTROL_PADDING),
                 )
             }),
             Bluetooth => self
@@ -878,7 +878,7 @@ impl Bar {
             button(controls.bar_indicator())
                 .on_press(Message::OpenControlCenter)
                 .style(style::bar_control(theme, open))
-                .padding([2, 8]),
+                .padding(style::BAR_CONTROL_PADDING),
         )]
         .extend(
             self.night_light_status
@@ -914,7 +914,7 @@ fn bar_button<'a>(
         button(fonts::bar_glyph(icon, label))
             .on_press(message)
             .style(style::bar_control(theme, active))
-            .padding([2, 8]),
+            .padding(style::BAR_CONTROL_PADDING),
     )
 }
 
@@ -936,7 +936,7 @@ fn bluetooth_button(
                 theme,
                 open || matches!(status, Status::Connected(_)),
             ))
-            .padding([2, 8])
+            .padding(style::BAR_CONTROL_PADDING)
             .on_press(Message::OpenBluetooth),
     )
 }

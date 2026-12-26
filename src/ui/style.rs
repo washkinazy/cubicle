@@ -1,5 +1,5 @@
 use iced::{
-    Background, Color, Theme,
+    Background, Color, Pixels, Theme,
     widget::{button, container, scrollable},
 };
 
@@ -7,6 +7,8 @@ use crate::config::{Rgb, Theme as ThemeConfig, background_alpha};
 
 pub(super) const ACCENT_TINT: f32 = 0.19;
 pub(super) const ACTIVE_ACCENT_ALPHA: f32 = 0.82;
+pub(crate) const BAR_ICON_SLOT: Pixels = Pixels(24.0);
+pub(crate) const BAR_CONTROL_PADDING: [u16; 2] = [2, 2];
 
 pub fn color(Rgb(red, green, blue): Rgb) -> Color {
     Color::from_rgb8(red, green, blue)

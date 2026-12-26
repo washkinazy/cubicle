@@ -19,7 +19,7 @@ Commands:
   check-config  Validate a config file
   doctor        Check session capabilities and dependencies
   notifications Open the running shell's notification history
-  launcher      Open the running shell's command palette
+  launcher [--actions | --files]  Search apps, Cubicle actions, or files
   session       Open the running shell's centered session menu
   night-light toggle  Pause or resume Night Light in the running shell
   lock          Start the enabled lock screen and wait for confirmation
@@ -46,6 +46,7 @@ fn main() -> ExitCode {
 fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
     let mut command = None;
     let mut path = None;
+    let mut launcher_mode = None;
     let mut measurement = doctor::Measurement::default();
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -67,6 +68,15 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
             }
             Some("--pid") if measurement.pid.is_none() => {
                 measurement.pid = Some(doctor::parse_pid(args.next().as_deref())?);
+            }
+            Some(option @ ("--actions" | "--files"))
+                if command.as_deref() == Some("launcher") && launcher_mode.is_none() =>
+            {
+                launcher_mode = Some(if option == "--actions" {
+                    components::launcher::Mode::Actions
+                } else {
+                    components::launcher::Mode::Files
+                });
             }
             Some("night-light") if command.is_none() => {
                 match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
@@ -96,7 +106,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
     }
     match command.as_deref() {
         Some("notifications") => return components::notifications::open_history(),
-        Some("launcher") => return components::launcher::open(),
+        Some("launcher") => return components::launcher::open(launcher_mode.unwrap_or_default()),
         Some("session") => return components::session::open(),
         Some("night-light") => return components::night_light::toggle_from_session(),
         _ => {}

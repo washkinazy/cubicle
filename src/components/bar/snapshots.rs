@@ -355,7 +355,9 @@ fn placed_controls_render_in_order_and_moved_clock_opens_at_the_pointer() {
 
 const TRAY_FIRST: [u8; 4] = [239, 75, 94, 255];
 const TRAY_SECOND: [u8; 4] = [70, 210, 153, 255];
-const TRAY_WIDTH: u32 = 5 + 22 + 8 + 22 + 5;
+const TRAY_ART_SIZE: u32 = 18;
+const TRAY_ART_GAP: u32 = 12;
+const TRAY_WIDTH: u32 = 5 + TRAY_ART_SIZE + TRAY_ART_GAP + TRAY_ART_SIZE + 5;
 
 fn tray_pixmaps() -> Vec<TrayItem> {
     [TRAY_FIRST, TRAY_SECOND]
@@ -430,7 +432,6 @@ fn session_button_stays_after_tray_in_grouped_and_ungrouped_bars() {
 
 #[test]
 fn tray_pixmaps_share_the_bar_background_and_leave_no_empty_section() {
-    let height = 36;
     let background = [29, 47, 69, 255];
     let theme = config::Theme {
         background: Rgb(background[0], background[1], background[2]),
@@ -441,36 +442,41 @@ fn tray_pixmaps_share_the_bar_background_and_leave_no_empty_section() {
     // Render the section alone so text metrics and neighboring buttons cannot
     // shift the pixmaps or paint over the surrounding bar background.
     let items = tray_pixmaps();
-    let section = tray_view::section(&items, &theme).unwrap();
-    let bar_background = container(section)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .align_y(Alignment::Center)
-        .style(|_| style::bar(&theme));
-    let frame = snapshot(bar_background.into(), TRAY_WIDTH, height, 1.0, |_| {});
+    for height in [28, 36] {
+        let section = tray_view::section(&items, &theme).unwrap();
+        let bar_background = container(section)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(Alignment::Center)
+            .style(|_| style::bar(&theme));
+        let frame = snapshot(bar_background.into(), TRAY_WIDTH, height, 1.0, |_| {});
 
-    let pixels = frame.as_chunks::<4>().0;
-    let center = (height / 2 * TRAY_WIDTH) as usize;
-    let row = &pixels[center..center + TRAY_WIDTH as usize];
-    let first = row.iter().position(|pixel| *pixel == TRAY_FIRST).unwrap() as u32;
-    let second = row.iter().position(|pixel| *pixel == TRAY_SECOND).unwrap() as u32;
-    assert!(first.abs_diff(5) <= 1);
-    assert!(second.abs_diff(first + 22 + 8) <= 1);
+        let pixels = frame.as_chunks::<4>().0;
+        let center = (height / 2 * TRAY_WIDTH) as usize;
+        let row = &pixels[center..center + TRAY_WIDTH as usize];
+        let first = row.iter().position(|pixel| *pixel == TRAY_FIRST).unwrap() as u32;
+        let second = row.iter().position(|pixel| *pixel == TRAY_SECOND).unwrap() as u32;
+        assert!(first.abs_diff(5) <= 1);
+        assert!(second.abs_diff(first + TRAY_ART_SIZE + TRAY_ART_GAP) <= 1);
 
-    for y in 0..height {
-        for x in 0..TRAY_WIDTH {
-            let expected = if (7..29).contains(&y) && (first..first + 22).contains(&x) {
-                TRAY_FIRST
-            } else if (7..29).contains(&y) && (second..second + 22).contains(&x) {
-                TRAY_SECOND
-            } else {
-                background
-            };
-            assert_eq!(
-                pixels[(y * TRAY_WIDTH + x) as usize],
-                expected,
-                "pixel ({x}, {y})"
-            );
+        let top = (height - TRAY_ART_SIZE) / 2;
+        for y in 0..height {
+            for x in 0..TRAY_WIDTH {
+                let expected = if !(top..top + TRAY_ART_SIZE).contains(&y) {
+                    background
+                } else if (first..first + TRAY_ART_SIZE).contains(&x) {
+                    TRAY_FIRST
+                } else if (second..second + TRAY_ART_SIZE).contains(&x) {
+                    TRAY_SECOND
+                } else {
+                    background
+                };
+                assert_eq!(
+                    pixels[(y * TRAY_WIDTH + x) as usize],
+                    expected,
+                    "{height}px bar, pixel ({x}, {y})"
+                );
+            }
         }
     }
 }

@@ -15,11 +15,8 @@ use std::{
 };
 
 use iced::{
-    Alignment, Element, Length, Subscription, Task, mouse,
-    widget::{
-        Column, button, column, container, mouse_area, operation, row, scrollable, space, text,
-        text_input,
-    },
+    Alignment, Border, Element, Length, Subscription, Task, mouse,
+    widget::{Column, column, container, mouse_area, operation, scrollable, text, text_input},
 };
 use tokio::{
     process::Command,
@@ -38,7 +35,10 @@ const RESULT_LIMIT: usize = 40;
 const SEARCH_WINDOW: Duration = Duration::from_millis(900);
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(130);
 const MAX_QUERY_CHARS: usize = 256;
-const ROW_HEIGHT: f32 = 43.0;
+pub(crate) const WIDTH: u32 = 480;
+pub(crate) const HEIGHT: u32 = 336;
+const ROW_HEIGHT: f32 = 30.0;
+const VISIBLE_ROWS: usize = 9;
 
 pub(super) struct SearchBudget {
     deadline: Instant,
@@ -68,19 +68,29 @@ impl SearchBudget {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Tab {
-    Actions,
+#[repr(u8)]
+pub(crate) enum Mode {
     #[default]
-    Apps,
-    Files,
+    Apps = 0,
+    Actions = 1,
+    Files = 2,
 }
 
-impl Tab {
-    fn label(self) -> &'static str {
+impl Mode {
+    fn from_wire(mode: u8) -> Option<Self> {
+        match mode {
+            0 => Some(Self::Apps),
+            1 => Some(Self::Actions),
+            2 => Some(Self::Files),
+            _ => None,
+        }
+    }
+
+    fn placeholder(self) -> &'static str {
         match self {
-            Self::Actions => "Actions",
-            Self::Apps => "Apps",
-            Self::Files => "Files",
+            Self::Apps => "Search apps…",
+            Self::Actions => "Search Cubicle actions…",
+            Self::Files => "Search files…",
         }
     }
 }
@@ -127,9 +137,7 @@ enum Batch {
 
 #[derive(Clone)]
 pub(crate) enum Message {
-    Open,
-    Close,
-    Tab(Tab),
+    Open(Mode),
     Query(String),
     Move(i8),
     Press { revision: u64, index: usize },
@@ -141,9 +149,7 @@ impl fmt::Debug for Message {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Queries, discovered filenames, and desktop data stay out of diagnostics.
         let kind = match self {
-            Self::Open => "Open",
-            Self::Close => "Close",
-            Self::Tab(_) => "Tab",
+            Self::Open(_) => "Open",
             Self::Query(_) => "Query",
             Self::Move(_) => "Move",
             Self::Press { .. } => "Press",
@@ -163,7 +169,6 @@ pub(crate) enum Update {
 
 struct RunningSearch {
     generation: u64,
-    kind: Tab,
     cancelled: Arc<AtomicBool>,
 }
 
@@ -171,7 +176,7 @@ pub(crate) struct Launcher {
     actions: Vec<Action>,
     roots: Arc<Vec<PathBuf>>,
     open: bool,
-    tab: Tab,
+    mode: Mode,
     query: String,
     apps: Option<Vec<apps::DesktopApp>>,
     hits: Vec<files::FileHit>,
@@ -216,7 +221,7 @@ impl Launcher {
             actions,
             roots: Arc::new(roots),
             open: false,
-            tab: Tab::default(),
+            mode: Mode::default(),
             query: String::new(),
             apps: None,
             hits: Vec::new(),
@@ -231,31 +236,41 @@ impl Launcher {
     }
 
     pub fn subscription() -> Subscription<Message> {
-        Subscription::run(control::watch).map(|()| Message::Open)
+        Subscription::run(control::watch).map(Message::Open)
     }
 
     pub fn focus() -> Task<Message> {
         operation::focus("cubicle-launcher-query")
     }
 
-    pub fn opened(&mut self) -> Task<Message> {
+    pub fn opened(&mut self, mode: Mode) -> Task<Message> {
+        if self.open && self.mode == mode {
+            return Self::focus();
+        }
+        let switching = self.open;
         self.open = true;
+        self.mode = mode;
+        self.clear();
         self.refresh_rows();
-        match self.search() {
-            Update::Task(task) => task,
-            _ => Task::none(),
+        let load = self.search();
+        if switching {
+            Task::batch([Self::focus(), scroll_top(), load])
+        } else {
+            load
         }
     }
 
     pub fn closed(&mut self) {
         self.open = false;
+        self.clear();
+    }
+
+    fn clear(&mut self) {
         self.reset_search();
-        self.tab = Tab::default();
         self.query.clear();
         self.apps = None;
         self.rows.clear();
         self.pending_launch = None;
-        self.failure = None;
     }
 
     pub fn update(&mut self, message: Message) -> Update {
@@ -281,7 +296,7 @@ impl Launcher {
                     self.refresh_rows();
                     return Update::None;
                 }
-                self.search()
+                Update::Task(self.search())
             }
             Message::Launched(revision, outcome) if self.pending_launch == Some(revision) => {
                 self.pending_launch = None;
@@ -294,28 +309,14 @@ impl Launcher {
                 }
             }
             _ if !self.open => Update::None,
-            Message::Tab(tab) if tab != self.tab => {
-                self.tab = tab;
-                self.reset_search();
-                self.refresh_rows();
-                let task = match self.search() {
-                    Update::Task(task) => task,
-                    _ => Task::none(),
-                };
-                Update::Task(Task::batch([Self::focus(), scroll_top(), task]))
-            }
             Message::Query(query) => {
                 self.query = query.chars().take(MAX_QUERY_CHARS).collect();
                 self.failure = None;
-                if self.tab == Tab::Files {
+                if self.mode == Mode::Files {
                     self.reset_search();
                 }
                 self.refresh_rows();
-                let task = match self.search() {
-                    Update::Task(task) => task,
-                    _ => Task::none(),
-                };
-                Update::Task(Task::batch([scroll_top(), task]))
+                Update::Task(Task::batch([scroll_top(), self.search()]))
             }
             Message::Move(step) if !self.rows.is_empty() => {
                 self.selected = self
@@ -326,7 +327,7 @@ impl Launcher {
                     "cubicle-launcher-results",
                     scrollable::AbsoluteOffset {
                         x: None,
-                        y: Some(self.selected.saturating_sub(5) as f32 * ROW_HEIGHT),
+                        y: Some(self.selected.saturating_sub(VISIBLE_ROWS - 1) as f32 * ROW_HEIGHT),
                     },
                 ))
             }
@@ -344,16 +345,16 @@ impl Launcher {
         self.failure = None;
     }
 
-    fn search(&mut self) -> Update {
+    fn search(&mut self) -> Task<Message> {
         if !self.open || self.worker.is_some() {
-            return Update::None;
+            return Task::none();
         }
         let query = self.query.trim().to_owned();
-        let kind = self.tab;
+        let kind = self.mode;
         match kind {
-            Tab::Actions => return Update::None,
-            Tab::Apps if self.apps.is_some() => return Update::None,
-            Tab::Files if query.chars().count() < 2 => return Update::None,
+            Mode::Actions => return Task::none(),
+            Mode::Apps if self.apps.is_some() => return Task::none(),
+            Mode::Files if query.chars().count() < 2 => return Task::none(),
             _ => {}
         }
 
@@ -362,13 +363,12 @@ impl Launcher {
         let cancelled = budget.cancelled.clone();
         self.worker = Some(RunningSearch {
             generation,
-            kind,
             cancelled,
         });
         let roots = self.roots.clone();
-        Update::Task(Task::perform(
+        Task::perform(
             async move {
-                if kind == Tab::Files {
+                if kind == Mode::Files {
                     sleep(SEARCH_DEBOUNCE).await;
                 }
                 if budget.cancelled.load(Ordering::Relaxed) {
@@ -376,15 +376,15 @@ impl Launcher {
                 }
                 budget.deadline = Instant::now() + SEARCH_WINDOW;
                 tokio::task::spawn_blocking(move || match kind {
-                    Tab::Apps => Batch::Apps(apps::discover(&mut budget)),
-                    Tab::Files => Batch::Files(files::search(&roots, &query, &mut budget)),
-                    Tab::Actions => Batch::Interrupted,
+                    Mode::Apps => Batch::Apps(apps::discover(&mut budget)),
+                    Mode::Files => Batch::Files(files::search(&roots, &query, &mut budget)),
+                    Mode::Actions => Batch::Interrupted,
                 })
                 .await
                 .unwrap_or(Batch::Interrupted)
             },
             move |results| Message::Loaded(generation, Completion(results)),
-        ))
+        )
     }
 
     fn select(&mut self, index: usize) -> Update {
@@ -409,15 +409,15 @@ impl Launcher {
         self.revision = self.revision.wrapping_add(1);
         self.selected = 0;
         let query = self.query.trim().to_lowercase();
-        self.rows = match self.tab {
-            Tab::Actions => self
+        self.rows = match self.mode {
+            Mode::Actions => self
                 .actions
                 .iter()
                 .copied()
                 .filter(|action| score(action.label(), "", &query).is_some())
                 .map(Target::Action)
                 .collect(),
-            Tab::Apps => {
+            Mode::Apps => {
                 let mut matches: Vec<_> = self
                     .apps
                     .iter()
@@ -435,43 +435,30 @@ impl Launcher {
                     .map(|(_, app)| Target::App(app.clone()))
                     .collect()
             }
-            Tab::Files => self.hits.iter().cloned().map(Target::File).collect(),
+            Mode::Files => self.hits.iter().cloned().map(Target::File).collect(),
         };
     }
 
     pub fn view<'a>(&'a self, theme: &'a config::Theme) -> Element<'a, Message> {
-        let dismiss = button("Close")
-            .style(style::control(theme, false))
-            .on_press(Message::Close);
-        let title = row![
-            text("Launcher").size(fonts::standard_size(23)),
-            space::horizontal(),
-            dismiss
-        ]
-        .align_y(Alignment::Center);
-        let tabs = row([Tab::Actions, Tab::Apps, Tab::Files]
-            .into_iter()
-            .map(|tab| {
-                button(text(tab.label()))
-                    .padding([5, 12])
-                    .style(style::control(theme, self.tab == tab))
-                    .on_press(Message::Tab(tab))
-                    .into()
-            }))
-        .spacing(8);
-        let placeholder = match self.tab {
-            Tab::Actions => "Find a Cubicle action",
-            Tab::Apps => "Find an app",
-            Tab::Files => "Search file names",
-        };
-        let search = text_input(placeholder, &self.query)
+        let search = text_input(self.mode.placeholder(), &self.query)
             .id("cubicle-launcher-query")
             .on_input(Message::Query)
             .on_submit(Message::Press {
                 revision: self.revision,
                 index: self.selected,
             })
-            .padding(9);
+            .padding([10, 12])
+            .size(fonts::standard_size(16))
+            .style(move |_, _| text_input::Style {
+                background: style::color(theme.surface)
+                    .scale_alpha(config::background_alpha(theme.transparency.panels))
+                    .into(),
+                border: Border::default(),
+                icon: style::color(theme.muted),
+                placeholder: style::color(theme.muted),
+                value: style::color(theme.foreground),
+                selection: style::color(theme.accent).scale_alpha(0.35),
+            });
         let list = Column::with_children(self.rows.iter().enumerate().map(|(index, target)| {
             let label = match target {
                 Target::Action(action) => action.label().to_owned(),
@@ -495,18 +482,18 @@ impl Launcher {
                 text(label).size(fonts::standard_size(14))
             };
             let row = container(label)
-                .padding([4, 10])
+                .padding([0, 12])
                 .width(Length::Fill)
                 .height(ROW_HEIGHT)
                 .align_y(Alignment::Center)
                 .clip(true)
                 .style(move |_| {
                     if selected {
-                        style::card(theme)
+                        container::Style::default()
                             .background(style::color(theme.accent))
                             .color(style::color(theme.accent_foreground))
                     } else {
-                        style::card(theme)
+                        container::Style::default().color(style::color(theme.foreground))
                     }
                 });
             let control = mouse_area(row).interaction(mouse::Interaction::Pointer);
@@ -521,40 +508,43 @@ impl Launcher {
                 control.into()
             }
         }));
-        let mut content = column![title, tabs, search]
-            .spacing(10)
-            .height(Length::Fill);
-        if let Some(failure) = self.failure {
-            content = content.push(text(failure).size(fonts::standard_size(13)));
+        let mut content = column![search].height(Length::Fill);
+        let status = if let Some(failure) = self.failure {
+            Some(failure)
         } else if self.pending_launch.is_some() {
-            content = content.push(text("Opening…").size(fonts::standard_size(13)));
-        } else if self.tab == Tab::Files && self.query.trim().chars().count() < 2 {
-            content =
-                content.push(text("Enter at least two characters.").size(fonts::standard_size(13)));
+            Some("Opening…")
+        } else if self.mode == Mode::Files && self.query.trim().chars().count() < 2 {
+            Some("Enter at least two characters.")
         } else if self.rows.is_empty() {
-            let message = if self
-                .worker
-                .as_ref()
-                .is_some_and(|worker| worker.kind == self.tab)
-            {
+            Some(if self.worker.is_some() && self.mode != Mode::Actions {
                 "Searching…"
             } else {
                 "No matches"
-            };
-            content = content.push(text(message).size(fonts::standard_size(13)));
+            })
+        } else {
+            None
+        };
+        if let Some(status) = status {
+            content = content
+                .push(container(text(status).size(fonts::standard_size(13))).padding([6, 12]));
         }
         content = content.push(
             scrollable(list)
-                .direction(style::panel_scrollbar())
-                .style(style::panel_scroll(theme))
+                .direction(scrollable::Direction::Vertical(
+                    scrollable::Scrollbar::hidden(),
+                ))
                 .id("cubicle-launcher-results")
                 .height(Length::Fill),
         );
         container(content)
-            .padding(16)
+            .padding(1)
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(move |_| style::panel_backdrop(theme))
+            .style(move |_| {
+                style::panel_backdrop(theme)
+                    .color(style::color(theme.foreground))
+                    .border(Border::default().color(style::color(theme.accent)).width(1))
+            })
             .into()
     }
 }
@@ -619,19 +609,48 @@ mod tests {
     #[test]
     fn opens_and_reopens_in_apps_and_starts_loading() {
         let mut launcher = Launcher::new(&config::Config::default());
-        drop(launcher.opened());
-        assert_eq!(launcher.tab, Tab::Apps);
+        drop(launcher.opened(Mode::Apps));
+        assert_eq!(launcher.mode, Mode::Apps);
         let generation = launcher.worker.as_ref().unwrap().generation;
         launcher.update(Message::Loaded(
             generation,
             Completion(Batch::Apps(Vec::new())),
         ));
-        launcher.update(Message::Tab(Tab::Actions));
+        drop(launcher.opened(Mode::Actions));
 
         launcher.closed();
-        drop(launcher.opened());
-        assert_eq!(launcher.tab, Tab::Apps);
-        assert_eq!(launcher.worker.as_ref().unwrap().kind, Tab::Apps);
+        drop(launcher.opened(Mode::Apps));
+        assert_eq!(launcher.mode, Mode::Apps);
+        assert_ne!(launcher.worker.as_ref().unwrap().generation, generation);
+    }
+
+    #[test]
+    fn mode_switch_starts_fresh_and_reopen_preserves_state() {
+        let mut launcher = Launcher::new(&config::Config::default());
+        drop(launcher.opened(Mode::Files));
+        launcher.update(Message::Query("budget".into()));
+        let revision = launcher.revision;
+        let generation = launcher.generation;
+        let cancelled = launcher.worker.as_ref().unwrap().cancelled.clone();
+
+        drop(launcher.opened(Mode::Files));
+        assert_eq!(launcher.query, "budget");
+        assert_eq!(launcher.revision, revision);
+        assert_eq!(launcher.generation, generation);
+        assert!(!cancelled.load(Ordering::Relaxed));
+
+        drop(launcher.opened(Mode::Actions));
+        assert_eq!(launcher.mode, Mode::Actions);
+        assert!(launcher.query.is_empty());
+        assert!(!launcher.rows.is_empty());
+        assert_eq!(launcher.selected, 0);
+        assert_ne!(launcher.revision, revision);
+        assert_ne!(launcher.generation, generation);
+        assert!(cancelled.load(Ordering::Relaxed));
+
+        launcher.update(Message::Loaded(generation, Completion(Batch::Interrupted)));
+        assert!(launcher.failure.is_none());
+        assert!(launcher.worker.is_none());
     }
 
     #[test]
@@ -639,8 +658,7 @@ mod tests {
         let mut config = config::Config::default();
         config.clipboard.enabled = true;
         let mut launcher = Launcher::new(&config);
-        drop(launcher.opened());
-        launcher.update(Message::Tab(Tab::Actions));
+        drop(launcher.opened(Mode::Actions));
         let previous = launcher.revision;
         launcher.update(Message::Query("clipboard".into()));
         assert!(matches!(

@@ -1,13 +1,15 @@
 use std::sync::OnceLock;
 
 use iced::{
-    Alignment, Font, Pixels,
+    Alignment, Element, Font, Pixels,
     advanced::graphics::text::{cosmic_text::fontdb, font_system},
     font::Family,
-    widget::{Row, Text, text, text::IntoFragment},
+    widget::{Row, Text, container, text, text::IntoFragment},
 };
 
 use crate::config::Fonts;
+
+use super::style::BAR_ICON_SLOT;
 
 // Iced requires process-lifetime family names. Resolve them once at startup.
 static FONTS: OnceLock<ResolvedFonts> = OnceLock::new();
@@ -221,14 +223,19 @@ pub(crate) fn glyph(icon: Icon, fallback: &str, size: u16) -> Text<'_> {
     icon_glyph(icon, size).unwrap_or_else(|| text(fallback).size(standard_size(size)))
 }
 
-pub(crate) fn bar_glyph(icon: Icon, fallback: &str) -> Text<'_> {
+pub(crate) fn bar_glyph<'a, Message: 'a>(icon: Icon, fallback: &'a str) -> Element<'a, Message> {
     icon_font(icon).map_or_else(
-        || text(fallback).size(standard_size(14)),
+        || text(fallback).size(standard_size(14)).into(),
         |font| {
-            text(icon.glyph())
-                .font(font)
-                .size(nerd_size(20).0.min(24.0))
-                .line_height(iced::widget::text::LineHeight::Relative(1.0))
+            // Mono icon glyphs paint well inside the font's em square.
+            container(
+                text(icon.glyph())
+                    .font(font)
+                    .size(nerd_size(28).0.min(32.0))
+                    .line_height(text::LineHeight::Absolute(BAR_ICON_SLOT)),
+            )
+            .center(BAR_ICON_SLOT)
+            .into()
         },
     )
 }
