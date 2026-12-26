@@ -1,6 +1,6 @@
 use iced::{
     Background, Color, Theme,
-    widget::{button, container},
+    widget::{button, container, scrollable},
 };
 
 use crate::config::{Rgb, Theme as ThemeConfig, background_alpha};
@@ -51,6 +51,43 @@ pub fn osd(config: &ThemeConfig) -> container::Style {
 
 pub fn card(config: &ThemeConfig) -> container::Style {
     surface(config, config.surface, 0).border(iced::border::rounded(config.radius))
+}
+
+pub fn panel_scrollbar() -> scrollable::Direction {
+    scrollable::Direction::Vertical(
+        scrollable::Scrollbar::new()
+            .width(8)
+            .scroller_width(4)
+            .spacing(6),
+    )
+}
+
+pub fn panel_scroll(
+    config: &ThemeConfig,
+) -> impl Fn(&Theme, scrollable::Status) -> scrollable::Style + '_ {
+    move |theme, status| {
+        let active = matches!(
+            status,
+            scrollable::Status::Hovered {
+                is_vertical_scrollbar_hovered: true,
+                ..
+            } | scrollable::Status::Dragged {
+                is_vertical_scrollbar_dragged: true,
+                ..
+            }
+        );
+        let mut style = scrollable::default(theme, status);
+        style.vertical_rail.background = None;
+        style.vertical_rail.border = iced::Border::default();
+        style.vertical_rail.scroller.background = if active {
+            color(config.accent)
+        } else {
+            color(config.muted).scale_alpha(0.58)
+        }
+        .into();
+        style.vertical_rail.scroller.border = iced::border::rounded(2);
+        style
+    }
 }
 
 pub fn bar_control(

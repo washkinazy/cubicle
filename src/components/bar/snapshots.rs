@@ -355,7 +355,7 @@ fn placed_controls_render_in_order_and_moved_clock_opens_at_the_pointer() {
 
 const TRAY_FIRST: [u8; 4] = [239, 75, 94, 255];
 const TRAY_SECOND: [u8; 4] = [70, 210, 153, 255];
-const TRAY_WIDTH: u32 = 5 + 18 + 8 + 18 + 5;
+const TRAY_WIDTH: u32 = 5 + 22 + 8 + 22 + 5;
 
 fn tray_pixmaps() -> Vec<TrayItem> {
     [TRAY_FIRST, TRAY_SECOND]
@@ -450,12 +450,21 @@ fn tray_pixmaps_share_the_bar_background_and_leave_no_empty_section() {
     let frame = snapshot(bar_background.into(), TRAY_WIDTH, height, 1.0, |_| {});
 
     let pixels = frame.as_chunks::<4>().0;
+    let center = (height / 2 * TRAY_WIDTH) as usize;
+    let row = &pixels[center..center + TRAY_WIDTH as usize];
+    let first = row.iter().position(|pixel| *pixel == TRAY_FIRST).unwrap() as u32;
+    let second = row.iter().position(|pixel| *pixel == TRAY_SECOND).unwrap() as u32;
+    assert!(first.abs_diff(5) <= 1);
+    assert!(second.abs_diff(first + 22 + 8) <= 1);
+
     for y in 0..height {
         for x in 0..TRAY_WIDTH {
-            let expected = match ((9..27).contains(&y), x) {
-                (true, 5..23) => TRAY_FIRST,
-                (true, 31..49) => TRAY_SECOND,
-                _ => background,
+            let expected = if (7..29).contains(&y) && (first..first + 22).contains(&x) {
+                TRAY_FIRST
+            } else if (7..29).contains(&y) && (second..second + 22).contains(&x) {
+                TRAY_SECOND
+            } else {
+                background
             };
             assert_eq!(
                 pixels[(y * TRAY_WIDTH + x) as usize],

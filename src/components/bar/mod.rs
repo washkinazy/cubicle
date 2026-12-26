@@ -771,7 +771,7 @@ impl Bar {
                     ))
                     .on_press(Message::OpenAudio)
                     .style(style::bar_control(theme, open))
-                    .padding([4, 8]),
+                    .padding([2, 8]),
                 )
             }),
             Bluetooth => self
@@ -878,7 +878,7 @@ impl Bar {
             button(controls.bar_indicator())
                 .on_press(Message::OpenControlCenter)
                 .style(style::bar_control(theme, open))
-                .padding([4, 8]),
+                .padding([2, 8]),
         )]
         .extend(
             self.night_light_status
@@ -911,10 +911,10 @@ fn bar_button<'a>(
 ) -> Element<'a, Message> {
     hover::area(
         hover,
-        button(fonts::glyph(icon, label, 14))
+        button(fonts::bar_glyph(icon, label))
             .on_press(message)
             .style(style::bar_control(theme, active))
-            .padding([4, 8]),
+            .padding([2, 8]),
     )
 }
 
@@ -931,12 +931,12 @@ fn bluetooth_button(
     };
     hover::area(
         HoverTarget::Bluetooth,
-        button(fonts::glyph(icon, "Bluetooth", 14))
+        button(fonts::bar_glyph(icon, "Bluetooth"))
             .style(style::bar_control(
                 theme,
                 open || matches!(status, Status::Connected(_)),
             ))
-            .padding([4, 8])
+            .padding([2, 8])
             .on_press(Message::OpenBluetooth),
     )
 }

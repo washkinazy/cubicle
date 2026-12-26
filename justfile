@@ -61,3 +61,8 @@ check-config *args:
 # Install Cubicle, initialize its config, and install the user service.
 install *args:
     ./scripts/install.sh "$@"
+
+# Install Cubicle and restart the shell service in the current session.
+install-restart: install
+    systemctl --user daemon-reload
+    systemctl --user restart cubicle.service

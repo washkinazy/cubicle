@@ -54,7 +54,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now cubicle.service
 ```
 
-The installer leaves the service's enabled and running state alone. After an upgrade, reload its definition and restart the running service with `systemctl --user daemon-reload` and `systemctl --user restart cubicle.service`.
+The installer leaves the service's enabled and running state alone. To install a new build and restart Cubicle in your current graphical session, run `just install-restart`.
 
 For a compositor session launched without systemd supervision, run `cubicle run` directly or add it to your compositor's startup configuration. Pick one launch method per session.
 

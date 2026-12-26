@@ -14,7 +14,7 @@ bar:
   # output: "DP-1"
 
   # Placement enables a bar module. Use [] for an empty region and "|" for a divider.
-  left: ["launcher", "workspaces"]
+  left: ["workspaces"]
   middle: ["clock"]
   right: ["control-center", "audio", "bluetooth", "network", "system-tray", "|", "session-menu"]
 

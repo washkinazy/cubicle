@@ -83,12 +83,12 @@ impl ControlCenter {
 
     pub fn bar_indicator<'a, Message: 'a>(&self) -> Row<'a, Message> {
         let mut content = if self.separate_audio_visible() {
-            row![fonts::glyph(fonts::Icon::Controls, "Controls", 14)]
+            row![fonts::bar_glyph(fonts::Icon::Controls, "Controls")]
         } else {
             audio::view::indicator(&self.audio, fonts::Icon::Controls, "Controls")
         };
         if self.do_not_disturb == Some(true) {
-            content = content.push(fonts::glyph(fonts::Icon::NotificationsMuted, "DND", 14));
+            content = content.push(fonts::bar_glyph(fonts::Icon::NotificationsMuted, "DND"));
         }
         content.spacing(5).align_y(Alignment::Center)
     }
@@ -154,12 +154,21 @@ impl ControlCenter {
         }
         contents = contents.push(links.wrap());
 
-        container(column![header, scrollable(contents).height(Length::Fill)].spacing(14))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .padding(16)
-            .style(move |_| style::panel_backdrop(theme))
-            .into()
+        container(
+            column![
+                header,
+                scrollable(contents)
+                    .direction(style::panel_scrollbar())
+                    .style(style::panel_scroll(theme))
+                    .height(Length::Fill)
+            ]
+            .spacing(14),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(16)
+        .style(move |_| style::panel_backdrop(theme))
+        .into()
     }
 
     fn session_controls<'a>(&self, theme: &'a config::Theme) -> Element<'a, Message> {

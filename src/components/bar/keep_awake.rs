@@ -33,9 +33,9 @@ pub(super) fn indicator(status: Status, theme: &Theme) -> Option<Element<'_, Mes
     let (icon, label) = inhibited_icon(status)?;
     Some(hover::area(
         Target::Idle,
-        button(fonts::glyph(icon, label, 14))
+        button(fonts::bar_glyph(icon, label))
             .style(style::bar_control(theme, true))
-            .padding([4, 8])
+            .padding([2, 8])
             .on_press(Message::OpenControlCenter),
     ))
 }
@@ -46,8 +46,8 @@ pub(super) fn view(status: Status, theme: &Theme) -> Element<'_, Message> {
         _ => (fonts::Icon::KeepAwake, "Keep awake"),
     });
     let enabled = !matches!(status.phase, Phase::Connecting | Phase::Unavailable);
-    let control = button(fonts::glyph(icon, label, 14))
-        .padding([4, 8])
+    let control = button(fonts::bar_glyph(icon, label))
+        .padding([2, 8])
         .style(style::bar_control(theme, inhibited(status)))
         .on_press_maybe(enabled.then_some(Message::ToggleAwake(false)));
     let control = mouse_area(control);

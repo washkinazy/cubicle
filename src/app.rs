@@ -1111,12 +1111,13 @@ impl App {
             namespace: Some(namespace.into()),
             blur_option: Default::default(),
         };
+        let open = Task::done(Message::NewLayerShell { id, settings });
         if tool == Tool::Launcher
             && let Some(launcher) = &mut self.launcher
         {
-            launcher.opened();
+            let load = launcher.opened().map(Message::Launcher);
+            return close.chain(Task::batch([open, load]));
         }
-        let open = Task::done(Message::NewLayerShell { id, settings });
         if tool == Tool::Wallpaper {
             let load = self
                 .wallpaper_picker

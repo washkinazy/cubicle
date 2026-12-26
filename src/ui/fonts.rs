@@ -221,6 +221,18 @@ pub(crate) fn glyph(icon: Icon, fallback: &str, size: u16) -> Text<'_> {
     icon_glyph(icon, size).unwrap_or_else(|| text(fallback).size(standard_size(size)))
 }
 
+pub(crate) fn bar_glyph(icon: Icon, fallback: &str) -> Text<'_> {
+    icon_font(icon).map_or_else(
+        || text(fallback).size(standard_size(14)),
+        |font| {
+            text(icon.glyph())
+                .font(font)
+                .size(nerd_size(20).0.min(24.0))
+                .line_height(iced::widget::text::LineHeight::Relative(1.0))
+        },
+    )
+}
+
 pub(crate) fn icon_glyph<'a>(icon: Icon, size: u16) -> Option<Text<'a>> {
     icon_font(icon).map(|font| text(icon.glyph()).font(font).size(nerd_size(size)))
 }

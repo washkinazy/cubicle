@@ -507,24 +507,45 @@ fn find_icon(name: &str) -> Option<PathBuf> {
         .collect();
 
     let filenames = [format!("{name}.svg"), format!("{name}.png")];
-    for theme in ["hicolor", "Adwaita", "breeze", "breeze-dark"] {
-        for path in &icon_paths {
-            for size in [
-                "scalable", "symbolic", "24x24", "22x22", "32x32", "48x48", "16x16",
-            ] {
-                for category in ["status", "apps", "panel", "actions"] {
-                    if let Some(icon) =
-                        first_icon(&path.join(theme).join(size).join(category), &filenames)
-                    {
-                        return Some(icon);
+    find_themed_icon(&icon_paths, &filenames).or_else(|| {
+        data_paths
+            .into_iter()
+            .find_map(|path| first_icon(&path.join("pixmaps"), &filenames))
+    })
+}
+
+fn find_themed_icon(icon_paths: &[PathBuf], filenames: &[String]) -> Option<PathBuf> {
+    for theme in [
+        "hicolor",
+        "Adwaita",
+        "AdwaitaLegacy",
+        "breeze-dark",
+        "breeze",
+    ] {
+        for path in icon_paths {
+            let theme_path = path.join(theme);
+            for size in ["scalable", "symbolic", "24", "22", "32", "48", "16"] {
+                for category in ["status", "apps", "panel", "actions", "devices"] {
+                    let icon = if matches!(size, "scalable" | "symbolic") {
+                        first_icon(&theme_path.join(size).join(category), filenames)
+                    } else {
+                        first_icon(
+                            &theme_path.join(format!("{size}x{size}")).join(category),
+                            filenames,
+                        )
+                        .or_else(|| {
+                            // Breeze uses directories such as devices/22.
+                            first_icon(&theme_path.join(category).join(size), filenames)
+                        })
+                    };
+                    if icon.is_some() {
+                        return icon;
                     }
                 }
             }
         }
     }
-    data_paths
-        .into_iter()
-        .find_map(|path| first_icon(&path.join("pixmaps"), &filenames))
+    None
 }
 
 fn first_icon(directory: &Path, filenames: &[String]) -> Option<PathBuf> {
@@ -722,6 +743,22 @@ mod tests {
 
     use super::*;
     use zbus::{Proxy, Variant};
+
+    #[test]
+    fn finds_udiskie_device_icons_in_breeze_layout() {
+        let icons = tempfile::tempdir().unwrap();
+        let filename = "drive-removable-media-usb-pendrive.svg";
+        let light = icons.path().join("breeze/devices/22").join(filename);
+        let dark = icons.path().join("breeze-dark/devices/22").join(filename);
+        for icon in [&light, &dark] {
+            std::fs::create_dir_all(icon.parent().unwrap()).unwrap();
+            std::fs::write(icon, "<svg/>").unwrap();
+        }
+        assert_eq!(
+            find_themed_icon(&[icons.path().to_owned()], &[filename.to_owned()]),
+            Some(dark)
+        );
+    }
 
     #[test]
     fn pixmap_conversion_rejects_invalid_dimensions_and_payloads() {

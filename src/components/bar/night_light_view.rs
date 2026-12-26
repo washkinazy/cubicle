@@ -22,13 +22,12 @@ pub(super) fn paused(status: Status, theme: &Theme) -> Option<Element<'_, Messag
     is_paused(status).then(|| {
         hover::area(
             Target::NightLight,
-            button(fonts::glyph(
+            button(fonts::bar_glyph(
                 fonts::Icon::NightLightPaused,
                 "Night Light paused",
-                14,
             ))
             .style(style::bar_control(theme, false))
-            .padding([4, 8])
+            .padding([2, 8])
             .on_press(if status.mode == Mode::Off {
                 Message::ResumeNightLight
             } else {
@@ -39,9 +38,9 @@ pub(super) fn paused(status: Status, theme: &Theme) -> Option<Element<'_, Messag
 }
 
 pub(super) fn view(status: Status, theme: &Theme) -> Element<'_, Message> {
-    let control = button(fonts::glyph(fonts::Icon::NightLight, "Night Light", 14))
+    let control = button(fonts::bar_glyph(fonts::Icon::NightLight, "Night Light"))
         .style(style::bar_control(theme, status.applied != 0))
-        .padding([4, 8])
+        .padding([2, 8])
         .on_press_maybe(
             status
                 .available

@@ -1,6 +1,6 @@
 # Launcher
 
-Use **Launcher** where placed in the bar or run `cubicle launcher` from a compositor shortcut. The shortcut uses Cubicle's own session D-Bus endpoint. The bar works in sessions without a D-Bus connection.
+Run `cubicle launcher` from a compositor shortcut or add `launcher` to a bar region. The launcher opens on **Apps**. The shortcut uses Cubicle's own session D-Bus endpoint. The bar works in sessions without a D-Bus connection.
 
 - **Actions** shows available Cubicle controls and panels.
 - **Apps** searches applications installed in the standard XDG data directories. App titles follow the session locale. Cubicle uses `gio launch` to open the selected desktop entry.

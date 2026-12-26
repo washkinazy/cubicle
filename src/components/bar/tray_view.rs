@@ -24,7 +24,7 @@ enum Icon {
     Svg(svg::Handle),
 }
 
-const ICON_SIZE: u32 = 18;
+const ICON_SIZE: u32 = 22;
 const HIT_PADDING: u16 = 3;
 const ICON_GAP: u16 = 8;
 const SECTION_INSET: u16 = 5;

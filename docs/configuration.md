@@ -15,7 +15,7 @@ The running shell reloads the selected theme, clock formatting, bar padding, bar
 | `bar.padding` | `8` | Horizontal inset in logical pixels, from 0 to 48. |
 | `bar.spacing` | `6` | Space between controls in logical pixels, from 0 to 24. |
 | `bar.output` | Compositor selects output | Connector name, such as `"DP-1"`. Omit this key to use the session's default output. |
-| `bar.left` | `["launcher", "workspaces"]` | Ordered items in the left region. |
+| `bar.left` | `["workspaces"]` | Ordered items in the left region. |
 | `bar.middle` | `["clock"]` | Ordered items centered in the bar. |
 | `bar.right` | `["control-center", "audio", "bluetooth", "network", "system-tray", "|", "session-menu"]` | Ordered items in the right region. |
 | `bar.clock.show_seconds` | `false` | Include seconds in the time. |

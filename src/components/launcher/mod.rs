@@ -69,8 +69,8 @@ impl SearchBudget {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Tab {
-    #[default]
     Actions,
+    #[default]
     Apps,
     Files,
 }
@@ -216,7 +216,7 @@ impl Launcher {
             actions,
             roots: Arc::new(roots),
             open: false,
-            tab: Tab::Actions,
+            tab: Tab::default(),
             query: String::new(),
             apps: None,
             hits: Vec::new(),
@@ -238,15 +238,19 @@ impl Launcher {
         operation::focus("cubicle-launcher-query")
     }
 
-    pub fn opened(&mut self) {
+    pub fn opened(&mut self) -> Task<Message> {
         self.open = true;
         self.refresh_rows();
+        match self.search() {
+            Update::Task(task) => task,
+            _ => Task::none(),
+        }
     }
 
     pub fn closed(&mut self) {
         self.open = false;
         self.reset_search();
-        self.tab = Tab::Actions;
+        self.tab = Tab::default();
         self.query.clear();
         self.apps = None;
         self.rows.clear();
@@ -541,6 +545,8 @@ impl Launcher {
         }
         content = content.push(
             scrollable(list)
+                .direction(style::panel_scrollbar())
+                .style(style::panel_scroll(theme))
                 .id("cubicle-launcher-results")
                 .height(Length::Fill),
         );
@@ -611,11 +617,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn opens_and_reopens_in_apps_and_starts_loading() {
+        let mut launcher = Launcher::new(&config::Config::default());
+        drop(launcher.opened());
+        assert_eq!(launcher.tab, Tab::Apps);
+        let generation = launcher.worker.as_ref().unwrap().generation;
+        launcher.update(Message::Loaded(
+            generation,
+            Completion(Batch::Apps(Vec::new())),
+        ));
+        launcher.update(Message::Tab(Tab::Actions));
+
+        launcher.closed();
+        drop(launcher.opened());
+        assert_eq!(launcher.tab, Tab::Apps);
+        assert_eq!(launcher.worker.as_ref().unwrap().kind, Tab::Apps);
+    }
+
+    #[test]
     fn stale_index_cannot_activate_a_new_row() {
         let mut config = config::Config::default();
         config.clipboard.enabled = true;
         let mut launcher = Launcher::new(&config);
-        launcher.opened();
+        drop(launcher.opened());
+        launcher.update(Message::Tab(Tab::Actions));
         let previous = launcher.revision;
         launcher.update(Message::Query("clipboard".into()));
         assert!(matches!(
