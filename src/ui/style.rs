@@ -1,9 +1,9 @@
 use iced::{
-    Background, Color, Pixels, Theme,
+    Background, Border, Color, Pixels, Theme,
     widget::{button, container, scrollable},
 };
 
-use crate::config::{Rgb, Theme as ThemeConfig, background_alpha};
+use crate::config::{BarBorder, Rgb, Theme as ThemeConfig, background_alpha};
 
 pub(super) const ACCENT_TINT: f32 = 0.19;
 pub(super) const ACTIVE_ACCENT_ALPHA: f32 = 0.82;
@@ -22,20 +22,25 @@ fn surface(config: &ThemeConfig, fill: Rgb, transparency: u8) -> container::Styl
         .color(color(config.foreground))
 }
 
-pub fn bar(config: &ThemeConfig) -> container::Style {
-    surface(config, config.background, config.transparency.bar)
+pub(crate) fn bar(config: &ThemeConfig, border: BarBorder) -> container::Style {
+    surface(config, config.background, config.transparency.bar).border(
+        Border::default()
+            .width(u32::from(border.width))
+            .color(color(border.color.unwrap_or(config.accent))),
+    )
+}
+
+fn menu_surface(config: &ThemeConfig, fill: Rgb, transparency: u8) -> container::Style {
+    surface(config, fill, transparency)
+        .border(Border::default().width(1).color(color(config.accent)))
 }
 
 pub fn panel_backdrop(config: &ThemeConfig) -> container::Style {
-    surface(config, config.background, config.transparency.panels)
+    menu_surface(config, config.background, config.transparency.panels)
 }
 
 pub fn panel(config: &ThemeConfig) -> container::Style {
-    surface(config, config.surface, config.transparency.panels)
-}
-
-pub fn panel_card(config: &ThemeConfig) -> container::Style {
-    panel(config).border(iced::border::rounded(config.radius))
+    menu_surface(config, config.surface, config.transparency.panels)
 }
 
 pub fn notification_toast(config: &ThemeConfig) -> container::Style {
@@ -44,7 +49,7 @@ pub fn notification_toast(config: &ThemeConfig) -> container::Style {
 }
 
 pub fn notification_history(config: &ThemeConfig) -> container::Style {
-    surface(config, config.background, config.transparency.notifications)
+    menu_surface(config, config.background, config.transparency.notifications)
 }
 
 pub fn osd(config: &ThemeConfig) -> container::Style {
@@ -172,13 +177,12 @@ mod tests {
             ..Default::default()
         };
         for (style, alpha) in [
-            (bar(&config), 0.50),
+            (bar(&config, BarBorder::default()), 0.50),
             (osd(&config), 0.0),
             (notification_toast(&config), 0.75),
             (notification_history(&config), 0.75),
             (panel(&config), 0.25),
             (panel_backdrop(&config), 0.25),
-            (panel_card(&config), 0.25),
             (card(&config), 1.0),
         ] {
             let Some(Background::Color(background)) = style.background else {
@@ -187,6 +191,35 @@ mod tests {
             assert_eq!(background.a, alpha);
             assert_eq!(style.text_color, Some(color(config.foreground)));
         }
+    }
+
+    #[test]
+    fn menus_share_a_square_accent_border_independent_of_the_bar() {
+        let config = ThemeConfig {
+            radius: 8,
+            ..Default::default()
+        };
+        let menu_border = Border::default().width(1).color(color(config.accent));
+        for style in [
+            panel(&config),
+            panel_backdrop(&config),
+            notification_history(&config),
+        ] {
+            assert_eq!(style.border, menu_border);
+        }
+        assert_eq!(bar(&config, BarBorder::default()).border.width, 0.0);
+        assert_eq!(card(&config).border.width, 0.0);
+        assert_eq!(notification_toast(&config).border.width, 0.0);
+        assert_eq!(osd(&config).border.width, 0.0);
+
+        let custom = BarBorder {
+            width: 2,
+            color: Some(Rgb(17, 34, 51)),
+        };
+        assert_eq!(
+            bar(&config, custom).border,
+            Border::default().width(2).color(color(Rgb(17, 34, 51)))
+        );
     }
 
     #[test]

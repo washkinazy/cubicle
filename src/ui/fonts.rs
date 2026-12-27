@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 use iced::{
     Alignment, Element, Font, Pixels,
     advanced::graphics::text::{cosmic_text::fontdb, font_system},
-    font::Family,
+    font::{Family, Weight},
     widget::{Row, Text, container, text, text::IntoFragment},
 };
 
@@ -15,12 +15,17 @@ use super::style::BAR_ICON_SLOT;
 static FONTS: OnceLock<ResolvedFonts> = OnceLock::new();
 
 struct ResolvedFonts {
-    standard: Option<String>,
-    monospace: Option<String>,
+    standard: Option<TextFace>,
+    monospace: Option<TextFace>,
     icons: Option<IconFont>,
     standard_size: u16,
     monospace_size: u16,
     nerd_size: u16,
+}
+
+struct TextFace {
+    family: String,
+    weight: Weight,
 }
 
 struct IconFont {
@@ -161,8 +166,8 @@ pub(crate) fn initialize(config: &Fonts) -> Font {
             return resolved;
         };
         let raw = system.raw();
-        resolved.standard = installed_family(raw.db(), &config.standard);
-        resolved.monospace = installed_family(raw.db(), &config.monospace);
+        resolved.standard = installed_text_face(raw.db(), &config.standard);
+        resolved.monospace = installed_text_face(raw.db(), &config.monospace);
         resolved.icons = installed_nerd_family(raw.db(), &config.nerd).and_then(|family| {
             let id = raw.db().query(&fontdb::Query {
                 families: &[fontdb::Family::Name(&family)],
@@ -178,12 +183,12 @@ pub(crate) fn initialize(config: &Fonts) -> Font {
         });
         resolved
     });
-    text_font(fonts.standard.as_deref(), Font::DEFAULT)
+    text_font(fonts.standard.as_ref(), Font::DEFAULT)
 }
 
 pub(crate) fn monospace() -> Font {
     text_font(
-        FONTS.get().and_then(|fonts| fonts.monospace.as_deref()),
+        FONTS.get().and_then(|fonts| fonts.monospace.as_ref()),
         Font::MONOSPACE,
     )
 }
@@ -223,14 +228,15 @@ pub(crate) fn glyph(icon: Icon, fallback: &str, size: u16) -> Text<'_> {
     icon_glyph(icon, size).unwrap_or_else(|| text(fallback).size(standard_size(size)))
 }
 
+pub(crate) fn bar_text<'a>(label: impl IntoFragment<'a>) -> Text<'a> {
+    text(label)
+        .size(standard_size(Fonts::BASE_SIZE))
+        .line_height(BAR_ICON_SLOT)
+}
+
 pub(crate) fn bar_glyph<'a, Message: 'a>(icon: Icon, fallback: &'a str) -> Element<'a, Message> {
     icon_font(icon).map_or_else(
-        || {
-            text(fallback)
-                .size(standard_size(Fonts::BASE_SIZE))
-                .line_height(BAR_ICON_SLOT)
-                .into()
-        },
+        || bar_text(fallback).into(),
         |font| {
             container(
                 text(icon.glyph())
@@ -294,17 +300,64 @@ fn installed_family(database: &fontdb::Database, requested: &str) -> Option<Stri
     }
 }
 
-fn text_font(name: Option<&'static str>, fallback: Font) -> Font {
-    let family = match name {
-        Some("sans-serif") => Family::SansSerif,
-        Some("serif") => Family::Serif,
-        Some("monospace") => Family::Monospace,
-        Some("cursive") => Family::Cursive,
-        Some("fantasy") => Family::Fantasy,
-        Some(name) => Family::Name(name),
-        None => return fallback,
+fn installed_text_face(database: &fontdb::Database, requested: &str) -> Option<TextFace> {
+    if let Some(family) = installed_family(database, requested) {
+        return Some(TextFace {
+            family,
+            weight: Weight::Normal,
+        });
+    }
+
+    // Some fonts report weight-specific names to Fontconfig, but fontdb
+    // groups those faces under the typographic family (Inter, for example).
+    // Match the installed face's PostScript name for requests such as
+    // "Inter SemiBold" and retain its weight when selecting the family.
+    let name_bytes = |name: &str| {
+        name.bytes()
+            .filter(|byte| !byte.is_ascii_whitespace() && *byte != b'-')
+            .map(|byte| byte.to_ascii_lowercase())
+            .collect::<Vec<_>>()
     };
-    Font { family, ..fallback }
+    let requested = name_bytes(requested);
+    let face = database.faces().find(|face| {
+        face.style == fontdb::Style::Normal
+            && face.stretch == fontdb::Stretch::Normal
+            && name_bytes(&face.post_script_name) == requested
+    })?;
+    let weight = match face.weight.0 {
+        0..150 => Weight::Thin,
+        150..250 => Weight::ExtraLight,
+        250..350 => Weight::Light,
+        350..450 => Weight::Normal,
+        450..550 => Weight::Medium,
+        550..650 => Weight::Semibold,
+        650..750 => Weight::Bold,
+        750..850 => Weight::ExtraBold,
+        _ => Weight::Black,
+    };
+    Some(TextFace {
+        family: face.families.first()?.0.clone(),
+        weight,
+    })
+}
+
+fn text_font(face: Option<&'static TextFace>, fallback: Font) -> Font {
+    let Some(face) = face else {
+        return fallback;
+    };
+    let family = match face.family.as_str() {
+        "sans-serif" => Family::SansSerif,
+        "serif" => Family::Serif,
+        "monospace" => Family::Monospace,
+        "cursive" => Family::Cursive,
+        "fantasy" => Family::Fantasy,
+        name => Family::Name(name),
+    };
+    Font {
+        family,
+        weight: face.weight,
+        ..fallback
+    }
 }
 
 #[cfg(test)]
@@ -312,6 +365,34 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+
+    #[test]
+    fn text_font_requests_can_select_named_weights() {
+        let mut database = fontdb::Database::new();
+        for (name, weight) in [
+            ("Inter-Regular", fontdb::Weight::NORMAL),
+            ("Inter-SemiBold", fontdb::Weight::SEMIBOLD),
+        ] {
+            database.push_face_info(fontdb::FaceInfo {
+                id: fontdb::ID::dummy(),
+                source: fontdb::Source::Binary(Arc::new(Vec::<u8>::new())),
+                index: 0,
+                families: vec![("Inter".into(), fontdb::Language::English_UnitedStates)],
+                post_script_name: name.into(),
+                style: fontdb::Style::Normal,
+                weight,
+                stretch: fontdb::Stretch::Normal,
+                monospaced: false,
+            });
+        }
+        let regular = installed_text_face(&database, "Inter").unwrap();
+        assert_eq!(regular.family, "Inter");
+        assert_eq!(regular.weight, Weight::Normal);
+        let semibold = installed_text_face(&database, "Inter SemiBold").unwrap();
+        assert_eq!(semibold.family, "Inter");
+        assert_eq!(semibold.weight, Weight::Semibold);
+        assert!(installed_text_face(&database, "Inter Bold").is_none());
+    }
 
     #[test]
     fn missing_default_nerd_font_prefers_a_proportional_sibling() {

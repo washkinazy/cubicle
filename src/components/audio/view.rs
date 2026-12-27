@@ -29,12 +29,7 @@ pub(crate) fn indicator<'a, Message: 'a>(
         if volume.muted {
             speaker
         } else {
-            speaker.push(
-                text(format!("{}%", volume.percent))
-                    .font(fonts::monospace())
-                    .size(fonts::monospace_size(Fonts::BASE_SIZE))
-                    .line_height(style::BAR_ICON_SLOT),
-            )
+            speaker.push(fonts::bar_text(format!("{}%", volume.percent)))
         }
     } else {
         row![fonts::bar_glyph(fallback, fallback_label)]

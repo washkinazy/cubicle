@@ -545,11 +545,7 @@ impl Launcher {
             .padding(1)
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(move |_| {
-                style::panel_backdrop(theme)
-                    .color(style::color(theme.foreground))
-                    .border(Border::default().color(style::color(theme.accent)).width(1))
-            })
+            .style(move |_| style::panel_backdrop(theme))
             .into()
     }
 }

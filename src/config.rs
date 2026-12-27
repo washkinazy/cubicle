@@ -79,6 +79,8 @@ pub struct Bar {
     pub reserve_space: bool,
     pub padding: u16,
     pub spacing: u32,
+    pub(crate) border: BarBorder,
+    pub(crate) tray: BarTray,
     pub output: Option<String>,
     pub layout: BarLayout,
     pub clock: Clock,
@@ -92,10 +94,31 @@ impl Default for Bar {
             reserve_space: true,
             padding: 8,
             spacing: 6,
+            border: BarBorder::default(),
+            tray: BarTray::default(),
             output: None,
             layout: BarLayout::default(),
             clock: Clock::default(),
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct BarBorder {
+    pub width: u8,
+    pub color: Option<Rgb>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct BarTray {
+    pub icon_size: u8,
+}
+
+impl Default for BarTray {
+    fn default() -> Self {
+        Self { icon_size: 18 }
     }
 }
 
@@ -107,6 +130,8 @@ struct BarFile {
     reserve_space: bool,
     padding: u16,
     spacing: u32,
+    border: BarBorder,
+    tray: BarTray,
     output: Option<String>,
     left: Option<Vec<BarItem>>,
     middle: Option<Vec<BarItem>>,
@@ -124,6 +149,8 @@ impl Default for BarFile {
             reserve_space: defaults.reserve_space,
             padding: defaults.padding,
             spacing: defaults.spacing,
+            border: defaults.border,
+            tray: defaults.tray,
             output: defaults.output,
             left: None,
             middle: None,
@@ -801,6 +828,8 @@ pub fn parse(source: &str) -> Result<Config> {
             reserve_space: bar.reserve_space,
             padding: bar.padding,
             spacing: bar.spacing,
+            border: bar.border,
+            tray: bar.tray,
             output: bar.output,
             layout,
             clock: bar.clock.or(settings.clock).unwrap_or_default(),
@@ -818,6 +847,12 @@ pub fn parse(source: &str) -> Result<Config> {
         launcher: settings.launcher,
     };
     presets::validate(&config.theme)?;
+    if config.bar.border.width > 4 {
+        return Err("bar.border.width must be in 0–4".into());
+    }
+    if !(8..=24).contains(&config.bar.tray.icon_size) {
+        return Err("bar.tray.icon_size must be in 8–24".into());
+    }
     let transparency = config.appearance.transparency;
     for (surface, percent) in [
         ("bar", transparency.bar),
@@ -1089,6 +1124,26 @@ mod tests {
         let legacy = parse("theme: {opacity: 0.5}").unwrap();
         assert_eq!(legacy.surface_theme().transparency.bar, 0);
         assert_eq!(legacy.theme.radius, 0);
+    }
+
+    #[test]
+    fn bar_border_and_tray_size_validate_independently() {
+        let default = parse("").unwrap().bar;
+        assert_eq!(default.border.width, 0);
+        assert_eq!(default.border.color, None);
+        assert_eq!(default.tray.icon_size, 18);
+
+        let configured =
+            parse("bar: {border: {width: 2, color: '#112233'}, tray: {icon_size: 24}}")
+                .unwrap()
+                .bar;
+        assert_eq!(configured.border.width, 2);
+        assert_eq!(configured.border.color, Some(Rgb(17, 34, 51)));
+        assert_eq!(configured.tray.icon_size, 24);
+
+        assert!(parse("bar: {border: {width: 5}}").is_err());
+        assert!(parse("bar: {tray: {icon_size: 7}}").is_err());
+        assert!(parse("bar: {tray: {icon_size: 25}}").is_err());
     }
 
     #[test]

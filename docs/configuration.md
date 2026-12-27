@@ -6,7 +6,9 @@ The installed example explicitly sets idle timers for display blanking, locking,
 
 Edit the YAML file in your text editor and validate it with `cubicle check-config`. Use `cubicle --config ./local.yaml run` to select another file. `init` and `check-config` also accept `--config PATH`. Use regular files of at most 256 KiB for the main config, palettes, and wallpaper settings. Omitted settings use built-in defaults. Features with an `enabled` switch are on by default. Set that feature’s `enabled: false` to disable it. Unknown settings and invalid values produce an error. Use a single YAML document without duplicate keys, aliases, anchors, merge keys, or custom tags. Quote strings that look like numbers or booleans, hex colors, and the bar divider `"|"`.
 
-The running shell reloads the selected theme, clock formatting, bar padding, bar spacing, and background transparency after valid edits, including when an editor replaces a file on save. It keeps the last valid values while the main config or selected theme is missing or invalid. Restart Cubicle to apply other changes to the main config.
+The running shell reloads the selected theme, clock formatting, bar padding and spacing, bar border and tray icon size, and background transparency after valid edits, including when an editor replaces a file on save. It keeps the last valid values while the main config or selected theme is missing or invalid. Restart Cubicle to apply other changes to the main config.
+
+Menus, popovers, and the launcher share a one-pixel square border in the current palette accent. The bar has its own border settings.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -16,6 +18,9 @@ The running shell reloads the selected theme, clock formatting, bar padding, bar
 | `bar.reserve_space` | `true` | Reserve the bar's height in the compositor's usable area. |
 | `bar.padding` | `8` | Horizontal inset in logical pixels, from 0 to 48. |
 | `bar.spacing` | `6` | Space between controls in logical pixels, from 0 to 24. |
+| `bar.border.width` | `0` | Bar border width in logical pixels, from 0 to 4. Zero disables the bar border. |
+| `bar.border.color` | Palette accent | Optional quoted hex color for the bar border. |
+| `bar.tray.icon_size` | `18` | Tray artwork size in logical pixels, from 8 to 24. |
 | `bar.output` | Compositor selects output | Connector name, such as `"DP-1"`. Omit this key to use the session's default output. |
 | `bar.left` | `["workspaces"]` | Ordered items in the left region. |
 | `bar.middle` | `["clock"]` | Ordered items centered in the bar. |

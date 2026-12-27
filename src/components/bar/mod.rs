@@ -16,7 +16,7 @@ use iced::{
     Alignment, Element, Length, Size, Subscription, Task, alignment, event,
     keyboard::{self, Key, key::Named},
     mouse, touch,
-    widget::{Row, button, container, mouse_area, row, rule, scrollable, text},
+    widget::{Row, button, container, mouse_area, row, rule, scrollable},
     window::{self, Id},
 };
 use iced_exwlshell::{
@@ -357,6 +357,8 @@ impl Bar {
         self.settings.clock = config.clock.clone();
         self.settings.padding = config.bar_padding;
         self.settings.spacing = config.bar_spacing;
+        self.settings.border = config.bar_border;
+        self.settings.tray = config.bar_tray;
         self.now = LocalTime::now();
     }
 
@@ -675,7 +677,7 @@ impl Bar {
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_y(Alignment::Center)
-                .style(move |_| style::bar(theme)),
+                .style(move |_| style::bar(theme, bar.border)),
             )
             .on_move(|point| Message::HoverCursor(point.x))
             .on_exit(Message::HideHover)
@@ -751,14 +753,12 @@ impl Bar {
             Clock => Some(match self.now {
                 Some(now) => hover::area(
                     HoverTarget::Calendar,
-                    button(text(now.label(&self.settings.clock)).size(fonts::standard_size(14)))
+                    button(fonts::bar_text(now.label(&self.settings.clock)))
                         .style(style::bar_control(theme, self.calendar.is_some()))
-                        .padding([4, 10])
+                        .padding([2, 10])
                         .on_press(Message::ShowCalendar),
                 ),
-                None => text("Clock unavailable")
-                    .size(fonts::standard_size(14))
-                    .into(),
+                None => fonts::bar_text("Clock unavailable").into(),
             }),
             ControlCenter => Some(self.grouped_controls(controls, open)),
             Audio => controls.separate_audio_visible().then(|| {
@@ -788,9 +788,14 @@ impl Bar {
                     theme,
                 ))
             }
-            SystemTray if !self.tray_items.is_empty() => {
-                Some(Row::with_children(tray_view::section(&self.tray_items, theme)).into())
-            }
+            SystemTray if !self.tray_items.is_empty() => Some(
+                Row::with_children(tray_view::section(
+                    &self.tray_items,
+                    theme,
+                    self.settings.tray.icon_size,
+                ))
+                .into(),
+            ),
             SessionMenu => Some(bar_button(
                 HoverTarget::Session,
                 fonts::Icon::Power,
@@ -850,10 +855,10 @@ impl Bar {
                     .is_none_or(|output| workspace.output.as_ref() == Some(output))
             })
             .map(|workspace| {
-                button(text(&workspace.label).size(fonts::standard_size(13)))
+                button(fonts::bar_text(workspace.label.as_str()))
                     .on_press(Message::Switch(workspace.target.clone()))
                     .style(style::workspace(theme, workspace.active))
-                    .padding([4, 8])
+                    .padding([2, 8])
                     .into()
             })
             .peekable();

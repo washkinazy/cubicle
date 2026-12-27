@@ -13,6 +13,12 @@ bar:
   spacing: 6
   # output: "DP-1"
 
+  border:
+    width: 0 # 0–4 logical pixels. Menu borders use the palette accent independently.
+    # color: "#88C0D0" # Omit to use the current palette accent.
+  tray:
+    icon_size: 18 # Tray artwork size in logical pixels, from 8 to 24.
+
   # Placement enables a bar module. Use [] for an empty region and "|" for a divider.
   left: ["workspaces"]
   middle: ["clock"]

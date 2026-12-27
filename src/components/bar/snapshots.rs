@@ -355,9 +355,10 @@ fn placed_controls_render_in_order_and_moved_clock_opens_at_the_pointer() {
 
 const TRAY_FIRST: [u8; 4] = [239, 75, 94, 255];
 const TRAY_SECOND: [u8; 4] = [70, 210, 153, 255];
-const TRAY_ART_SIZE: u32 = 14;
-const TRAY_ART_GAP: u32 = 16;
-const TRAY_WIDTH: u32 = 7 + TRAY_ART_SIZE + TRAY_ART_GAP + TRAY_ART_SIZE + 7;
+const TRAY_ART_SIZE: u32 = 18;
+const TRAY_ART_GAP: u32 = 8;
+const TRAY_INSET: u32 = 3;
+const TRAY_WIDTH: u32 = TRAY_INSET * 2 + TRAY_ART_SIZE * 2 + TRAY_ART_GAP;
 
 fn tray_pixmaps() -> Vec<TrayItem> {
     [TRAY_FIRST, TRAY_SECOND]
@@ -437,18 +438,18 @@ fn tray_pixmaps_share_the_bar_background_and_leave_no_empty_section() {
         background: Rgb(background[0], background[1], background[2]),
         ..Default::default()
     };
-    assert!(tray_view::section(&[], &theme).is_none());
+    assert!(tray_view::section(&[], &theme, TRAY_ART_SIZE as u8).is_none());
 
     // Render the section alone so text metrics and neighboring buttons cannot
     // shift the pixmaps or paint over the surrounding bar background.
     let items = tray_pixmaps();
     for height in [28, 36] {
-        let section = tray_view::section(&items, &theme).unwrap();
+        let section = tray_view::section(&items, &theme, TRAY_ART_SIZE as u8).unwrap();
         let bar_background = container(section)
             .width(Length::Fill)
             .height(Length::Fill)
             .align_y(Alignment::Center)
-            .style(|_| style::bar(&theme));
+            .style(|_| style::bar(&theme, config::BarBorder::default()));
         let frame = snapshot(bar_background.into(), TRAY_WIDTH, height, 1.0, |_| {});
 
         let pixels = frame.as_chunks::<4>().0;
@@ -456,7 +457,7 @@ fn tray_pixmaps_share_the_bar_background_and_leave_no_empty_section() {
         let row = &pixels[center..center + TRAY_WIDTH as usize];
         let first = row.iter().position(|pixel| *pixel == TRAY_FIRST).unwrap() as u32;
         let second = row.iter().position(|pixel| *pixel == TRAY_SECOND).unwrap() as u32;
-        assert!(first.abs_diff(7) <= 1);
+        assert!(first.abs_diff(TRAY_INSET) <= 1);
         assert!(second.abs_diff(first + TRAY_ART_SIZE + TRAY_ART_GAP) <= 1);
 
         let top = (height - TRAY_ART_SIZE) / 2;
