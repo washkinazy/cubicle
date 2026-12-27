@@ -12,7 +12,7 @@ On systems with logind, Cubicle also requests an idle inhibitor while Keep awake
 
 ## Display, lock, and suspend timers
 
-The default configuration tracks idle status. To enable a display and power schedule, add the following to `config.yaml` and restart Cubicle. Set up the [Cubicle lock screen](lock-screen.md) or configure an external locker for the lock and suspend stages.
+A fresh configuration created by `cubicle init` blanks displays after 15 minutes, locks after 16, and suspends after 30. To add these timers to an existing configuration, edit `config.yaml` and restart Cubicle. Set up the [Cubicle lock screen](lock-screen.md) or configure an external locker for the lock and suspend stages.
 
 ```yaml
 idle:

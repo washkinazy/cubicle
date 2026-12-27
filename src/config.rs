@@ -1106,14 +1106,35 @@ mod tests {
     }
 
     #[test]
-    fn example_and_empty_config_resolve_to_built_in_defaults() {
+    fn initialized_config_includes_idle_and_night_light_schedules() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("config.yaml");
         initialize(&path).unwrap();
-        let mut example = load(&path, false).unwrap();
-        assert!(example.theme_file.take().is_some());
-        assert_eq!(example, Config::default());
-        assert_eq!(parse("").unwrap(), Config::default());
+        let example = load(&path, false).unwrap();
+        assert!(example.theme_file.is_some());
+        assert_eq!(
+            example.idle.timers,
+            Some(IdleTimers {
+                blank_seconds: Some(900),
+                lock_seconds: Some(960),
+                suspend_seconds: Some(1800),
+                ..IdleTimers::default()
+            })
+        );
+        assert_eq!(example.night_light.solar, Some(NightLightSolar::GeoClue));
+        assert!(example.night_light.schedule.is_none());
+        assert!(!example.bar.layout.left.contains(&BarItem::Launcher));
+        assert!(!example.bar.layout.middle.contains(&BarItem::Launcher));
+        assert!(!example.bar.layout.right.contains(&BarItem::Launcher));
+    }
+
+    #[test]
+    fn omitted_schedules_remain_unset() {
+        let empty = parse("").unwrap();
+        assert!(empty.idle.timers.is_none());
+        assert!(empty.night_light.solar.is_none());
+        assert!(empty.night_light.schedule.is_none());
+        assert_eq!(empty, Config::default());
     }
 
     #[test]
@@ -1166,7 +1187,7 @@ mod tests {
     #[test]
     fn placement_is_ordered_and_defaults_only_omitted_regions() {
         let defaults = BarLayout::default();
-        assert_eq!(parse(EXAMPLE).unwrap().bar.layout, defaults);
+        assert_eq!(parse("").unwrap().bar.layout, defaults);
         let placed = parse(
             "bar: {left: [], right: [\"session-menu\", \"|\", \"workspaces\", \"|\", \"audio\"]}\n",
         )

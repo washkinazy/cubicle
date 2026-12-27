@@ -55,13 +55,13 @@ idle:
   # enabled: false
   status_seconds: 300
   keep_awake_minutes: 30
-  # Enable any of these stages. Unset stages are skipped.
-  # timers:
-  #   blank_seconds: 900    # Seconds of inactivity before turning off displays
-  #   lock_seconds: 960     # Seconds of inactivity before locking
-  #   lock_after_blank_seconds: 60 # Alternative to lock_seconds. Requires blank_seconds.
-  #   suspend_seconds: 1800 # Seconds of inactivity before suspend. Cubicle confirms the lock first.
-  #   inhibit_when: ["fullscreen", "playback", "media", "game"] # Use [] to clear these defaults.
+  # Unset stages are skipped.
+  timers:
+    blank_seconds: 900    # Seconds of inactivity before turning off displays
+    lock_seconds: 960     # Seconds of inactivity before locking
+    # lock_after_blank_seconds: 60 # Alternative to lock_seconds. Requires blank_seconds.
+    suspend_seconds: 1800 # Seconds of inactivity before suspend. Cubicle confirms the lock first.
+    # inhibit_when: ["fullscreen", "playback", "media", "game"] # Use [] to clear these defaults.
 
   # Optional exact app IDs for the "game" safeguard, including windowed games.
   # activity:
@@ -101,16 +101,16 @@ night_light:
 
   # Choose one schedule table. With both omitted, Night Light is manual.
   # Automatic warmth reaches the configured temperature 30 minutes after the start.
-  # Fixed times use the local clock.
+  # To use fixed local times, replace the solar table with:
   # schedule:
   #   start: "21:00"
   #   end: "07:00"
 
   # Solar mode follows sunset and sunrise. Use GeoClue for automatic location.
-  # solar:
-  #   source: "geoclue"
+  solar:
+    source: "geoclue"
 
-  # Alternatively, supply fixed coordinates instead of GeoClue.
+  # Alternatively, replace the GeoClue solar table with fixed coordinates:
   # solar:
   #   latitude: 51.507
   #   longitude: -0.127

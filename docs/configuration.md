@@ -2,6 +2,8 @@
 
 Run `cubicle init` to install [config.example.yaml](../config.example.yaml) as `~/.config/cubicle/config.yaml` and add the bundled themes in `~/.config/cubicle/themes/`. An absolute `XDG_CONFIG_HOME` puts both under `$XDG_CONFIG_HOME/cubicle/`. Run `cubicle init` again to add missing preset files while keeping your existing config and themes.
 
+The installed example explicitly sets idle timers for display blanking, locking, and suspend, and enables the GeoClue sunset-to-sunrise schedule for Night Light. The **Default** column below describes how Cubicle interprets omitted keys.
+
 Edit the YAML file in your text editor and validate it with `cubicle check-config`. Use `cubicle --config ./local.yaml run` to select another file. `init` and `check-config` also accept `--config PATH`. Use regular files of at most 256 KiB for the main config, palettes, and wallpaper settings. Omitted settings use built-in defaults. Features with an `enabled` switch are on by default. Set that feature’s `enabled: false` to disable it. Unknown settings and invalid values produce an error. Use a single YAML document without duplicate keys, aliases, anchors, merge keys, or custom tags. Quote strings that look like numbers or booleans, hex colors, and the bar divider `"|"`.
 
 The running shell reloads the selected theme, clock formatting, bar padding, bar spacing, and background transparency after valid edits, including when an editor replaces a file on save. It keeps the last valid values while the main config or selected theme is missing or invalid. Restart Cubicle to apply other changes to the main config.
