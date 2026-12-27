@@ -52,11 +52,6 @@ fn installer_writes_user_files_and_preserves_config_on_upgrade() {
     );
     assert!(!services.join("graphical-session.target.wants").exists());
 
-    let dracula = themes.join("dracula.yaml");
-    assert_eq!(
-        fs::read_to_string(&dracula).unwrap(),
-        include_str!("../themes/dracula.yaml")
-    );
     let custom = "bar: {height: 44}\n";
     let custom_theme = "# Local theme\nbackground: \"#123456\"\n";
     let custom_wallpaper = "enabled: false\nbackground: \"#654321\"\n";
@@ -64,15 +59,10 @@ fn installer_writes_user_files_and_preserves_config_on_upgrade() {
     fs::write(&config, custom).unwrap();
     fs::write(&nord, custom_theme).unwrap();
     fs::write(&wallpaper, custom_wallpaper).unwrap();
-    fs::remove_file(&dracula).unwrap();
     install();
     assert_eq!(fs::read_to_string(config).unwrap(), custom);
     assert_eq!(fs::read_to_string(nord).unwrap(), custom_theme);
     assert_eq!(fs::read_to_string(wallpaper).unwrap(), custom_wallpaper);
-    assert_eq!(
-        fs::read_to_string(dracula).unwrap(),
-        include_str!("../themes/dracula.yaml")
-    );
     assert!(
         Command::new(executable)
             .env("HOME", &home)

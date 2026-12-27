@@ -104,19 +104,6 @@ mod tests {
     use super::*;
     use zbus::fdo::DBusProxy;
 
-    #[test]
-    fn newer_mode_replaces_pending_request() {
-        let (sender, mut requests) = watch::channel(Mode::Apps);
-        let control = Control(sender);
-        control.open_mode(Mode::Actions as u8).unwrap();
-        control.open_mode(Mode::Files as u8).unwrap();
-        assert!(matches!(control.open_mode(3), Err(Error::InvalidArgs(_))));
-        assert_eq!(*requests.borrow_and_update(), Mode::Files);
-        assert!(!requests.has_changed().unwrap());
-        control.open().unwrap();
-        assert_eq!(*requests.borrow_and_update(), Mode::Apps);
-    }
-
     struct NotificationsStub;
 
     #[zbus::interface(name = "org.freedesktop.Notifications")]

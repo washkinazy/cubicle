@@ -624,19 +624,31 @@ mod tests {
         let sequence = center.begin_audio_change(&action).unwrap();
         center.queue_gain(direction, "fixture".into(), 80, write_at);
         let next_write = write_at + GAIN_SETTLE;
-        assert!(matches!(center.next_gain(next_write), GainUpdate::Idle));
-
         let mut snapshot = fixture_output("fixture");
         snapshot.output.as_mut().unwrap().state.percent = 70;
+        let mute = audio::Action::OutputMute(snapshot.output.clone().unwrap());
+        center.finish_audio_command(sequence, true);
+        for confirmation in [None, Some(sequence.wrapping_add(1))] {
+            center.observe_audio(audio::Update {
+                snapshot: snapshot.clone(),
+                confirmation,
+            });
+            assert!(matches!(center.next_gain(next_write), GainUpdate::Idle));
+            assert!(center.begin_audio_change(&mute).is_none());
+        }
         center.observe_audio(audio::Update {
             snapshot: snapshot.clone(),
             confirmation: Some(sequence),
         });
+        let GainUpdate::Apply(action) = center.next_gain(next_write) else {
+            panic!("expected the queued slider value after confirmation");
+        };
         assert!(matches!(
-            center.next_gain(next_write),
-            GainUpdate::Apply(audio::Action::OutputVolume { target, percent: 80 })
-                if Some(&target) == snapshot.output.as_ref()
+            &action,
+            audio::Action::OutputVolume { target, percent: 80 }
+                if Some(target) == snapshot.output.as_ref()
         ));
+        assert!(center.begin_audio_change(&action).is_some());
     }
 
     #[test]
@@ -661,38 +673,5 @@ mod tests {
             center.next_gain(now + GAIN_SETTLE),
             GainUpdate::Idle
         ));
-    }
-
-    #[test]
-    fn audio_controls_wait_for_the_requested_observer_confirmation() {
-        let mut center = ControlCenter::new(&config::Config::default());
-        let muted = audio::Device {
-            name: "fixture_input".into(),
-            state: true,
-        };
-        let snapshot = audio::Snapshot {
-            output: None,
-            microphone: Some(muted.clone()),
-            ..audio::Snapshot::default()
-        };
-        let action = audio::Action::MicrophoneMute(muted);
-        center.observe_audio(audio::Update {
-            snapshot: snapshot.clone(),
-            confirmation: None,
-        });
-        let sequence = center.begin_audio_change(&action).unwrap();
-        center.finish_audio_command(sequence, true);
-        for confirmation in [None, Some(sequence.wrapping_add(1))] {
-            center.observe_audio(audio::Update {
-                snapshot: snapshot.clone(),
-                confirmation,
-            });
-            assert!(center.begin_audio_change(&action).is_none());
-        }
-        center.observe_audio(audio::Update {
-            snapshot,
-            confirmation: Some(sequence),
-        });
-        assert!(center.begin_audio_change(&action).is_some());
     }
 }

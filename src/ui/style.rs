@@ -163,10 +163,11 @@ mod tests {
     use button::Status;
 
     #[test]
-    fn surface_transparency_does_not_change_foreground_or_inner_cards() {
+    fn surfaces_keep_their_foreground_and_frame_at_configured_transparency() {
         use crate::config::Transparency;
 
         let config = ThemeConfig {
+            radius: 8,
             transparency: Transparency {
                 bar: 50,
                 osd: 100,
@@ -175,42 +176,27 @@ mod tests {
             },
             ..Default::default()
         };
-        for (style, alpha) in [
-            (bar(&config, BarBorder::default()), 0.50),
-            (osd(&config), 0.0),
-            (notification_toast(&config), 0.75),
-            (notification_history(&config), 0.75),
-            (panel(&config), 0.25),
-            (panel_backdrop(&config), 0.25),
-            (card(&config), 1.0),
+        let frame = Border::default().width(1).color(color(config.accent));
+        for (style, alpha, framed) in [
+            (bar(&config, BarBorder::default()), 0.50, false),
+            (osd(&config), 0.0, true),
+            (notification_toast(&config), 0.75, true),
+            (notification_history(&config), 0.75, true),
+            (panel(&config), 0.25, true),
+            (panel_backdrop(&config), 0.25, true),
+            (card(&config), 1.0, false),
         ] {
             let Some(Background::Color(background)) = style.background else {
                 panic!("expected a solid surface color");
             };
             assert_eq!(background.a, alpha);
             assert_eq!(style.text_color, Some(color(config.foreground)));
+            if framed {
+                assert_eq!(style.border, frame);
+            } else {
+                assert_eq!(style.border.width, 0.0);
+            }
         }
-    }
-
-    #[test]
-    fn framed_surfaces_share_a_square_accent_border_independent_of_the_bar() {
-        let config = ThemeConfig {
-            radius: 8,
-            ..Default::default()
-        };
-        let border = Border::default().width(1).color(color(config.accent));
-        for style in [
-            panel(&config),
-            panel_backdrop(&config),
-            notification_toast(&config),
-            notification_history(&config),
-            osd(&config),
-        ] {
-            assert_eq!(style.border, border);
-        }
-        assert_eq!(bar(&config, BarBorder::default()).border.width, 0.0);
-        assert_eq!(card(&config).border.width, 0.0);
-
         let custom = BarBorder {
             width: 2,
             color: Some(Rgb(17, 34, 51)),

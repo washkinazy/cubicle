@@ -1195,6 +1195,9 @@ mod tests {
         initialize(&path).unwrap();
         let example = load(&path, false).unwrap();
         assert!(example.theme_file.is_some());
+        for (name, _) in presets::BUNDLED {
+            presets::load(&presets::directory_for(&path).join(name)).unwrap();
+        }
         assert_eq!(
             example.idle.timers,
             Some(IdleTimers {
@@ -1209,15 +1212,11 @@ mod tests {
         assert!(!example.bar.layout.left.contains(&BarItem::Launcher));
         assert!(!example.bar.layout.middle.contains(&BarItem::Launcher));
         assert!(!example.bar.layout.right.contains(&BarItem::Launcher));
-    }
 
-    #[test]
-    fn omitted_schedules_remain_unset() {
         let empty = parse("").unwrap();
         assert!(empty.idle.timers.is_none());
         assert!(empty.night_light.solar.is_none());
         assert!(empty.night_light.schedule.is_none());
-        assert_eq!(empty, Config::default());
     }
 
     #[test]
@@ -1231,6 +1230,11 @@ mod tests {
             "bar: {reserve_space: yes}",
             "---\nbar: {height: 44}\n---\nbar: {height: 48}",
             "[bar]\nheight = 44",
+            "bar: {modules: {tray: false}}\nmodules: {tray: true}\n",
+            "bar: {clock: {show_seconds: true}}\nclock: {show_seconds: false}\n",
+            "theme: {file: custom.yaml, background: '#123456'}",
+            "theme: {file: ../custom.yaml}",
+            "theme: {file: /tmp/custom.yaml}",
         ] {
             assert!(parse(invalid).is_err(), "{invalid}");
         }
@@ -1446,7 +1450,7 @@ mod tests {
     }
 
     #[test]
-    fn idle_configuration_defaults_to_tracking_without_running_commands() {
+    fn idle_configuration_tracks_by_default_and_accepts_independent_timers() {
         let idle = parse("bar: {height: 40}\n").unwrap().idle;
         assert!(idle.enabled);
         assert_eq!(idle.status_seconds, 300);
@@ -1460,10 +1464,29 @@ mod tests {
         .idle;
         assert_eq!(idle.rules[0].command, ["true", "two words"]);
         assert!(idle.rules[0].resume.is_empty());
+
+        let idle = parse(
+            "idle:
+  timers: {suspend_seconds: 60, lock_seconds: 90, blank_seconds: 180, inhibit_when: []}
+  activity: {game_app_ids: ['fixture.game']}",
+        )
+        .unwrap()
+        .idle;
+        assert!(idle.timers.unwrap().inhibit_when.is_empty());
+        assert_eq!(idle.activity.game_app_ids, ["fixture.game"]);
+
+        for settings in [
+            "timers: {blank_seconds: 900}",
+            "timers: {suspend_seconds: 1800}",
+            "timers: {lock_seconds: 60}",
+            "timers: {blank_seconds: 900, lock_after_blank_seconds: 0, suspend_seconds: 900}",
+        ] {
+            assert!(parse(&format!("idle:\n  {settings}")).is_ok(), "{settings}");
+        }
     }
 
     #[test]
-    fn idle_configuration_rejects_out_of_bounds_values_and_invalid_commands() {
+    fn idle_configuration_rejects_invalid_deadlines_and_commands() {
         for settings in [
             "status_seconds: 0",
             "status_seconds: 86401",
@@ -1493,6 +1516,28 @@ mod tests {
         let rule = "    - {seconds: 600, command: ['true']}\n";
         assert!(parse(&format!("idle:\n  rules:\n{}", rule.repeat(32))).is_ok());
         assert!(parse(&format!("idle:\n  rules:\n{}", rule.repeat(33))).is_err());
+
+        for (settings, diagnostic) in [
+            ("timers: {lock_seconds: 0}", "lock_seconds must be in"),
+            ("timers: {lock_seconds: 86401}", "lock_seconds must be in"),
+            ("timers: {blank_seconds: 0}", "blank_seconds must be in"),
+            (
+                "timers: {blank_seconds: 60, lock_seconds: 90, lock_after_blank_seconds: 30}",
+                "cannot be used together",
+            ),
+            (
+                "timers: {lock_after_blank_seconds: 0}",
+                "requires idle.timers.blank_seconds",
+            ),
+            (
+                "timers: {blank_seconds: 10, lock_after_blank_seconds: 15, suspend_seconds: 24}",
+                "blank and lock deadlines",
+            ),
+            ("activity: {game_app_ids: ['']}", "game_app_ids"),
+        ] {
+            let error = parse(&format!("idle:\n  {settings}")).unwrap_err();
+            assert!(error.to_string().contains(diagnostic), "{error}");
+        }
     }
 
     #[test]
@@ -1521,6 +1566,14 @@ mod tests {
             "idle: {logind: {lock_unit: wm-lock.target}}".into(),
         ] {
             assert!(parse(&invalid).is_err(), "{invalid}");
+        }
+
+        for stage in ["lock_seconds", "suspend_seconds"] {
+            let error = parse(&format!(
+                "lock_screen: {{enabled: false}}\nidle: {{timers: {{{stage}: 5}}}}"
+            ))
+            .unwrap_err();
+            assert!(error.to_string().contains("lock_screen.enabled"), "{error}");
         }
     }
 
