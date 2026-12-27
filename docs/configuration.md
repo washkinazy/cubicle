@@ -8,7 +8,7 @@ Edit the YAML file in your text editor and validate it with `cubicle check-confi
 
 The running shell reloads the selected theme, clock formatting, bar padding and spacing, bar border and tray icon size, and background transparency after valid edits, including when an editor replaces a file on save. It keeps the last valid values while the main config or selected theme is missing or invalid. Restart Cubicle to apply other changes to the main config.
 
-Menus, popovers, and the launcher share a one-pixel square border in the current palette accent. The bar has its own border settings.
+Menus, popovers, the launcher, notification toasts, and the OSD share a one-pixel square border in the current palette accent. The bar has its own border settings.
 
 | Key | Default | Meaning |
 | --- | --- | --- |

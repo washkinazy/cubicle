@@ -327,7 +327,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn overlay_renders_distinct_states_and_opaque_corners() {
+    fn overlay_renders_distinct_states_and_square_accent_corners() {
         use iced::{
             Color, Font, Pixels, Rectangle, Size,
             advanced::{
@@ -362,10 +362,32 @@ mod tests {
             );
             let pixels = renderer.screenshot(Size::new(WIDTH, HEIGHT), 1.0, Color::TRANSPARENT);
             let surface = [theme.surface.0, theme.surface.1, theme.surface.2, 255];
+            let accent = [theme.accent.0, theme.accent.1, theme.accent.2, 255];
             let stride = WIDTH as usize * 4;
-            for corner in [0, stride - 4, pixels.len() - stride, pixels.len() - 4] {
-                assert_eq!(pixels[corner..corner + 4], surface);
+            let middle_row = (HEIGHT as usize / 2) * stride;
+            let middle_column = (WIDTH as usize / 2) * 4;
+            for offset in [
+                0,
+                stride - 4,
+                pixels.len() - stride,
+                pixels.len() - 4,
+                middle_column,
+                middle_row,
+                middle_row + stride - 4,
+                pixels.len() - stride + middle_column,
+            ] {
+                // The renderer can antialias the frame against the opaque fill.
+                let pixel = &pixels[offset..offset + 4];
+                assert_eq!(pixel[3], 255);
+                assert_ne!(pixel, surface);
+                for channel in 0..3 {
+                    let fill = surface[channel];
+                    let frame = accent[channel];
+                    assert!((fill.min(frame)..=fill.max(frame)).contains(&pixel[channel]));
+                }
             }
+            let inner = 2 * stride + 8;
+            assert_eq!(pixels[inner..inner + 4], surface);
             pixels
         };
 

@@ -30,30 +30,29 @@ pub(crate) fn bar(config: &ThemeConfig, border: BarBorder) -> container::Style {
     )
 }
 
-fn menu_surface(config: &ThemeConfig, fill: Rgb, transparency: u8) -> container::Style {
+fn framed_surface(config: &ThemeConfig, fill: Rgb, transparency: u8) -> container::Style {
     surface(config, fill, transparency)
         .border(Border::default().width(1).color(color(config.accent)))
 }
 
 pub fn panel_backdrop(config: &ThemeConfig) -> container::Style {
-    menu_surface(config, config.background, config.transparency.panels)
+    framed_surface(config, config.background, config.transparency.panels)
 }
 
 pub fn panel(config: &ThemeConfig) -> container::Style {
-    menu_surface(config, config.surface, config.transparency.panels)
+    framed_surface(config, config.surface, config.transparency.panels)
 }
 
 pub fn notification_toast(config: &ThemeConfig) -> container::Style {
-    surface(config, config.surface, config.transparency.notifications)
-        .border(iced::border::rounded(config.radius))
+    framed_surface(config, config.surface, config.transparency.notifications)
 }
 
 pub fn notification_history(config: &ThemeConfig) -> container::Style {
-    menu_surface(config, config.background, config.transparency.notifications)
+    framed_surface(config, config.background, config.transparency.notifications)
 }
 
 pub fn osd(config: &ThemeConfig) -> container::Style {
-    surface(config, config.surface, config.transparency.osd)
+    framed_surface(config, config.surface, config.transparency.osd)
 }
 
 pub fn card(config: &ThemeConfig) -> container::Style {
@@ -194,23 +193,23 @@ mod tests {
     }
 
     #[test]
-    fn menus_share_a_square_accent_border_independent_of_the_bar() {
+    fn framed_surfaces_share_a_square_accent_border_independent_of_the_bar() {
         let config = ThemeConfig {
             radius: 8,
             ..Default::default()
         };
-        let menu_border = Border::default().width(1).color(color(config.accent));
+        let border = Border::default().width(1).color(color(config.accent));
         for style in [
             panel(&config),
             panel_backdrop(&config),
+            notification_toast(&config),
             notification_history(&config),
+            osd(&config),
         ] {
-            assert_eq!(style.border, menu_border);
+            assert_eq!(style.border, border);
         }
         assert_eq!(bar(&config, BarBorder::default()).border.width, 0.0);
         assert_eq!(card(&config).border.width, 0.0);
-        assert_eq!(notification_toast(&config).border.width, 0.0);
-        assert_eq!(osd(&config).border.width, 0.0);
 
         let custom = BarBorder {
             width: 2,
