@@ -102,6 +102,8 @@ Existing `bar.modules` and `modules` boolean layouts still work. Replace the who
 
 With `backend: "auto"`, Cubicle looks for the standard IPC socket beside the Wayland display socket. For niri, it derives `niri.<display>.<pid>.sock` from the display socket's peer process and checks that IPC comes from the same process and user. This works with an unset or stale `NIRI_SOCKET`. For Umbriel, Cubicle looks for `umbriel-<display>.sock` in the display directory. To use a custom IPC socket for workspaces, including when Wayland is supplied through an inherited file descriptor, select the compositor explicitly and set `NIRI_SOCKET` or `UMBRIEL_SOCKET`. Display power and logout still require IPC for the current named Wayland display.
 
+Scroll over the workspace buttons to move through the workspaces on that display. Scroll up to go to the previous workspace or down to go to the next. Scrolling stops at the first and last workspace.
+
 Hyprland uses `HYPRLAND_INSTANCE_SIGNATURE` and its standard command and event sockets under `$XDG_RUNTIME_DIR/hypr/`. Both automatic and explicit Hyprland selection require a named Wayland socket and the matching instance lock record. Normal workspaces appear in the bar. Special workspaces stay in Hyprland's scratchpad workflow. [Hyprland IPC](https://wiki.hypr.land/ipc/)
 
 ## Theme files

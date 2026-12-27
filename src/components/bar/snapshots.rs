@@ -91,6 +91,43 @@ fn fixture(position: Position, width: u32) -> (Bar, Id) {
 }
 
 #[test]
+fn wheel_switching_is_routed_only_from_the_workspace_strip() {
+    let (bar, panel) = fixture(Position::Top, 800);
+    let controls = ControlCenter::new(&Config::default());
+    let mut element = bar.view(panel, &controls, None).unwrap();
+    let renderer = iced::Renderer::new(Font::DEFAULT, Pixels(15.0));
+    let mut tree = Tree::new(element.as_widget());
+    let size = Size::new(800.0, 36.0);
+    let node =
+        element
+            .as_widget_mut()
+            .layout(&mut tree, &renderer, &layout::Limits::new(size, size));
+    let delta = iced::mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 };
+    let event = Event::Mouse(iced::mouse::Event::WheelScrolled { delta });
+    for (x, expects_switch) in [(20.0, true), (400.0, false), (780.0, false)] {
+        let mut messages = Vec::new();
+        element.as_widget_mut().update(
+            &mut tree,
+            &event,
+            Layout::new(&node),
+            mouse::Cursor::Available(iced::Point::new(x, 18.0)),
+            &renderer,
+            &mut clipboard::Null,
+            &mut Shell::new(&mut messages),
+            &Rectangle::with_size(size),
+        );
+        assert_eq!(
+            messages.iter().any(|message| matches!(
+                message,
+                Message::ScrollWorkspaces(iced::mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 })
+            )),
+            expects_switch,
+            "wheel at x={x}",
+        );
+    }
+}
+
+#[test]
 fn narrow_bar_and_calendar_render_at_mixed_output_scales() {
     for (edge, width, scale) in [(Position::Top, 284, 1.0), (Position::Bottom, 306, 1.5)] {
         let (mut bar, panel) = fixture(edge, width);

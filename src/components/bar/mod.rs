@@ -4,10 +4,11 @@ mod keep_awake;
 mod night_light_view;
 mod tray_menu;
 mod tray_view;
+mod workspace_scroll;
 
 use std::{
     collections::BTreeSet,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use iced::futures::{SinkExt, Stream};
@@ -82,6 +83,7 @@ pub(crate) enum Message {
     Tick,
     Workspace(compositor::Update),
     Switch(Target),
+    ScrollWorkspaces(mouse::ScrollDelta),
     TrayUpdated(TrayUpdate),
     TrayMenuLoaded(u64, i32, Result<Vec<MenuEntry>, String>),
     TrayMenuEntry(i32),
@@ -156,6 +158,7 @@ pub(crate) struct Bar {
     panel_width: f32,
     panel_output: Option<String>,
     workspaces: Vec<Workspace>,
+    workspace_scroll: workspace_scroll::Scroll,
     connection: Option<Connection>,
     now: Option<LocalTime>,
     calendar: Option<(Id, Month)>,
@@ -188,6 +191,7 @@ impl Bar {
             outputs: BTreeSet::new(),
             panel_width: 0.0,
             workspaces: Vec::new(),
+            workspace_scroll: workspace_scroll::Scroll::default(),
             connection: None,
             now: LocalTime::now(),
             calendar: None,
@@ -276,7 +280,11 @@ impl Bar {
 
     pub fn output_changed(&mut self, id: Id, output: Option<String>) {
         if self.panel == Panel::Open(id) {
-            self.panel_output = output.or_else(|| self.settings.output.clone());
+            let output = output.or_else(|| self.settings.output.clone());
+            if self.panel_output != output {
+                self.workspace_scroll = workspace_scroll::Scroll::default();
+                self.panel_output = output;
+            }
         }
     }
 
@@ -331,6 +339,7 @@ impl Bar {
             self.panel = Panel::Absent;
             self.panel_width = 0.0;
             self.panel_output = self.settings.output.clone();
+            self.workspace_scroll = workspace_scroll::Scroll::default();
             let calendar = self.calendar.take().map(|(id, _)| id);
             let menu = self.take_tray_menu();
             return Some(Task::batch([
@@ -484,18 +493,19 @@ impl Bar {
             Message::Workspace(compositor::Update::Unavailable) => {
                 self.connection = None;
                 self.workspaces.clear();
+                self.workspace_scroll = workspace_scroll::Scroll::default();
             }
             Message::Switch(target) => {
-                if let Some(connection) = self.connection.clone() {
-                    return Action::Task(Task::perform(
-                        async move {
-                            connection
-                                .activate(target)
-                                .await
-                                .map_err(|err| err.to_string())
-                        },
-                        Message::OperationDone,
-                    ));
+                self.workspace_scroll = workspace_scroll::Scroll::default();
+                return self.switch_workspace(target);
+            }
+            Message::ScrollWorkspaces(delta) => {
+                if self.connection.is_some()
+                    && let Some(direction) = self.workspace_scroll.step(delta, Instant::now())
+                    && let Some(target) =
+                        workspace_scroll::adjacent(self.visible_workspaces(), direction)
+                {
+                    return self.switch_workspace(target);
                 }
             }
             Message::TrayUpdated(update) => return Action::Task(self.update_tray(update)),
@@ -844,16 +854,33 @@ impl Bar {
         }
     }
 
+    fn switch_workspace(&self, target: Target) -> Action {
+        let Some(connection) = self.connection.clone() else {
+            return Action::None;
+        };
+        Action::Task(Task::perform(
+            async move {
+                connection
+                    .activate(target)
+                    .await
+                    .map_err(|err| err.to_string())
+            },
+            Message::OperationDone,
+        ))
+    }
+
+    fn visible_workspaces(&self) -> impl Iterator<Item = &Workspace> + Clone {
+        self.workspaces.iter().filter(|workspace| {
+            self.panel_output
+                .as_ref()
+                .is_none_or(|output| workspace.output.as_ref() == Some(output))
+        })
+    }
+
     fn workspaces_view(&self) -> Option<Element<'_, Message>> {
         let theme = &self.theme;
         let mut buttons = self
-            .workspaces
-            .iter()
-            .filter(|workspace| {
-                self.panel_output
-                    .as_ref()
-                    .is_none_or(|output| workspace.output.as_ref() == Some(output))
-            })
+            .visible_workspaces()
             .map(|workspace| {
                 button(fonts::bar_text(workspace.label.as_str()))
                     .on_press(Message::Switch(workspace.target.clone()))
@@ -864,10 +891,13 @@ impl Bar {
             .peekable();
         buttons.peek()?;
         Some(
-            Row::with_children(buttons)
-                .align_y(Alignment::Center)
-                .spacing(self.settings.spacing)
-                .into(),
+            mouse_area(
+                Row::with_children(buttons)
+                    .align_y(Alignment::Center)
+                    .spacing(self.settings.spacing),
+            )
+            .on_scroll(Message::ScrollWorkspaces)
+            .into(),
         )
     }
 
