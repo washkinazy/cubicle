@@ -50,7 +50,7 @@ struct ConfigFile {
     lock_screen: LockScreen,
     night_light: NightLight,
     theme: presets::Selection,
-    fonts: Fonts,
+    fonts: FontsFile,
     clipboard: Clipboard,
     launcher: Launcher,
 }
@@ -184,8 +184,7 @@ impl Default for Clock {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fonts {
     pub standard: String,
     pub monospace: String,
@@ -209,6 +208,35 @@ impl Default for Fonts {
             standard_size: Self::BASE_SIZE,
             monospace_size: Self::BASE_SIZE,
             nerd_size: Self::BASE_SIZE,
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct FontsFile {
+    standard: FontRoleFile,
+    monospace: FontRoleFile,
+    nerd: FontRoleFile,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct FontRoleFile {
+    name: Option<String>,
+    size: Option<u16>,
+}
+
+impl From<FontsFile> for Fonts {
+    fn from(file: FontsFile) -> Self {
+        let defaults = Self::default();
+        Self {
+            standard: file.standard.name.unwrap_or(defaults.standard),
+            monospace: file.monospace.name.unwrap_or(defaults.monospace),
+            nerd: file.nerd.name.unwrap_or(defaults.nerd),
+            standard_size: file.standard.size.unwrap_or(defaults.standard_size),
+            monospace_size: file.monospace.size.unwrap_or(defaults.monospace_size),
+            nerd_size: file.nerd.size.unwrap_or(defaults.nerd_size),
         }
     }
 }
@@ -842,7 +870,7 @@ pub fn parse(source: &str) -> Result<Config> {
         night_light: settings.night_light,
         theme,
         theme_file,
-        fonts: settings.fonts,
+        fonts: settings.fonts.into(),
         clipboard: settings.clipboard,
         launcher: settings.launcher,
     };
@@ -865,9 +893,9 @@ pub fn parse(source: &str) -> Result<Config> {
         }
     }
     for (key, name) in [
-        ("fonts.standard", &config.fonts.standard),
-        ("fonts.monospace", &config.fonts.monospace),
-        ("fonts.nerd", &config.fonts.nerd),
+        ("fonts.standard.name", &config.fonts.standard),
+        ("fonts.monospace.name", &config.fonts.monospace),
+        ("fonts.nerd.name", &config.fonts.nerd),
     ] {
         if name.is_empty()
             || name.len() > 128
@@ -880,9 +908,9 @@ pub fn parse(source: &str) -> Result<Config> {
         }
     }
     for (key, size) in [
-        ("fonts.standard_size", config.fonts.standard_size),
-        ("fonts.monospace_size", config.fonts.monospace_size),
-        ("fonts.nerd_size", config.fonts.nerd_size),
+        ("fonts.standard.size", config.fonts.standard_size),
+        ("fonts.monospace.size", config.fonts.monospace_size),
+        ("fonts.nerd.size", config.fonts.nerd_size),
     ] {
         if !(8..=24).contains(&size) {
             return Err(format!("{key} must be 8–24 logical pixels").into());
@@ -1315,39 +1343,60 @@ mod tests {
     }
 
     #[test]
-    fn font_sizes_default_independently_and_validate_each_role() {
-        let families = "fonts:\n  standard: Cantarell\n  monospace: DejaVu Sans Mono\n  nerd: Symbols Nerd Font Mono\n";
-        let legacy = parse(families).unwrap().fonts;
-        assert_eq!(legacy.standard, "Cantarell");
-        assert_eq!(legacy.monospace, "DejaVu Sans Mono");
-        assert_eq!(legacy.nerd, "Symbols Nerd Font Mono");
+    fn nested_fonts_use_independent_defaults() {
+        let fonts = parse(
+            "fonts:\n  standard: {name: Inter SemiBold, size: 8}\n  monospace: {name: JetBrainsMono Nerd Font Mono}\n  nerd: {size: 24}\n",
+        )
+        .unwrap()
+        .fonts;
+        assert_eq!(fonts.standard, "Inter SemiBold");
+        assert_eq!(fonts.monospace, "JetBrainsMono Nerd Font Mono");
+        assert_eq!(fonts.nerd, Fonts::DEFAULT_NERD_FAMILY);
         assert_eq!(
-            (
-                legacy.standard_size,
-                legacy.monospace_size,
-                legacy.nerd_size
-            ),
-            (16, 16, 16)
-        );
-
-        let sized = parse(&format!("{families}  standard_size: 8\n  nerd_size: 24"))
-            .unwrap()
-            .fonts;
-        assert_eq!(
-            (sized.standard_size, sized.monospace_size, sized.nerd_size),
+            (fonts.standard_size, fonts.monospace_size, fonts.nerd_size),
             (8, 16, 24)
         );
+        assert_eq!(
+            parse("fonts: {standard: {}}\n").unwrap().fonts,
+            Fonts::default()
+        );
+    }
 
-        for key in ["standard_size", "monospace_size", "nerd_size"] {
+    #[test]
+    fn nested_fonts_validate_names_and_sizes() {
+        for role in ["standard", "monospace", "nerd"] {
             for size in [7, 25] {
-                let error = parse(&format!("{families}  {key}: {size}"))
+                let error = parse(&format!("fonts:\n  {role}: {{size: {size}}}"))
                     .unwrap_err()
                     .to_string();
                 assert!(
-                    error.contains(&format!("fonts.{key} must be 8–24")),
+                    error.contains(&format!("fonts.{role}.size must be 8–24")),
                     "{error}"
                 );
             }
+            let error = parse(&format!("fonts:\n  {role}: {{name: \"\"}}"))
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains(&format!("fonts.{role}.name must be")),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn fonts_reject_legacy_flat_and_invalid_nested_settings() {
+        for role in ["standard", "monospace", "nerd"] {
+            assert!(parse(&format!("fonts:\n  {role}: Inter\n")).is_err());
+            assert!(parse(&format!("fonts:\n  {role}_size: 16\n")).is_err());
+        }
+        for invalid in [
+            "fonts: {heading: {name: Inter}}",
+            "fonts: {standard: {family: Inter}}",
+            "fonts: {standard: {name: Inter, name: Cantarell}}",
+            "fonts: {standard: {size: 16, size: 18}}",
+        ] {
+            assert!(parse(invalid).is_err(), "{invalid}");
         }
     }
 

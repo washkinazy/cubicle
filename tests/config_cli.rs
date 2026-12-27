@@ -146,7 +146,7 @@ fn check_config_accepts_legacy_layout_and_rejects_mixed_sections_or_theme_escape
             .success()
     );
     assert!(check("bar: {modules: {tray: false}}\n").status.success());
-    let modern = "bar: {right: [\"audio\", \"|\", \"session-menu\"], clock: {show_seconds: true}}\ntheme: {file: \"custom.yaml\"}\nfonts: {standard: \"sans-serif\"}\n";
+    let modern = "bar: {right: [\"audio\", \"|\", \"session-menu\"], clock: {show_seconds: true}}\ntheme: {file: \"custom.yaml\"}\nfonts: {standard: {name: \"sans-serif\"}}\n";
     let missing = check(modern);
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("custom.yaml"));
@@ -176,7 +176,7 @@ fn check_config_accepts_legacy_layout_and_rejects_mixed_sections_or_theme_escape
         ),
         ("theme: {file: \"../custom.yaml\"}\n", "theme.file"),
         ("theme: {file: \"/tmp/custom.yaml\"}\n", "theme.file"),
-        ("fonts: {monospace: \"\"}\n", "fonts.monospace"),
+        ("fonts: {monospace: {name: \"\"}}\n", "fonts.monospace.name"),
     ] {
         let output = check(invalid);
         assert!(!output.status.success(), "{invalid}");

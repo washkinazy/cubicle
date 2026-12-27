@@ -74,12 +74,14 @@ Menus, popovers, the launcher, notification toasts, and the OSD share a one-pixe
 | `launcher.enabled` | `true` | Make the launcher available to the bar and enable its session shortcut endpoint. |
 | `launcher.file_roots` | `[]` | Search under home by default. Set up to eight absolute directory paths to scope file name search. |
 | `theme.file` | Built-in Nord | Select a single `.yaml` filename in `themes/` beside the main config. |
-| `fonts.standard` | `"sans-serif"` | Installed family for labels, prompts, and message text. |
-| `fonts.monospace` | `"monospace"` | Installed family for fixed-width text such as paths, calendar numbers, and numeric readouts. |
-| `fonts.nerd` | `"Symbols Nerd Font Mono"` | Installed [Nerd Fonts](https://www.nerdfonts.com/) family for Cubicle’s own UI icons. |
-| `fonts.standard_size` | `16` | Base size for standard text, from 8 to 24 logical pixels. |
-| `fonts.monospace_size` | `16` | Base size for fixed-width text, from 8 to 24 logical pixels. |
-| `fonts.nerd_size` | `16` | Base size for Nerd Font icons, from 8 to 24 logical pixels. |
+| `fonts.standard.name` | `"sans-serif"` | Installed family for labels, prompts, and message text. |
+| `fonts.standard.size` | `16` | Base size for standard text, from 8 to 24 logical pixels. |
+| `fonts.monospace.name` | `"monospace"` | Installed family for fixed-width text such as paths, calendar numbers, and numeric readouts. |
+| `fonts.monospace.size` | `16` | Base size for fixed-width text, from 8 to 24 logical pixels. |
+| `fonts.nerd.name` | `"Symbols Nerd Font Mono"` | Installed [Nerd Fonts](https://www.nerdfonts.com/) family for Cubicle’s own UI icons. |
+| `fonts.nerd.size` | `16` | Base size for Nerd Font icons, from 8 to 24 logical pixels. |
+
+Before upgrading a config with flat font settings, move each family under its role’s `name` key and any corresponding `_size` value under `size`. For example, `standard: "Inter"` and `standard_size: 16` become `standard: {name: "Inter", size: 16}` under `fonts`. The nested format is required. Each field uses its own default when omitted.
 
 Cubicle scales each role from its base size. Bar status labels and text icons use their role’s base size. Increase `bar.height` if larger text or icons need more room in the bar. The standard and monospace roles fall back to their generic system families. If the default Symbols Nerd Font Mono family is missing, Cubicle picks the first installed patched Nerd Font Mono family in alphabetical order and uses its proportional variant when installed. When the icon font or a glyph is unavailable, Cubicle shows text or a standard symbol at the standard text size. Tray icons supplied by applications keep their artwork and open their menus on click where supported. Restart Cubicle after changing a font family or size.
 
