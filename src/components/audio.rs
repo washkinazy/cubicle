@@ -105,7 +105,7 @@ pub(crate) struct DeviceChoice {
     pub label: String,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Direction {
     Output,
     Input,

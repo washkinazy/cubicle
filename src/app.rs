@@ -138,7 +138,7 @@ enum Message {
     Audio(audio::Update),
     AudioPanel(Id, audio::Action),
     AudioChangeFinished { sequence: u64, success: bool },
-    ControlCenter(control_center::Message),
+    ControlCenter(Id, control_center::Message),
     Notifications(notifications::Message),
     ConfigChanged(Result<Option<config::watch::LiveConfig>, String>),
     Clipboard(clipboard::Message),
@@ -187,7 +187,9 @@ enum Tool {
 impl Tool {
     fn popup_size(self) -> Option<PixelSize> {
         match self {
-            Self::ControlCenter => Some(PixelSize::px(430, 420)),
+            Self::ControlCenter => {
+                Some(PixelSize::px(control_center::WIDTH, control_center::HEIGHT))
+            }
             Self::Audio => Some(PixelSize::px(audio::view::WIDTH, audio::view::HEIGHT)),
             Self::SessionBar => Some(PixelSize::px(session::view::WIDTH, session::view::HEIGHT)),
             _ => None,
@@ -302,10 +304,8 @@ impl App {
                 || (config.osd.enabled && config.osd.microphone),
         });
         let control_center = control_center::ControlCenter::new(&config);
-        let network = config
-            .bar
-            .layout
-            .contains(config::BarItem::Network)
+        let has_controls = config.bar.layout.contains(config::BarItem::ControlCenter);
+        let network = (has_controls || config.bar.layout.contains(config::BarItem::Network))
             .then(network::Panel::new);
         let osd = osd::Osd::new(config.osd);
         let notifications = notifications::Notifications::new(config.notifications, &config.bar);
@@ -322,10 +322,7 @@ impl App {
             .launcher
             .enabled
             .then(|| launcher::Launcher::new(&config));
-        let bluetooth = config
-            .bar
-            .layout
-            .contains(config::BarItem::Bluetooth)
+        let bluetooth = (has_controls || config.bar.layout.contains(config::BarItem::Bluetooth))
             .then(bluetooth::Panel::default);
         let (bar, task) = bar::Bar::new(config, compositor);
         let app = Self {
@@ -612,7 +609,11 @@ impl App {
                 } else {
                     self.bar.dismiss_audio_hover().map(Message::Bar)
                 };
-                return Task::batch([osd, hover]);
+                let gain = match self.tool {
+                    Some((id, Tool::ControlCenter)) => self.advance_quick_gain(id),
+                    _ => Task::none(),
+                };
+                return Task::batch([osd, hover, gain]);
             }
             Message::AudioPanel(id, action) if self.tool == Some((id, Tool::Audio)) => {
                 return self.audio_action(action);
@@ -623,12 +624,8 @@ impl App {
                     audio.confirm(sequence);
                 }
             }
-            Message::ControlCenter(message)
-                if self
-                    .tool
-                    .is_some_and(|(_, tool)| tool == Tool::ControlCenter) =>
-            {
-                return self.control_action(message);
+            Message::ControlCenter(id, message) if self.tool == Some((id, Tool::ControlCenter)) => {
+                return self.control_action(id, message);
             }
             Message::Clipboard(clipboard::Message::Close)
                 if self.tool.is_some_and(|(_, tool)| tool == Tool::Clipboard) =>
@@ -916,11 +913,34 @@ impl App {
         }
     }
 
-    fn control_action(&mut self, message: control_center::Message) -> Task<Message> {
+    fn control_action(&mut self, id: Id, message: control_center::Message) -> Task<Message> {
         use control_center::Message as Control;
 
         match message {
             Control::Audio(action) => return self.audio_action(action),
+            Control::Gain(direction, name, percent) => {
+                self.control_center
+                    .queue_gain(direction, name, percent, std::time::Instant::now());
+                return self.advance_quick_gain(id);
+            }
+            Control::GainReady => {
+                self.control_center.gain_timer_elapsed();
+                return self.advance_quick_gain(id);
+            }
+            Control::Wifi(message) => {
+                if let Some(panel) = &mut self.network {
+                    return panel
+                        .update(message)
+                        .map(move |message| Message::Network(id, message));
+                }
+            }
+            Control::Bluetooth(message) => {
+                if let Some(panel) = &mut self.bluetooth {
+                    return panel.update(message).map(Message::BluetoothEvent);
+                }
+            }
+            Control::NetworkDetails => return self.open_tool(Tool::Network),
+            Control::BluetoothDetails => return self.open_tool(Tool::Bluetooth),
             Control::DoNotDisturb => self.notifications.toggle_do_not_disturb(),
             Control::KeepAwake { timed } => {
                 if let Some(idle) = &self.idle {
@@ -940,6 +960,18 @@ impl App {
             }
         }
         Task::none()
+    }
+
+    fn advance_quick_gain(&mut self, id: Id) -> Task<Message> {
+        match self.control_center.next_gain(std::time::Instant::now()) {
+            control_center::GainUpdate::Idle => Task::none(),
+            control_center::GainUpdate::Wait(delay) => {
+                Task::perform(tokio::time::sleep(delay), move |()| {
+                    Message::ControlCenter(id, control_center::Message::GainReady)
+                })
+            }
+            control_center::GainUpdate::Apply(action) => self.audio_action(action),
+        }
     }
 
     fn audio_action(&mut self, action: audio::Action) -> Task<Message> {
@@ -1037,7 +1069,7 @@ impl App {
                     return close;
                 };
                 self.tool = Some((id, tool));
-                if tool == Tool::Audio
+                if matches!(tool, Tool::Audio | Tool::ControlCenter)
                     && let Some(audio) = &self.audio
                 {
                     audio.set_panel_open(true);
@@ -1197,7 +1229,10 @@ impl App {
         if tool.management_size().is_some() {
             self.panel_backdrop.close();
         }
-        if tool == Tool::Audio
+        if tool == Tool::ControlCenter {
+            self.control_center.closed();
+        }
+        if matches!(tool, Tool::Audio | Tool::ControlCenter)
             && let Some(audio) = &self.audio
         {
             audio.set_panel_open(false);
@@ -1275,8 +1310,8 @@ impl App {
                 Tool::ControlCenter => {
                     return self
                         .control_center
-                        .view(&self.theme)
-                        .map(Message::ControlCenter);
+                        .view(&self.theme, self.network.as_ref(), self.bluetooth.as_ref())
+                        .map(move |message| Message::ControlCenter(id, message));
                 }
                 Tool::Bluetooth => {
                     if let Some(bluetooth) = &self.bluetooth {

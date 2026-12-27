@@ -304,6 +304,27 @@ impl Panel {
         &self.snapshot.status
     }
 
+    pub(crate) fn quick_power(&self) -> Option<(bool, Option<Message>, Option<&'static str>)> {
+        let owner = self.snapshot.owner.as_ref()?;
+        if self.snapshot.adapters.is_empty() {
+            return None;
+        }
+        let enabled = self.status().wifi_enabled;
+        let action =
+            (!self.pending && self.snapshot.wifi_hardware).then(|| Message::SetWifiPower {
+                owner: owner.clone(),
+                enabled: !enabled,
+            });
+        let detail = if self.pending {
+            Some("Changing Wi-Fi…")
+        } else if !self.snapshot.wifi_hardware {
+            Some("Wi-Fi is blocked")
+        } else {
+            self.error
+        };
+        Some((enabled, action, detail))
+    }
+
     pub(crate) fn status_changed(&mut self, update: Snapshot) {
         let same_owner = self.snapshot.owner == update.owner;
         self.snapshot = update;
