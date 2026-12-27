@@ -500,6 +500,7 @@ dependencies = [
  "image",
  "libc",
  "libloading 0.9.1",
+ "resvg",
  "rustix 1.1.7",
  "serde",
  "serde-saphyr",

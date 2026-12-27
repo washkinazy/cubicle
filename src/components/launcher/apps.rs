@@ -12,7 +12,7 @@ use std::{
 use rustix::fs::{self as unix, AtFlags, Mode, OFlags};
 
 use super::{
-    SearchBudget,
+    SearchBudget, icons,
     walk::{Root, visible_name},
 };
 
@@ -26,6 +26,8 @@ pub(super) struct DesktopApp {
     pub path: PathBuf,
     pub name: String,
     pub keywords: String,
+    pub icon: Option<iced::widget::image::Handle>,
+    pub(super) icon_name: Option<String>,
     root: PathBuf,
     identity: (u64, u64, i64, i64),
 }
@@ -87,7 +89,9 @@ pub(super) fn discover(budget: &mut SearchBudget) -> Vec<DesktopApp> {
         .unwrap_or_default();
     let desktop = env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let path = env::var_os("PATH").unwrap_or_default();
-    scan(&roots, &locale, &desktop, &path, budget)
+    let mut apps = scan(&roots, &locale, &desktop, &path, budget);
+    icons::populate(&mut apps, &roots, budget);
+    apps
 }
 
 fn scan(
@@ -247,6 +251,10 @@ fn read(
         path: file,
         name,
         keywords,
+        icon: None,
+        icon_name: get("Icon")
+            .filter(|name| icons::valid(name))
+            .map(str::to_owned),
         root: root.to_owned(),
         identity: file_identity(&metadata),
     })
@@ -320,6 +328,60 @@ fn locale_keys(locale: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolves_installed_app_icons_and_keeps_apps_when_icons_are_unavailable() {
+        use std::os::unix::fs::symlink;
+
+        let data = tempfile::tempdir().unwrap();
+        let root = data.path();
+        let applications = root.join("applications");
+        let themed = root.join("icons/hicolor/scalable/apps");
+        let pixmaps = root.join("pixmaps");
+        for directory in [&applications, &themed, &pixmaps] {
+            fs::create_dir_all(directory).unwrap();
+        }
+        fs::write(
+            themed.join("cubicle-fixture-icon.svg"),
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="16"><rect width="32" height="16" fill="blue"/></svg>"#,
+        ).unwrap();
+        let installed = pixmaps.join("installed.png");
+        let outside = root.join("outside.png");
+        let png = image::RgbaImage::from_pixel(2, 1, image::Rgba([255, 0, 0, 255]));
+        png.save(&installed).unwrap();
+        png.save(&outside).unwrap();
+        symlink(&outside, pixmaps.join("cubicle-fixture-escape.png")).unwrap();
+        for (name, icon) in [
+            ("themed", "cubicle-fixture-icon"),
+            ("shared", "cubicle-fixture-icon"),
+            ("absolute", installed.to_str().unwrap()),
+            ("outside", outside.to_str().unwrap()),
+            ("escape", "cubicle-fixture-escape"),
+            ("missing", "cubicle-fixture-missing"),
+        ] {
+            fs::write(
+                applications.join(format!("{name}.desktop")),
+                format!(
+                    "[Desktop Entry]\nType=Application\nName={name}\nExec=fixture\nIcon={icon}\n"
+                ),
+            )
+            .unwrap();
+        }
+        let roots = [root.to_owned()];
+        let mut budget = SearchBudget::new();
+        let mut result = scan(&roots, "", "", "".as_ref(), &mut budget);
+        icons::populate(&mut result, &roots, &budget);
+
+        assert_eq!(result.len(), 6);
+        for app in result {
+            assert_eq!(
+                app.icon.is_some(),
+                matches!(app.name.as_str(), "themed" | "shared" | "absolute"),
+                "{}",
+                app.name
+            );
+        }
+    }
 
     #[test]
     fn symlinked_entries_remain_launchable_only_while_the_target_is_current() {

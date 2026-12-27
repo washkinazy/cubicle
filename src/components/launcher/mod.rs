@@ -1,6 +1,7 @@
 mod apps;
 mod control;
 mod files;
+mod icons;
 mod walk;
 
 use std::{
@@ -16,7 +17,9 @@ use std::{
 
 use iced::{
     Alignment, Border, Element, Length, Padding, Pixels, Subscription, Task, mouse,
-    widget::{Column, column, container, mouse_area, operation, scrollable, text, text_input},
+    widget::{
+        Column, column, container, image, mouse_area, operation, row, scrollable, text, text_input,
+    },
 };
 use tokio::{
     process::Command,
@@ -483,7 +486,19 @@ impl Launcher {
             } else {
                 text(label).size(fonts::standard_size(14))
             };
-            let row = container(label)
+            let content: Element<'_, _> = if let Target::App(app) = target {
+                let icon: Element<'_, _> = app.icon.as_ref().map_or_else(
+                    || fonts::glyph(fonts::Icon::Launcher, "•", 15).into(),
+                    |handle| image(handle.clone()).width(18).height(18).into(),
+                );
+                row![container(icon).center(18), label]
+                    .spacing(8)
+                    .align_y(Alignment::Center)
+                    .into()
+            } else {
+                label.into()
+            };
+            let row = container(content)
                 .padding([0, 12])
                 .width(Length::Fill)
                 .height(ROW_HEIGHT)

@@ -4,7 +4,7 @@ Bind each command to its own compositor shortcut. The launcher opens centered on
 
 | Command | Searches |
 | --- | --- |
-| `cubicle launcher` | Apps installed in the standard XDG data directories. Titles follow the session locale. Cubicle opens apps using `gio launch`. |
+| `cubicle launcher` | Apps installed in the standard XDG data directories. Titles follow the session locale. App rows show installed SVG or PNG icons from icon themes and pixmaps, with a generic icon when artwork is unavailable. Cubicle opens apps using `gio launch`. |
 | `cubicle launcher --actions` | Cubicle controls and panels. |
 | `cubicle launcher --files` | File and directory names under configured folders or your home, starting after two characters. Search skips hidden entries, symbolic links, and other filesystems. Cubicle opens selections using `gio open`. |
 
