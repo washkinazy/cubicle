@@ -1,6 +1,21 @@
 # Architecture
 
-Cubicle runs as one Rust executable. `main.rs` loads the configuration and dispatches commands. `app.rs` starts the Wayland and Iced runtime, combines subscriptions, and routes messages and window events. The application translates requests to open a layer or popup into backend actions. Each component owns its state and the logic for its surfaces.
+Cubicle ships one Rust executable and one YAML settings file. `main.rs` dispatches the CLI and selects a process role. `app.rs` owns the Wayland and Iced UI, subscriptions, and window routing. `cubicle run` hosts the same components in one foreground process for development and sessions without systemd supervision.
+
+## Managed session
+
+The installed `cubicle.service` starts the UI and requests `cubicle-backends.target`. The target starts independently supervised session policy, display policy, notification, and clipboard processes. Each reads Cubicle's configuration at startup. The existing lockscreen service is started on demand for the current Wayland display and owns that display's lock independently.
+
+| Process | Runtime state |
+| --- | --- |
+| UI | Bar, tray, Control Center, wallpaper surfaces, launcher, session menu, notification and clipboard panels, and OSD |
+| Session policy | Idle timers, Keep Awake, and menu power actions including lock-before-suspend |
+| Display policy | Night Light schedule, GeoClue state, media and fullscreen policy, and gamma controls |
+| Notifications | Desktop notification bus name, notification history, active notifications and actions, and Do Not Disturb |
+| Clipboard | Wayland data control, in-memory history, and restored clipboard selections |
+| Lock screen | Wayland session lock surfaces and PAM authentication |
+
+Restarting the UI leaves backend processes and their state running. The UI subscribes to the latest state through per-display Unix sockets, reconnects after failures, and reports unavailable backends while disconnected. Requests have bounded frames and queues. Every backend start has a new generation, and the backend rejects actions addressed to an older process. The private runtime directory and peer credentials limit access to the session user. Processes running as that user are in the same trust boundary. Clipboard updates carry only metadata. The history panel requests bounded excerpts while open, and restoration offers the original contents directly to Wayland.
 
 ## Components
 
@@ -48,4 +63,4 @@ The session D-Bus endpoint passes validated requests through a bounded queue to 
 
 ## Idle tracking
 
-The idle service owns a dedicated event queue on Cubicle's Wayland connection. It consumes compositor idle notifications and runs configured commands outside the UI update path. Keep awake holds an idle inhibitor on a transparent, click-through layer surface.
+The idle service owns a dedicated Wayland event queue. It consumes compositor idle notifications and runs configured commands outside the UI update path. Keep awake holds an idle inhibitor on a transparent, click-through layer surface.

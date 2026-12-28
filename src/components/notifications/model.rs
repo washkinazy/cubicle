@@ -1,5 +1,6 @@
 use std::{collections::VecDeque, sync::Arc, time::Duration};
 
+use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 use zbus::names::OwnedUniqueName;
 
@@ -21,7 +22,7 @@ pub(super) enum Signal {
     Action(OwnedUniqueName, u32, String),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Hash, PartialEq, Eq, Serialize)]
 pub(super) struct Token {
     pub id: u32,
     pub revision: u64,
@@ -40,7 +41,7 @@ pub(super) struct NewNotice {
     pub expire_timeout: i32,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub(super) struct Notice {
     pub token: Token,
     pub app_name: String,
@@ -58,13 +59,13 @@ struct Active {
     show_toast: bool,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Entry {
     pub notice: Arc<Notice>,
     pub active: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub(super) enum Availability {
     Starting,
     Ready,
@@ -72,7 +73,7 @@ pub(super) enum Availability {
     Disconnected,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Snapshot {
     pub availability: Availability,
     pub do_not_disturb: bool,
@@ -93,7 +94,7 @@ impl Snapshot {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub(super) enum UiCommand {
     Dismiss(Token),
     Invoke(Token, String),

@@ -65,4 +65,4 @@ install *args:
 # Install Cubicle and restart the shell service in the current session.
 install-restart: install
     systemctl --user daemon-reload
-    systemctl --user restart cubicle.service
+    systemctl --user restart cubicle-backends.target cubicle.service

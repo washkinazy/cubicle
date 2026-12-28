@@ -26,7 +26,7 @@ use wayland_client::{
 };
 
 use super::{
-    Command, Phase, Snapshot,
+    Command, Phase, QueuedCommand, Snapshot,
     history::{History, MAX_ITEM_BYTES, OWN_MIME, UTF8_MIME, UTF8_STRING},
 };
 
@@ -140,16 +140,16 @@ impl State {
         self.clipboard = Some(offer);
     }
 
-    fn restore(&mut self, queue: &QueueHandle<Self>, data: Arc<str>) {
+    fn restore(&mut self, queue: &QueueHandle<Self>, data: Arc<str>) -> bool {
         let Some((id, device)) = &self.device else {
-            return;
+            return false;
         };
         let Some((_, manager)) = [self.preferred.as_ref(), self.fallback.as_ref()]
             .into_iter()
             .flatten()
             .find(|(name, _)| name == id)
         else {
-            return;
+            return false;
         };
         let source = manager.source(queue, data);
         for mime in [UTF8_MIME, "text/plain", UTF8_STRING, OWN_MIME] {
@@ -157,6 +157,7 @@ impl State {
         }
         device.set_selection(&source);
         self.own_source = Some(Source { handle: source });
+        true
     }
 
     fn phase(&self) -> Phase {
@@ -263,7 +264,7 @@ impl Dispatch<wl_callback::WlCallback, ()> for State {
 
 pub(super) async fn run(
     connection: Connection,
-    mut commands: mpsc::Receiver<Command>,
+    mut commands: mpsc::Receiver<QueuedCommand>,
     snapshots: watch::Sender<Snapshot>,
     limit: usize,
 ) -> Result<(), Error> {
@@ -315,24 +316,39 @@ pub(super) async fn run(
                     }
                 }) => event?,
                 command = commands.recv() => {
-                    let Some(command) = command else { break };
-                    match command {
+                    let Some(QueuedCommand { command, reply }) = command else { break };
+                    if reply.as_ref().is_some_and(|reply| reply.is_closed()) {
+                        continue;
+                    }
+                    if state.phase() != Phase::Ready
+                        && let Some(reply) = reply
+                    {
+                        let _ = reply.send(false);
+                        continue;
+                    }
+                    let applied = match command {
                         Command::Pause(paused) => {
                             state.paused = paused;
                             receiving.take();
                             state.incoming.take();
+                            true
                         }
                         Command::Clear => {
                             history.clear();
                             receiving.take();
                             state.incoming.take();
+                            true
                         }
-                        Command::Remove(id) => history.remove(id),
-                        Command::Restore(id) => {
-                            if let Some(data) = history.get(id) {
-                                state.restore(&handle, data);
-                            }
+                        Command::Remove(id) => {
+                            history.remove(id);
+                            true
                         }
+                        Command::Restore(id) => history
+                            .get(id)
+                            .is_some_and(|data| state.restore(&handle, data)),
+                    };
+                    if let Some(reply) = reply {
+                        let _ = reply.send(applied);
                     }
                 }
                 result = async { (&mut receiving.as_mut().expect("guarded transfer").0).await }, if receiving.is_some() => {

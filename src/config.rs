@@ -463,6 +463,12 @@ pub struct NightLight {
     pub solar: Option<NightLightSolar>,
 }
 
+impl NightLight {
+    pub(crate) fn has_active_schedule(&self) -> bool {
+        self.enabled && self.temperature < 6500 && (self.schedule.is_some() || self.solar.is_some())
+    }
+}
+
 impl Default for NightLight {
     fn default() -> Self {
         Self {

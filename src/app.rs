@@ -28,22 +28,63 @@ use crate::{
     },
     compositor::Discovery,
     config::{self, BarItem, Config, Fonts},
+    service::{
+        ipc::{self, Endpoint, Role, Update},
+        policy::{Client, DisplayCommand, SessionCommand},
+    },
     ui::{accent, fonts, style},
 };
 
-pub fn run(config: Config, config_path: PathBuf, wallpaper_path: PathBuf) -> config::Result<()> {
+#[derive(Clone)]
+struct ManagedEndpoints {
+    session: Endpoint,
+    display: Option<Endpoint>,
+    notifications: Option<Endpoint>,
+    clipboard: Option<Endpoint>,
+}
+
+impl ManagedEndpoints {
+    fn new(config: &Config) -> config::Result<Self> {
+        Ok(Self {
+            session: Endpoint::for_session(Role::Session)?,
+            display: config
+                .night_light
+                .enabled
+                .then(|| Endpoint::for_session(Role::Display))
+                .transpose()?,
+            notifications: config
+                .notifications
+                .enabled
+                .then(|| Endpoint::for_session(Role::Notifications))
+                .transpose()?,
+            clipboard: config
+                .clipboard
+                .enabled
+                .then(|| Endpoint::for_session(Role::Clipboard))
+                .transpose()?,
+        })
+    }
+}
+
+pub fn run(
+    config: Config,
+    config_path: PathBuf,
+    wallpaper_path: PathBuf,
+    managed: bool,
+) -> config::Result<()> {
+    let endpoints = managed
+        .then(|| ManagedEndpoints::new(&config))
+        .transpose()?;
     let compositor = Discovery::from_env(config.compositor.backend);
     let built_in_locker = config.lock_screen.enabled && config.idle.logind.is_none();
     // wayland-client consumes WAYLAND_SOCKET when it adopts an inherited FD.
     // The named display in that environment may identify a different compositor.
     let inherited_socket = std::env::var_os("WAYLAND_SOCKET").is_some();
-    if config.idle.enabled && built_in_locker && inherited_socket {
+    if !managed && config.idle.enabled && built_in_locker && inherited_socket {
         eprintln!("cubicle: automatic locking needs a named Wayland socket");
     }
     let wayland = wayland::connect()?;
-    let scheduled_night_light = config.night_light.enabled
-        && config.night_light.temperature < 6500
-        && (config.night_light.schedule.is_some() || config.night_light.solar.is_some());
+    let scheduled_night_light = config.night_light.has_active_schedule();
     let classify_media = scheduled_night_light && config.night_light.pause_on_media;
     let observe_media = classify_media
         || (config.idle.enabled
@@ -63,7 +104,7 @@ pub fn run(config: Config, config_path: PathBuf, wallpaper_path: PathBuf) -> con
     let media = media::Service::new(classify_media);
     let toplevel =
         toplevel::Service::new(wayland.clone(), config.idle.activity.game_app_ids.clone());
-    let idle = config.idle.enabled.then(|| {
+    let idle = (!managed && config.idle.enabled).then(|| {
         idle::Service::new(
             wayland.clone(),
             config.idle.clone(),
@@ -73,7 +114,7 @@ pub fn run(config: Config, config_path: PathBuf, wallpaper_path: PathBuf) -> con
             toplevel.subscribe(),
         )
     });
-    let night_light = config.night_light.enabled.then(|| {
+    let night_light = (!managed && config.night_light.enabled).then(|| {
         night_light::Service::new(
             wayland.clone(),
             config.night_light.clone(),
@@ -102,11 +143,11 @@ pub fn run(config: Config, config_path: PathBuf, wallpaper_path: PathBuf) -> con
                 shell_events.clone(),
                 (idle.clone(), night_light.clone(), session.clone()),
                 (
-                    observe_media.then(|| media.clone()),
-                    observe_toplevel.then(|| toplevel.clone()),
+                    (!managed && observe_media).then(|| media.clone()),
+                    (!managed && observe_toplevel).then(|| toplevel.clone()),
                 ),
                 (config_path.clone(), wallpaper_path.clone()),
-                clipboard_connection.clone(),
+                (clipboard_connection.clone(), endpoints.clone()),
             )
         },
         "cubicle",
@@ -153,6 +194,9 @@ enum Message {
     ShowBarPopup(Id, Id),
     ActivityObserverStopped,
     IdleStatus(idle::Status),
+    SessionUpdate(Update<idle::Status>),
+    DisplayUpdate(Update<night_light::Status>),
+    PolicyFinished(Result<(), String>),
     NightLightStatus(night_light::Status),
     BluetoothSnapshot(bluetooth::Snapshot),
     BluetoothEvent(bluetooth::Message),
@@ -235,6 +279,7 @@ enum SessionAction {
         window: Id,
         tool: Tool,
         action: session::Action,
+        client: Option<Client>,
     },
     Running,
 }
@@ -262,6 +307,8 @@ struct App {
     notifications: notifications::Notifications,
     idle: Option<idle::Service>,
     night_light: Option<night_light::Service>,
+    session_client: Option<Client>,
+    display_client: Option<Client>,
     media: Option<media::Service>,
     toplevel: Option<toplevel::Service>,
     wallpaper: wallpaper::Wallpaper,
@@ -292,7 +339,7 @@ impl App {
         ),
         (media, toplevel): (Option<media::Service>, Option<toplevel::Service>),
         (config_path, wallpaper_path): (PathBuf, PathBuf),
-        clipboard_connection: wayland_client::Connection,
+        (clipboard_connection, endpoints): (wayland_client::Connection, Option<ManagedEndpoints>),
     ) -> (Self, Task<Message>) {
         let theme = config.surface_theme();
         let audio = audio::Service::new(audio::Sources {
@@ -308,16 +355,24 @@ impl App {
         let network = (has_controls || config.bar.layout.contains(config::BarItem::Network))
             .then(network::Panel::new);
         let osd = osd::Osd::new(config.osd);
-        let notifications = notifications::Notifications::new(config.notifications, &config.bar);
+        let notifications =
+            if let Some(endpoint) = endpoints.as_ref().and_then(|set| set.notifications.clone()) {
+                notifications::Notifications::managed(config.notifications, &config.bar, endpoint)
+            } else {
+                notifications::Notifications::new(config.notifications, &config.bar)
+            };
         let wallpaper =
             wallpaper::Wallpaper::new(config::wallpaper::Config::default(), &wallpaper_path);
         let wallpaper_picker = wallpaper::picker::Picker::new(wallpaper_path.clone());
         let tool_bar = config.bar.clone();
         let panel_backdrop = panel_backdrop::Backdrop::new(clipboard_connection.clone());
-        let clipboard = config
-            .clipboard
-            .enabled
-            .then(|| clipboard::Clipboard::new(clipboard_connection, config.clipboard));
+        let clipboard = config.clipboard.enabled.then(|| {
+            if let Some(endpoint) = endpoints.as_ref().and_then(|set| set.clipboard.clone()) {
+                clipboard::Clipboard::managed(config.clipboard, endpoint)
+            } else {
+                clipboard::Clipboard::new(clipboard_connection, config.clipboard)
+            }
+        });
         let launcher = config
             .launcher
             .enabled
@@ -341,6 +396,10 @@ impl App {
             notifications,
             idle,
             night_light,
+            session_client: endpoints
+                .as_ref()
+                .map(|set| Client::new(set.session.clone())),
+            display_client: endpoints.and_then(|set| set.display.map(Client::new)),
             media,
             toplevel,
             wallpaper,
@@ -400,6 +459,22 @@ impl App {
                 .map_or_else(Subscription::none, |service| {
                     Subscription::run_with(service.clone(), night_light::Service::stream)
                         .map(Message::NightLightStatus)
+                }),
+            self.session_client
+                .as_ref()
+                .map_or_else(Subscription::none, |client| {
+                    Subscription::run_with(client.endpoint.clone(), |endpoint| {
+                        ipc::watch(endpoint.clone())
+                    })
+                    .map(Message::SessionUpdate)
+                }),
+            self.display_client
+                .as_ref()
+                .map_or_else(Subscription::none, |client| {
+                    Subscription::run_with(client.endpoint.clone(), |endpoint| {
+                        ipc::watch(endpoint.clone())
+                    })
+                    .map(Message::DisplayUpdate)
                 }),
             self.media
                 .as_ref()
@@ -558,11 +633,9 @@ impl App {
                     }
                     return Task::done(Message::NewPopUp { id, settings });
                 }
-                bar::Action::NightLight { reset } => self.set_night_light(reset),
+                bar::Action::NightLight { reset } => return self.set_night_light(reset),
                 bar::Action::ResumeNightLight => {
-                    if let Some(service) = &self.night_light {
-                        service.resume_shortcut();
-                    }
+                    return self.display_command(DisplayCommand::Resume);
                 }
                 bar::Action::OpenLauncher if self.launcher.is_some() => {
                     return self.open_tool(Tool::Launcher);
@@ -586,11 +659,7 @@ impl App {
                 bar::Action::OpenNetwork => {}
                 bar::Action::OpenSession => return self.open_tool(Tool::SessionBar),
                 bar::Action::OpenWallpaper => return self.open_tool(Tool::Wallpaper),
-                bar::Action::ToggleAwake(timed) => {
-                    if let Some(idle) = &self.idle {
-                        idle.toggle(timed);
-                    }
-                }
+                bar::Action::ToggleAwake(timed) => return self.toggle_awake(timed),
                 bar::Action::ToggleNotifications => {
                     return notification_actions(self.notifications.toggle_history());
                 }
@@ -702,6 +771,7 @@ impl App {
                             window,
                             tool,
                             action,
+                            client: self.session_client.clone(),
                         });
                         return self.close_tool();
                     }
@@ -756,6 +826,29 @@ impl App {
                     });
                 }
             }
+            Message::SessionUpdate(update) => {
+                if let Some(client) = &mut self.session_client {
+                    let status = client.update(update).unwrap_or(idle::Status {
+                        phase: idle::Phase::Unavailable,
+                        ..Default::default()
+                    });
+                    self.bar.set_idle_status(status);
+                    self.control_center.idle = status;
+                    return self.bar.dismiss_hidden_hover().map(Message::Bar);
+                }
+            }
+            Message::DisplayUpdate(update) => {
+                if let Some(client) = &mut self.display_client {
+                    let status = client.update(update).unwrap_or(night_light::Status {
+                        discovered: true,
+                        ..Default::default()
+                    });
+                    self.bar.set_night_light_status(status);
+                    self.control_center.night_light = status;
+                    return self.bar.dismiss_hidden_hover().map(Message::Bar);
+                }
+            }
+            Message::PolicyFinished(Err(error)) => eprintln!("cubicle: {error}"),
             Message::IdleStatus(status) => {
                 self.bar.set_idle_status(status);
                 self.control_center.idle = status;
@@ -877,14 +970,26 @@ impl App {
                     window,
                     tool,
                     action,
+                    ref client,
                 }) = self.session_action
                     && window == id
                 {
                     // The compositor has released the session menu's focus and popup grab.
+                    let client = client.clone();
                     self.session_action = Some(SessionAction::Running);
-                    return Task::perform(self.session.clone().perform(action), move |result| {
-                        Message::SessionFinished(tool, action, result)
-                    });
+                    let session = self.session.clone();
+                    return Task::perform(
+                        async move {
+                            if let Some(client) = client {
+                                client
+                                    .command(SessionCommand::Power(action), Duration::from_secs(25))
+                                    .await
+                            } else {
+                                session.perform(action).await
+                            }
+                        },
+                        move |result| Message::SessionFinished(tool, action, result),
+                    );
                 }
                 if self.tool.is_some_and(|(window, _)| window == id) {
                     return self
@@ -903,14 +1008,38 @@ impl App {
         Task::none()
     }
 
-    fn set_night_light(&self, automatic: bool) {
-        if let Some(service) = &self.night_light {
-            if automatic {
-                service.automatic();
-            } else {
-                service.toggle();
-            }
+    fn toggle_awake(&self, timed: bool) -> Task<Message> {
+        if let Some(client) = &self.session_client {
+            return Task::perform(
+                client.command(SessionCommand::ToggleAwake(timed), Duration::from_secs(2)),
+                Message::PolicyFinished,
+            );
         }
+        if let Some(idle) = &self.idle {
+            idle.toggle(timed);
+        }
+        Task::none()
+    }
+
+    fn set_night_light(&self, automatic: bool) -> Task<Message> {
+        self.display_command(if automatic {
+            DisplayCommand::Automatic
+        } else {
+            DisplayCommand::Toggle
+        })
+    }
+
+    fn display_command(&self, command: DisplayCommand) -> Task<Message> {
+        if let Some(client) = &self.display_client {
+            return Task::perform(
+                client.command(command, Duration::from_secs(2)),
+                Message::PolicyFinished,
+            );
+        }
+        if let Some(service) = &self.night_light {
+            command.apply(service);
+        }
+        Task::none()
     }
 
     fn control_action(&mut self, id: Id, message: control_center::Message) -> Task<Message> {
@@ -942,12 +1071,8 @@ impl App {
             Control::NetworkDetails => return self.open_tool(Tool::Network),
             Control::BluetoothDetails => return self.open_tool(Tool::Bluetooth),
             Control::DoNotDisturb => self.notifications.toggle_do_not_disturb(),
-            Control::KeepAwake { timed } => {
-                if let Some(idle) = &self.idle {
-                    idle.toggle(timed);
-                }
-            }
-            Control::NightLight { automatic } => self.set_night_light(automatic),
+            Control::KeepAwake { timed } => return self.toggle_awake(timed),
+            Control::NightLight { automatic } => return self.set_night_light(automatic),
             Control::Clipboard if self.clipboard.is_some() => {
                 return self.open_tool(Tool::Clipboard);
             }
@@ -1011,14 +1136,10 @@ impl App {
                     Task::batch([close, history])
                 }
                 launcher::Action::KeepAwake => {
-                    if let Some(idle) = &self.idle {
-                        idle.toggle(false);
-                    }
-                    self.close_tool()
+                    Task::batch([self.toggle_awake(false), self.close_tool()])
                 }
                 launcher::Action::NightLight => {
-                    self.set_night_light(false);
-                    self.close_tool()
+                    Task::batch([self.set_night_light(false), self.close_tool()])
                 }
             },
         }
@@ -1087,6 +1208,11 @@ impl App {
             Tool::Wallpaper => ("cubicle-wallpaper-picker", 700, 510),
         };
         self.tool = Some((id, tool));
+        if tool == Tool::Clipboard
+            && let Some(clipboard) = &mut self.clipboard
+        {
+            clipboard.opened();
+        }
         let gap = 8;
         let margin = self.tool_bar.height as i32 + gap;
         let (anchor, margin) = match self.tool_bar.position {

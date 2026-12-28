@@ -26,7 +26,7 @@ jobs:
       - name: Install test and build dependencies
         run: |
           pacman -Syu --needed --noconfirm ca-certificates dbus gcc git glib2 libxkbcommon \
-            mesa niri pkgconf python rust ttf-dejavu weston xdg-desktop-portal-gtk
+            mesa niri pkgconf python rust ttf-dejavu weston wl-clipboard xdg-desktop-portal-gtk
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,3 +37,6 @@ jobs:
         run: |
           useradd --no-create-home cubicle-smoke
           runuser --user cubicle-smoke -- python3 scripts/smoke-compositor.py niri target/debug/cubicle --check-notifications
+      - name: Check managed workers survive a UI restart
+        run: |
+          runuser --user cubicle-smoke -- python3 scripts/smoke-compositor.py niri target/debug/cubicle --managed --check-notifications

@@ -38,14 +38,38 @@ fn installer_writes_user_files_and_preserves_config_on_upgrade() {
         fs::read_to_string(&config).unwrap(),
         include_str!("../config.example.yaml")
     );
-    assert_eq!(
-        fs::read_to_string(services.join("cubicle.service")).unwrap(),
-        include_str!("../packaging/cubicle.service")
-    );
-    assert_eq!(
-        fs::read_to_string(services.join("cubicle-lock@.service")).unwrap(),
-        include_str!("../packaging/cubicle-lock@.service")
-    );
+    for (unit, source) in [
+        (
+            "cubicle.service",
+            include_str!("../packaging/cubicle.service"),
+        ),
+        (
+            "cubicle-backends.target",
+            include_str!("../packaging/cubicle-backends.target"),
+        ),
+        (
+            "cubicle-session-policy.service",
+            include_str!("../packaging/cubicle-session-policy.service"),
+        ),
+        (
+            "cubicle-display-policy.service",
+            include_str!("../packaging/cubicle-display-policy.service"),
+        ),
+        (
+            "cubicle-notifications.service",
+            include_str!("../packaging/cubicle-notifications.service"),
+        ),
+        (
+            "cubicle-clipboard.service",
+            include_str!("../packaging/cubicle-clipboard.service"),
+        ),
+        (
+            "cubicle-lock@.service",
+            include_str!("../packaging/cubicle-lock@.service"),
+        ),
+    ] {
+        assert_eq!(fs::read_to_string(services.join(unit)).unwrap(), source);
+    }
     assert_eq!(
         fs::read_to_string(desktop).unwrap(),
         include_str!("../packaging/io.github.washkinazy.cubicle.desktop")

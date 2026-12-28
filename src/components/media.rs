@@ -35,7 +35,7 @@ const METADATA_TIMEOUT: Duration = Duration::from_millis(350);
 const RETRY: Duration = Duration::from_secs(2);
 const COALESCE: Duration = Duration::from_millis(30);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum PauseReason {
     Video,
     Media,
