@@ -105,7 +105,7 @@ pub(crate) struct DeviceChoice {
     pub label: String,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Direction {
     Output,
     Input,
@@ -851,7 +851,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_balanced_and_multichannel_volume_with_mute() {
+    fn volume_parser_checks_channel_values_and_mute() {
         let stereo = "Volume: front-left: 32768 /  50% / -18.06 dB, front-right: 32768 / 50% / -18.06 dB\n        balance 0.00\n";
         assert_eq!(
             parse_volume(stereo, "Mute: no\n"),
@@ -875,16 +875,10 @@ mod tests {
         let unbalanced =
             "Volume: front-left: 32768 / 50% / -18 dB, front-right: 33423 / 51% / -17 dB\n";
         assert_eq!(parse_volume(unbalanced, "Mute: no").unwrap().percent, 51);
-    }
-
-    #[test]
-    fn rejects_missing_volume_or_unrecognized_mute() {
-        assert_eq!(
-            parse_volume("Volume: mono: unavailable\n", "Mute: no"),
-            None
-        );
-        assert_eq!(parse_volume("Volume: mono: 25%\n", "Mute: unknown"), None);
-        assert_eq!(parse_volume("Balance: 25%\n", "Mute: no"), None);
+        assert!(parse_volume(stereo, "Mute: unknown").is_none());
+        for invalid in ["Volume: mono: unavailable\n", "Balance: 25%\n"] {
+            assert!(parse_volume(invalid, "Mute: no").is_none(), "{invalid}");
+        }
     }
 
     #[tokio::test]

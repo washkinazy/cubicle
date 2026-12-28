@@ -6,6 +6,8 @@ Cubicle manages Night Light and wallpaper through the bar. Use `cubicle check-co
 
 Night Light is enabled by default on supported outputs. Open **Controls** to switch warmth on or off or select **Automatic** to return to the schedule. If you place `night-light` in the bar, left-click its button to toggle warmth and right-click to return to the schedule. Without a schedule, automatic mode keeps warmth off. A manual setting lasts until a restart or until you switch back to automatic mode.
 
+A fresh configuration created by `cubicle init` schedules warmth from sunset to sunrise using [GeoClue](#follow-sunset-and-sunrise). To use fixed local times, replace the solar settings with a fixed schedule.
+
 ```yaml
 night_light:
   temperature: 4500

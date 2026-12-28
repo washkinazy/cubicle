@@ -2,9 +2,13 @@
 
 Run `cubicle init` to install [config.example.yaml](../config.example.yaml) as `~/.config/cubicle/config.yaml` and add the bundled themes in `~/.config/cubicle/themes/`. An absolute `XDG_CONFIG_HOME` puts both under `$XDG_CONFIG_HOME/cubicle/`. Run `cubicle init` again to add missing preset files while keeping your existing config and themes.
 
+The installed example explicitly sets idle timers for display blanking, locking, and suspend, and enables the GeoClue sunset-to-sunrise schedule for Night Light. The **Default** column below describes how Cubicle interprets omitted keys.
+
 Edit the YAML file in your text editor and validate it with `cubicle check-config`. Use `cubicle --config ./local.yaml run` to select another file. `init` and `check-config` also accept `--config PATH`. Use regular files of at most 256 KiB for the main config, palettes, and wallpaper settings. Omitted settings use built-in defaults. Features with an `enabled` switch are on by default. Set that feature’s `enabled: false` to disable it. Unknown settings and invalid values produce an error. Use a single YAML document without duplicate keys, aliases, anchors, merge keys, or custom tags. Quote strings that look like numbers or booleans, hex colors, and the bar divider `"|"`.
 
-The running shell reloads the selected theme, clock formatting, bar padding, bar spacing, and background transparency after valid edits, including when an editor replaces a file on save. It keeps the last valid values while the main config or selected theme is missing or invalid. Restart Cubicle to apply other changes to the main config.
+The running shell reloads the selected theme, clock formatting, bar padding and spacing, bar border and tray icon size, and background transparency after valid edits, including when an editor replaces a file on save. It keeps the last valid values while the main config or selected theme is missing or invalid. Restart Cubicle to apply other changes to the main config.
+
+Menus, popovers, the launcher, notification toasts, and the OSD share a one-pixel square border in the current palette accent. The bar has its own border settings.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -14,8 +18,11 @@ The running shell reloads the selected theme, clock formatting, bar padding, bar
 | `bar.reserve_space` | `true` | Reserve the bar's height in the compositor's usable area. |
 | `bar.padding` | `8` | Horizontal inset in logical pixels, from 0 to 48. |
 | `bar.spacing` | `6` | Space between controls in logical pixels, from 0 to 24. |
+| `bar.border.width` | `0` | Bar border width in logical pixels, from 0 to 4. Zero disables the bar border. |
+| `bar.border.color` | Palette accent | Optional quoted hex color for the bar border. |
+| `bar.tray.icon_size` | `18` | Tray artwork size in logical pixels, from 8 to 24. |
 | `bar.output` | Compositor selects output | Connector name, such as `"DP-1"`. Omit this key to use the session's default output. |
-| `bar.left` | `["launcher", "workspaces"]` | Ordered items in the left region. |
+| `bar.left` | `["workspaces"]` | Ordered items in the left region. |
 | `bar.middle` | `["clock"]` | Ordered items centered in the bar. |
 | `bar.right` | `["control-center", "audio", "bluetooth", "network", "system-tray", "|", "session-menu"]` | Ordered items in the right region. |
 | `bar.clock.show_seconds` | `false` | Include seconds in the time. |
@@ -67,14 +74,16 @@ The running shell reloads the selected theme, clock formatting, bar padding, bar
 | `launcher.enabled` | `true` | Make the launcher available to the bar and enable its session shortcut endpoint. |
 | `launcher.file_roots` | `[]` | Search under home by default. Set up to eight absolute directory paths to scope file name search. |
 | `theme.file` | Built-in Nord | Select a single `.yaml` filename in `themes/` beside the main config. |
-| `fonts.standard` | `"sans-serif"` | Installed family for labels, prompts, and message text. |
-| `fonts.monospace` | `"monospace"` | Installed family for fixed-width text such as paths, calendar numbers, and numeric readouts. |
-| `fonts.nerd` | `"Symbols Nerd Font Mono"` | Installed [Nerd Fonts](https://www.nerdfonts.com/) family for Cubicle’s own UI icons. |
-| `fonts.standard_size` | `16` | Base size for standard text, from 8 to 24 logical pixels. |
-| `fonts.monospace_size` | `16` | Base size for fixed-width text, from 8 to 24 logical pixels. |
-| `fonts.nerd_size` | `16` | Base size for Nerd Font icons, from 8 to 24 logical pixels. |
+| `fonts.standard.name` | `"sans-serif"` | Installed family for labels, prompts, and message text. |
+| `fonts.standard.size` | `16` | Base size for standard text, from 8 to 24 logical pixels. |
+| `fonts.monospace.name` | `"monospace"` | Installed family for fixed-width text such as paths, calendar numbers, and numeric readouts. |
+| `fonts.monospace.size` | `16` | Base size for fixed-width text, from 8 to 24 logical pixels. |
+| `fonts.nerd.name` | `"Symbols Nerd Font Mono"` | Installed [Nerd Fonts](https://www.nerdfonts.com/) family for Cubicle’s own UI icons. |
+| `fonts.nerd.size` | `16` | Base size for Nerd Font icons, from 8 to 24 logical pixels. |
 
-Cubicle scales each role from its base size, preserving the relative sizes of labels, headings, and icons. Increase `bar.height` if larger text or icons need more room in the bar. The standard and monospace roles fall back to their generic system families. If the default Symbols Nerd Font Mono family is missing, Cubicle uses the first installed patched Nerd Font Mono family in alphabetical order. When the icon font or a glyph is unavailable, Cubicle shows text or a standard symbol at the standard text size. Tray icons supplied by applications keep their artwork and open their menus on click where supported. Restart Cubicle after changing a font family or size.
+Before upgrading a config with flat font settings, move each family under its role’s `name` key and any corresponding `_size` value under `size`. For example, `standard: "Inter"` and `standard_size: 16` become `standard: {name: "Inter", size: 16}` under `fonts`. The nested format is required. Each field uses its own default when omitted.
+
+Cubicle scales each role from its base size. Bar status labels and text icons use their role’s base size. Increase `bar.height` if larger text or icons need more room in the bar. The standard and monospace roles fall back to their generic system families. If the default Symbols Nerd Font Mono family is missing, Cubicle picks the first installed patched Nerd Font Mono family in alphabetical order and uses its proportional variant when installed. When the icon font or a glyph is unavailable, Cubicle shows text or a standard symbol at the standard text size. Tray icons supplied by applications keep their artwork and open their menus on click where supported. Restart Cubicle after changing a font family or size.
 
 ## Bar placement
 
@@ -92,6 +101,8 @@ The bar accepts `launcher`, `workspaces`, `clock`, `control-center`, `audio`, `b
 Existing `bar.modules` and `modules` boolean layouts still work. Replace the whole legacy table when adopting placement lists. Previous configs can still use `clock` or inline theme values. Use `bar.clock` for clock options and set `theme.file` to a palette in `themes/` when migrating.
 
 With `backend: "auto"`, Cubicle looks for the standard IPC socket beside the Wayland display socket. For niri, it derives `niri.<display>.<pid>.sock` from the display socket's peer process and checks that IPC comes from the same process and user. This works with an unset or stale `NIRI_SOCKET`. For Umbriel, Cubicle looks for `umbriel-<display>.sock` in the display directory. To use a custom IPC socket for workspaces, including when Wayland is supplied through an inherited file descriptor, select the compositor explicitly and set `NIRI_SOCKET` or `UMBRIEL_SOCKET`. Display power and logout still require IPC for the current named Wayland display.
+
+Scroll over the workspace buttons to move through the workspaces on that display. Scroll up to go to the previous workspace or down to go to the next. Scrolling stops at the first and last workspace.
 
 Hyprland uses `HYPRLAND_INSTANCE_SIGNATURE` and its standard command and event sockets under `$XDG_RUNTIME_DIR/hypr/`. Both automatic and explicit Hyprland selection require a named Wayland socket and the matching instance lock record. Normal workspaces appear in the bar. Special workspaces stay in Hyprland's scratchpad workflow. [Hyprland IPC](https://wiki.hypr.land/ipc/)
 

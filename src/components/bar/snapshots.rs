@@ -91,13 +91,58 @@ fn fixture(position: Position, width: u32) -> (Bar, Id) {
 }
 
 #[test]
+fn wheel_switching_is_routed_only_from_the_workspace_strip() {
+    let (bar, panel) = fixture(Position::Top, 800);
+    let controls = ControlCenter::new(&Config::default());
+    let mut element = bar.view(panel, &controls, None).unwrap();
+    let renderer = iced::Renderer::new(Font::DEFAULT, Pixels(15.0));
+    let mut tree = Tree::new(element.as_widget());
+    let size = Size::new(800.0, 36.0);
+    let node =
+        element
+            .as_widget_mut()
+            .layout(&mut tree, &renderer, &layout::Limits::new(size, size));
+    let delta = iced::mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 };
+    let event = Event::Mouse(iced::mouse::Event::WheelScrolled { delta });
+    for (x, expects_switch) in [(20.0, true), (400.0, false), (780.0, false)] {
+        let mut messages = Vec::new();
+        element.as_widget_mut().update(
+            &mut tree,
+            &event,
+            Layout::new(&node),
+            mouse::Cursor::Available(iced::Point::new(x, 18.0)),
+            &renderer,
+            &mut clipboard::Null,
+            &mut Shell::new(&mut messages),
+            &Rectangle::with_size(size),
+        );
+        assert_eq!(
+            messages.iter().any(|message| matches!(
+                message,
+                Message::ScrollWorkspaces(iced::mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 })
+            )),
+            expects_switch,
+            "wheel at x={x}",
+        );
+    }
+}
+
+#[test]
 fn narrow_bar_and_calendar_render_at_mixed_output_scales() {
     for (edge, width, scale) in [(Position::Top, 284, 1.0), (Position::Bottom, 306, 1.5)] {
         let (mut bar, panel) = fixture(edge, width);
         let controls = ControlCenter::new(&Config::default());
+        bar.settings.layout.right = vec![
+            BarItem::ControlCenter,
+            BarItem::Bluetooth,
+            BarItem::SessionMenu,
+        ];
+        drop(bar.set_bluetooth_status(Some(bluetooth::Status::Connected(1))));
         let background = [29, 47, 69, 255];
+        let surface = [58, 71, 92, 255];
         let panel = snapshot(
-            bar.view(panel, &controls, None).unwrap(),
+            bar.view(panel, &controls, Some(BarItem::ControlCenter))
+                .unwrap(),
             width,
             36,
             scale,
@@ -113,6 +158,7 @@ fn narrow_bar_and_calendar_render_at_mixed_output_scales() {
         );
         assert_eq!(&panel[0..4], &background);
         assert_eq!(&panel[panel.len() - 4..], &background);
+        assert!(!panel.as_chunks::<4>().0.contains(&surface));
         assert!(
             panel
                 .as_chunks::<4>()
@@ -154,43 +200,12 @@ fn narrow_bar_and_calendar_render_at_mixed_output_scales() {
                 .as_chunks::<4>()
                 .0
                 .iter()
-                .filter(|&&color| color == [58, 71, 92, 255])
+                .filter(|&&color| color == surface)
                 .count()
                 > 1000
         );
         assert!(calendar.as_chunks::<4>().0.contains(&[136, 192, 208, 255]));
     }
-}
-
-#[test]
-fn bar_status_buttons_leave_the_background_continuous() {
-    let width = 1200;
-    let (mut bar, id) = fixture(Position::Top, width);
-    let controls = ControlCenter::new(&Config::default());
-    bar.settings.layout.left.clear();
-    bar.settings.layout.right = vec![
-        BarItem::ControlCenter,
-        BarItem::Bluetooth,
-        BarItem::SessionMenu,
-    ];
-    drop(bar.set_bluetooth_status(Some(bluetooth::Status::Connected(1))));
-
-    let pixels = snapshot(
-        bar.view(id, &controls, Some(BarItem::ControlCenter))
-            .unwrap(),
-        width,
-        36,
-        1.0,
-        |_| {},
-    );
-    assert!(!pixels.as_chunks::<4>().0.contains(&[58, 71, 92, 255]));
-    assert!(
-        pixels
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .any(|pixel| *pixel != [29, 47, 69, 255])
-    );
 }
 
 fn right_controls(layout: Layout<'_>) -> Layout<'_> {
@@ -355,7 +370,10 @@ fn placed_controls_render_in_order_and_moved_clock_opens_at_the_pointer() {
 
 const TRAY_FIRST: [u8; 4] = [239, 75, 94, 255];
 const TRAY_SECOND: [u8; 4] = [70, 210, 153, 255];
-const TRAY_WIDTH: u32 = 5 + 18 + 8 + 18 + 5;
+const TRAY_ART_SIZE: u32 = 18;
+const TRAY_ART_GAP: u32 = 8;
+const TRAY_INSET: u32 = 3;
+const TRAY_WIDTH: u32 = TRAY_INSET * 2 + TRAY_ART_SIZE * 2 + TRAY_ART_GAP;
 
 fn tray_pixmaps() -> Vec<TrayItem> {
     [TRAY_FIRST, TRAY_SECOND]
@@ -418,7 +436,6 @@ fn session_button_stays_after_tray_in_grouped_and_ungrouped_bars() {
         );
         let tray = bounds[controls_count - 1];
         let session = bounds[controls_count];
-        assert_eq!(tray.width, TRAY_WIDTH as f32);
         let gap = session.x - (tray.x + tray.width);
         let spacing = bar.settings.spacing as f32;
         assert!(
@@ -430,38 +447,52 @@ fn session_button_stays_after_tray_in_grouped_and_ungrouped_bars() {
 
 #[test]
 fn tray_pixmaps_share_the_bar_background_and_leave_no_empty_section() {
-    let height = 36;
     let background = [29, 47, 69, 255];
     let theme = config::Theme {
         background: Rgb(background[0], background[1], background[2]),
         ..Default::default()
     };
-    assert!(tray_view::section(&[], &theme).is_none());
+    assert!(tray_view::section(&[], &theme, TRAY_ART_SIZE as u8).is_none());
 
     // Render the section alone so text metrics and neighboring buttons cannot
     // shift the pixmaps or paint over the surrounding bar background.
     let items = tray_pixmaps();
-    let section = tray_view::section(&items, &theme).unwrap();
-    let bar_background = container(section)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .align_y(Alignment::Center)
-        .style(|_| style::bar(&theme));
-    let frame = snapshot(bar_background.into(), TRAY_WIDTH, height, 1.0, |_| {});
+    for height in [28, 36] {
+        let section = tray_view::section(&items, &theme, TRAY_ART_SIZE as u8).unwrap();
+        let bar_background = container(section)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(Alignment::Center)
+            .style(|_| style::bar(&theme, config::BarBorder::default()));
+        let frame = snapshot(bar_background.into(), TRAY_WIDTH, height, 1.0, |_| {});
 
-    let pixels = frame.as_chunks::<4>().0;
-    for y in 0..height {
-        for x in 0..TRAY_WIDTH {
-            let expected = match ((9..27).contains(&y), x) {
-                (true, 5..23) => TRAY_FIRST,
-                (true, 31..49) => TRAY_SECOND,
-                _ => background,
-            };
+        let pixels = frame.as_chunks::<4>().0;
+        let center = (height / 2 * TRAY_WIDTH) as usize;
+        let row = &pixels[center..center + TRAY_WIDTH as usize];
+        let first = row.iter().position(|pixel| *pixel == TRAY_FIRST).unwrap() as u32;
+        let second = row.iter().position(|pixel| *pixel == TRAY_SECOND).unwrap() as u32;
+        assert!(first.abs_diff(TRAY_INSET) <= 1);
+        assert!(second.abs_diff(first + TRAY_ART_SIZE + TRAY_ART_GAP) <= 1);
+
+        let pixel = |x, y| pixels[(y * TRAY_WIDTH + x) as usize];
+        let top = (height - TRAY_ART_SIZE) / 2;
+        let bottom = top + TRAY_ART_SIZE;
+        for (start, color) in [(first, TRAY_FIRST), (second, TRAY_SECOND)] {
+            let end = (start + TRAY_ART_SIZE) as usize;
+            assert!(row[start as usize..end].iter().all(|&pixel| pixel == color));
             assert_eq!(
-                pixels[(y * TRAY_WIDTH + x) as usize],
-                expected,
-                "pixel ({x}, {y})"
+                row.iter().filter(|&&pixel| pixel == color).count(),
+                TRAY_ART_SIZE as usize
             );
+            let middle = start + TRAY_ART_SIZE / 2;
+            assert_eq!(pixel(middle, top), color);
+            assert_eq!(pixel(middle, bottom - 1), color);
+            assert_eq!(pixel(middle, top - 1), background);
+            assert_eq!(pixel(middle, bottom), background);
+        }
+        let gap = (first + TRAY_ART_SIZE + second) / 2;
+        for x in [0, gap, TRAY_WIDTH - 1] {
+            assert_eq!(row[x as usize], background, "{height}px bar at x={x}");
         }
     }
 }

@@ -17,7 +17,7 @@ use tokio::io::unix::AsyncFd;
 
 use crate::local_fd;
 
-use super::{Clock, Theme, presets, read_main};
+use super::{BarBorder, BarTray, Clock, Theme, presets, read_main};
 
 pub(super) const MAX_CONFIG_BYTES: usize = 256 * 1024;
 
@@ -27,6 +27,8 @@ pub(crate) struct LiveConfig {
     pub clock: Clock,
     pub bar_padding: u16,
     pub bar_spacing: u32,
+    pub bar_border: BarBorder,
+    pub bar_tray: BarTray,
 }
 
 pub(super) fn read_source(path: &Path, follow: bool) -> io::Result<Option<(String, Metadata)>> {
@@ -150,6 +152,8 @@ async fn read_live(
             clock: config.bar.clock,
             bar_padding: config.bar.padding,
             bar_spacing: config.bar.spacing,
+            bar_border: config.bar.border,
+            bar_tray: config.bar.tray,
         })),
         theme_watch,
     )

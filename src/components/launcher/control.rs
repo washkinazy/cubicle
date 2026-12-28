@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use futures::{SinkExt, Stream};
 use iced::stream;
-use tokio::{sync::mpsc, time::timeout};
+use tokio::{sync::watch, time::timeout};
 use zbus::{
     Connection, Proxy,
     connection::Builder,
@@ -11,25 +11,37 @@ use zbus::{
 
 use crate::config;
 
+use super::Mode;
+
 const NAME: &str = "io.github.washkinazy.Cubicle.Launcher";
 const PATH: &str = "/io/github/washkinazy/Cubicle/Launcher";
 const BUS_TIMEOUT: Duration = Duration::from_secs(2);
 
-struct Control(mpsc::Sender<()>);
+struct Control(watch::Sender<Mode>);
+
+impl Control {
+    fn request(&self, mode: Mode) -> zbus::fdo::Result<()> {
+        self.0
+            .send(mode)
+            .map_err(|_| Error::Failed("Cubicle launcher is unavailable".into()))
+    }
+}
 
 #[zbus::interface(name = "io.github.washkinazy.Cubicle.Launcher")]
 impl Control {
     fn open(&self) -> zbus::fdo::Result<()> {
-        match self.0.try_send(()) {
-            Ok(()) | Err(mpsc::error::TrySendError::Full(_)) => Ok(()),
-            Err(mpsc::error::TrySendError::Closed(_)) => {
-                Err(Error::Failed("Cubicle launcher is unavailable".into()))
-            }
-        }
+        self.request(Mode::Apps)
+    }
+
+    fn open_mode(&self, mode: u8) -> zbus::fdo::Result<()> {
+        self.request(
+            Mode::from_wire(mode)
+                .ok_or_else(|| Error::InvalidArgs("Unknown launcher mode".into()))?,
+        )
     }
 }
 
-async fn connect(sender: mpsc::Sender<()>) -> zbus::Result<Connection> {
+async fn connect(sender: watch::Sender<Mode>) -> zbus::Result<Connection> {
     // Serve the control on its own connection and never displace an owner.
     let connection = Builder::session()
         .method_timeout(BUS_TIMEOUT)
@@ -42,17 +54,21 @@ async fn connect(sender: mpsc::Sender<()>) -> zbus::Result<Connection> {
     Ok(connection)
 }
 
-pub(super) fn watch() -> impl Stream<Item = ()> {
+pub(super) fn watch() -> impl Stream<Item = Mode> {
     stream::channel(1, async move |mut output| {
-        let (sender, mut receiver) = mpsc::channel(1);
+        let (sender, mut receiver) = watch::channel(Mode::Apps);
         let Ok(Ok(connection)) = timeout(BUS_TIMEOUT, connect(sender)).await else {
             return;
         };
         loop {
             tokio::select! {
                 _ = connection.closed() => return,
-                event = receiver.recv() => {
-                    if event.is_none() || output.send(()).await.is_err() {
+                change = receiver.changed() => {
+                    if change.is_err() {
+                        return;
+                    }
+                    let mode = *receiver.borrow_and_update();
+                    if output.send(mode).await.is_err() {
                         return;
                     }
                 }
@@ -61,7 +77,7 @@ pub(super) fn watch() -> impl Stream<Item = ()> {
     })
 }
 
-pub(crate) fn open() -> config::Result<()> {
+pub(crate) fn open(mode: Mode) -> config::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -72,7 +88,11 @@ pub(crate) fn open() -> config::Result<()> {
                 .build()
                 .await?;
             let proxy = Proxy::new(&connection, NAME, PATH, NAME).await?;
-            proxy.call::<_, _, ()>("Open", &()).await
+            if mode == Mode::Apps {
+                proxy.call::<_, _, ()>("Open", &()).await
+            } else {
+                proxy.call::<_, _, ()>("OpenMode", &(mode as u8,)).await
+            }
         })
         .await??;
         Ok(())
@@ -116,7 +136,7 @@ mod tests {
                 .await
                 .unwrap();
             let bus = DBusProxy::new(&client).await.unwrap();
-            let (blocked, _) = mpsc::channel(1);
+            let (blocked, _) = watch::channel(Mode::Apps);
             assert!(matches!(
                 connect(blocked).await,
                 Err(zbus::Error::NameTaken)
@@ -132,7 +152,7 @@ mod tests {
             );
 
             incumbent.release_name(NAME).await.unwrap();
-            let (sender, mut requests) = mpsc::channel(1);
+            let (sender, mut requests) = watch::channel(Mode::Apps);
             let launcher = connect(sender).await.unwrap();
             // Builder waits for the object server before the fake peer owns its name.
             let notification_service = Builder::session()
@@ -160,19 +180,26 @@ mod tests {
                     if matches!(error.as_ref(), Error::UnknownObject(_))),
                 "expected UnknownObject from the notification service, got {rejection:?}",
             );
-            assert!(matches!(
-                requests.try_recv(),
-                Err(mpsc::error::TryRecvError::Empty)
-            ));
+            assert!(!requests.has_changed().unwrap());
 
             let shortcut = Proxy::new(&client, NAME, PATH, NAME).await.unwrap();
+            shortcut
+                .call::<_, _, ()>("OpenMode", &(Mode::Actions as u8,))
+                .await
+                .unwrap();
+            assert_eq!(*requests.borrow_and_update(), Mode::Actions);
             shortcut.call::<_, _, ()>("Open", &()).await.unwrap();
-            shortcut.call::<_, _, ()>("Open", &()).await.unwrap();
-            assert_eq!(requests.try_recv(), Ok(()));
-            assert!(matches!(
-                requests.try_recv(),
-                Err(mpsc::error::TryRecvError::Empty)
-            ));
+            assert_eq!(*requests.borrow_and_update(), Mode::Apps);
+            for mode in [Mode::Actions, Mode::Files] {
+                shortcut
+                    .call::<_, _, ()>("OpenMode", &(mode as u8,))
+                    .await
+                    .unwrap();
+            }
+            let rejection = shortcut.call::<_, _, ()>("OpenMode", &(3_u8,)).await;
+            assert!(matches!(rejection, Err(zbus::Error::FDO(error)) if matches!(*error, Error::InvalidArgs(_))));
+            assert_eq!(*requests.borrow_and_update(), Mode::Files);
+            assert!(!requests.has_changed().unwrap());
             drop(launcher);
         })
         .await

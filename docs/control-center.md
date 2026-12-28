@@ -2,8 +2,10 @@
 
 Select **Controls** in the bar to adjust session settings and access quick audio controls. The dedicated [Audio panel](audio.md) is available from the speaker button. If the Audio module is disabled, the Controls button shows speaker volume and microphone mute status when available. The popover opens below a top bar or above a bottom bar. Click outside it or press Escape to dismiss it.
 
-- **Output** changes volume in five-point steps and toggles output mute. Volume changes preserve channel balance and stop increasing when a channel reaches 100%.
-- **Microphone** toggles mute for the default input device.
+- **Wi-Fi** switches the wireless radio on or off when NetworkManager reports a supported adapter. Use **Networks** to manage connections.
+- **Bluetooth** switches the selected adapter on or off. Use **Devices** to manage pairing and connections.
+- **Volume** sets output level with a slider and provides a mute button. Changes preserve channel balance and stop increasing when a channel reaches 100%.
+- **Microphone** adjusts gain when the default input reports a level and provides a mute control.
 - **Do Not Disturb** controls the built-in notification service. Quiet notifications are still recorded in history.
 - **Keep Awake** pauses inactivity handling until you turn it off or the configured timed preset expires.
 - **Night Light** switches display warmth on or off. **Automatic** returns to the configured schedule. A separate bar icon appears while you have explicitly switched it off. [Night Light keybind](display.md#pause-or-resume-from-a-keybind)
@@ -12,7 +14,7 @@ The [Session menu](session.md) has its own button after the tray and reuses the 
 
 The separate [Bluetooth panel](bluetooth.md) opens from the Bluetooth status icon when a BlueZ adapter is available.
 
-The popover links to **Clipboard** and **Notifications** when enabled. Audio needs `pactl` and a PulseAudio-compatible server. Cubicle shares its audio observer with the OSD. This keeps the popover current when you use a media key or another audio tool. Session switches use the same services as their dedicated panels and need those services enabled and supported.
+The popover links to **Wallpaper** and, when enabled, **Clipboard** and **Notifications**. Audio needs `pactl` and a PulseAudio-compatible server. Cubicle shares its audio observer with the OSD. This keeps the popover current when you use a media key or another audio tool. Session switches use the same services as their dedicated panels and need those services enabled and supported.
 
 Audio controls check the displayed device and state again before sending a command to that device. If the check finds a change, retry with the refreshed control.
 

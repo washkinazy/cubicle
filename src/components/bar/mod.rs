@@ -4,10 +4,11 @@ mod keep_awake;
 mod night_light_view;
 mod tray_menu;
 mod tray_view;
+mod workspace_scroll;
 
 use std::{
     collections::BTreeSet,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use iced::futures::{SinkExt, Stream};
@@ -16,7 +17,7 @@ use iced::{
     Alignment, Element, Length, Size, Subscription, Task, alignment, event,
     keyboard::{self, Key, key::Named},
     mouse, touch,
-    widget::{Row, button, container, mouse_area, row, rule, scrollable, text},
+    widget::{Row, button, container, mouse_area, row, rule, scrollable},
     window::{self, Id},
 };
 use iced_exwlshell::{
@@ -82,6 +83,7 @@ pub(crate) enum Message {
     Tick,
     Workspace(compositor::Update),
     Switch(Target),
+    ScrollWorkspaces(mouse::ScrollDelta),
     TrayUpdated(TrayUpdate),
     TrayMenuLoaded(u64, i32, Result<Vec<MenuEntry>, String>),
     TrayMenuEntry(i32),
@@ -156,6 +158,7 @@ pub(crate) struct Bar {
     panel_width: f32,
     panel_output: Option<String>,
     workspaces: Vec<Workspace>,
+    workspace_scroll: workspace_scroll::Scroll,
     connection: Option<Connection>,
     now: Option<LocalTime>,
     calendar: Option<(Id, Month)>,
@@ -188,6 +191,7 @@ impl Bar {
             outputs: BTreeSet::new(),
             panel_width: 0.0,
             workspaces: Vec::new(),
+            workspace_scroll: workspace_scroll::Scroll::default(),
             connection: None,
             now: LocalTime::now(),
             calendar: None,
@@ -276,7 +280,11 @@ impl Bar {
 
     pub fn output_changed(&mut self, id: Id, output: Option<String>) {
         if self.panel == Panel::Open(id) {
-            self.panel_output = output.or_else(|| self.settings.output.clone());
+            let output = output.or_else(|| self.settings.output.clone());
+            if self.panel_output != output {
+                self.workspace_scroll = workspace_scroll::Scroll::default();
+                self.panel_output = output;
+            }
         }
     }
 
@@ -331,6 +339,7 @@ impl Bar {
             self.panel = Panel::Absent;
             self.panel_width = 0.0;
             self.panel_output = self.settings.output.clone();
+            self.workspace_scroll = workspace_scroll::Scroll::default();
             let calendar = self.calendar.take().map(|(id, _)| id);
             let menu = self.take_tray_menu();
             return Some(Task::batch([
@@ -357,6 +366,8 @@ impl Bar {
         self.settings.clock = config.clock.clone();
         self.settings.padding = config.bar_padding;
         self.settings.spacing = config.bar_spacing;
+        self.settings.border = config.bar_border;
+        self.settings.tray = config.bar_tray;
         self.now = LocalTime::now();
     }
 
@@ -482,18 +493,19 @@ impl Bar {
             Message::Workspace(compositor::Update::Unavailable) => {
                 self.connection = None;
                 self.workspaces.clear();
+                self.workspace_scroll = workspace_scroll::Scroll::default();
             }
             Message::Switch(target) => {
-                if let Some(connection) = self.connection.clone() {
-                    return Action::Task(Task::perform(
-                        async move {
-                            connection
-                                .activate(target)
-                                .await
-                                .map_err(|err| err.to_string())
-                        },
-                        Message::OperationDone,
-                    ));
+                self.workspace_scroll = workspace_scroll::Scroll::default();
+                return self.switch_workspace(target);
+            }
+            Message::ScrollWorkspaces(delta) => {
+                if self.connection.is_some()
+                    && let Some(direction) = self.workspace_scroll.step(delta, Instant::now())
+                    && let Some(target) =
+                        workspace_scroll::adjacent(self.visible_workspaces(), direction)
+                {
+                    return self.switch_workspace(target);
                 }
             }
             Message::TrayUpdated(update) => return Action::Task(self.update_tray(update)),
@@ -675,7 +687,7 @@ impl Bar {
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_y(Alignment::Center)
-                .style(move |_| style::bar(theme)),
+                .style(move |_| style::bar(theme, bar.border)),
             )
             .on_move(|point| Message::HoverCursor(point.x))
             .on_exit(Message::HideHover)
@@ -751,14 +763,12 @@ impl Bar {
             Clock => Some(match self.now {
                 Some(now) => hover::area(
                     HoverTarget::Calendar,
-                    button(text(now.label(&self.settings.clock)).size(fonts::standard_size(14)))
+                    button(fonts::bar_text(now.label(&self.settings.clock)))
                         .style(style::bar_control(theme, self.calendar.is_some()))
-                        .padding([4, 10])
+                        .padding([2, 10])
                         .on_press(Message::ShowCalendar),
                 ),
-                None => text("Clock unavailable")
-                    .size(fonts::standard_size(14))
-                    .into(),
+                None => fonts::bar_text("Clock unavailable").into(),
             }),
             ControlCenter => Some(self.grouped_controls(controls, open)),
             Audio => controls.separate_audio_visible().then(|| {
@@ -771,7 +781,7 @@ impl Bar {
                     ))
                     .on_press(Message::OpenAudio)
                     .style(style::bar_control(theme, open))
-                    .padding([4, 8]),
+                    .padding(style::BAR_CONTROL_PADDING),
                 )
             }),
             Bluetooth => self
@@ -788,9 +798,14 @@ impl Bar {
                     theme,
                 ))
             }
-            SystemTray if !self.tray_items.is_empty() => {
-                Some(Row::with_children(tray_view::section(&self.tray_items, theme)).into())
-            }
+            SystemTray if !self.tray_items.is_empty() => Some(
+                Row::with_children(tray_view::section(
+                    &self.tray_items,
+                    theme,
+                    self.settings.tray.icon_size,
+                ))
+                .into(),
+            ),
             SessionMenu => Some(bar_button(
                 HoverTarget::Session,
                 fonts::Icon::Power,
@@ -839,30 +854,50 @@ impl Bar {
         }
     }
 
+    fn switch_workspace(&self, target: Target) -> Action {
+        let Some(connection) = self.connection.clone() else {
+            return Action::None;
+        };
+        Action::Task(Task::perform(
+            async move {
+                connection
+                    .activate(target)
+                    .await
+                    .map_err(|err| err.to_string())
+            },
+            Message::OperationDone,
+        ))
+    }
+
+    fn visible_workspaces(&self) -> impl Iterator<Item = &Workspace> + Clone {
+        self.workspaces.iter().filter(|workspace| {
+            self.panel_output
+                .as_ref()
+                .is_none_or(|output| workspace.output.as_ref() == Some(output))
+        })
+    }
+
     fn workspaces_view(&self) -> Option<Element<'_, Message>> {
         let theme = &self.theme;
         let mut buttons = self
-            .workspaces
-            .iter()
-            .filter(|workspace| {
-                self.panel_output
-                    .as_ref()
-                    .is_none_or(|output| workspace.output.as_ref() == Some(output))
-            })
+            .visible_workspaces()
             .map(|workspace| {
-                button(text(&workspace.label).size(fonts::standard_size(13)))
+                button(fonts::bar_text(workspace.label.as_str()))
                     .on_press(Message::Switch(workspace.target.clone()))
                     .style(style::workspace(theme, workspace.active))
-                    .padding([4, 8])
+                    .padding([2, 8])
                     .into()
             })
             .peekable();
         buttons.peek()?;
         Some(
-            Row::with_children(buttons)
-                .align_y(Alignment::Center)
-                .spacing(self.settings.spacing)
-                .into(),
+            mouse_area(
+                Row::with_children(buttons)
+                    .align_y(Alignment::Center)
+                    .spacing(self.settings.spacing),
+            )
+            .on_scroll(Message::ScrollWorkspaces)
+            .into(),
         )
     }
 
@@ -878,7 +913,7 @@ impl Bar {
             button(controls.bar_indicator())
                 .on_press(Message::OpenControlCenter)
                 .style(style::bar_control(theme, open))
-                .padding([4, 8]),
+                .padding(style::BAR_CONTROL_PADDING),
         )]
         .extend(
             self.night_light_status
@@ -911,10 +946,10 @@ fn bar_button<'a>(
 ) -> Element<'a, Message> {
     hover::area(
         hover,
-        button(fonts::glyph(icon, label, 14))
+        button(fonts::bar_glyph(icon, label))
             .on_press(message)
             .style(style::bar_control(theme, active))
-            .padding([4, 8]),
+            .padding(style::BAR_CONTROL_PADDING),
     )
 }
 
@@ -931,12 +966,12 @@ fn bluetooth_button(
     };
     hover::area(
         HoverTarget::Bluetooth,
-        button(fonts::glyph(icon, "Bluetooth", 14))
+        button(fonts::bar_glyph(icon, "Bluetooth"))
             .style(style::bar_control(
                 theme,
                 open || matches!(status, Status::Connected(_)),
             ))
-            .padding([4, 8])
+            .padding(style::BAR_CONTROL_PADDING)
             .on_press(Message::OpenBluetooth),
     )
 }

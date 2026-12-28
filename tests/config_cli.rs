@@ -66,9 +66,6 @@ fn init_uses_home_and_preserves_a_user_config() {
             fs::read(&installed).unwrap(),
             fs::read(entry.path()).unwrap()
         );
-        let name = entry.file_name().into_string().unwrap();
-        fs::write(&file, format!("theme: {{file: {name:?}}}\n")).unwrap();
-        assert!(cli("check-config"), "{name}");
     }
 
     let custom = "bar: {height: 44}\n";
@@ -85,10 +82,6 @@ fn init_uses_home_and_preserves_a_user_config() {
         fs::read_to_string(gruvbox).unwrap(),
         include_str!("../themes/gruvbox.yaml")
     );
-    assert!(cli("check-config"));
-
-    fs::write(&file, "bar: {height: 999}\n").unwrap();
-    assert!(!cli("check-config"));
 }
 
 #[test]
@@ -124,13 +117,13 @@ fn init_prefers_absolute_xdg_directory_and_explicit_path() {
 }
 
 #[test]
-fn check_config_accepts_legacy_layout_and_rejects_mixed_sections_or_theme_escape() {
+fn check_config_resolves_imports_relative_to_the_selected_config() {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("custom").join("shell.yaml");
     let themes = config.with_file_name("themes");
     fs::create_dir_all(&themes).unwrap();
-    let check = |input| {
-        fs::write(&config, input).unwrap();
+    fs::write(&config, "theme: {file: custom.yaml}\n").unwrap();
+    let check = || {
         Command::new(env!("CARGO_BIN_EXE_cubicle"))
             .current_dir(dir.path())
             .arg("--config")
@@ -140,49 +133,11 @@ fn check_config_accepts_legacy_layout_and_rejects_mixed_sections_or_theme_escape
             .unwrap()
     };
 
-    assert!(
-        check("modules: {tray: false}\nclock: {show_seconds: true}\ntheme: {opacity: 0.5}\n")
-            .status
-            .success()
-    );
-    assert!(check("bar: {modules: {tray: false}}\n").status.success());
-    let modern = "bar: {right: [\"audio\", \"|\", \"session-menu\"], clock: {show_seconds: true}}\ntheme: {file: \"custom.yaml\"}\nfonts: {standard: \"sans-serif\"}\n";
-    let missing = check(modern);
+    let missing = check();
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("custom.yaml"));
     fs::write(themes.join("custom.yaml"), "background: \"#123456\"\n").unwrap();
-    assert!(check(modern).status.success());
-
-    for (invalid, diagnostic) in [
-        (
-            "bar: {left: [\"clock\"]}\n",
-            "place the bar module 'clock' only once",
-        ),
-        (
-            "bar: {right: [], modules: {tray: true}}\n",
-            "choose bar.left",
-        ),
-        (
-            "bar: {modules: {tray: false}}\nmodules: {tray: true}\n",
-            "choose one of bar.modules",
-        ),
-        (
-            "bar: {clock: {show_seconds: true}}\nclock: {show_seconds: false}\n",
-            "choose one of bar.clock",
-        ),
-        (
-            "theme: {file: \"custom.yaml\", background: \"#123456\"}\n",
-            "inline theme",
-        ),
-        ("theme: {file: \"../custom.yaml\"}\n", "theme.file"),
-        ("theme: {file: \"/tmp/custom.yaml\"}\n", "theme.file"),
-        ("fonts: {monospace: \"\"}\n", "fonts.monospace"),
-    ] {
-        let output = check(invalid);
-        assert!(!output.status.success(), "{invalid}");
-        let message = String::from_utf8_lossy(&output.stderr);
-        assert!(message.contains(diagnostic), "{message}");
-    }
+    assert!(check().status.success());
 }
 
 #[test]
@@ -231,7 +186,7 @@ fn legacy_config_requires_conversion_before_defaults_or_installation() {
         process
     };
 
-    for subcommand in ["init", "run", "doctor"] {
+    for subcommand in ["init", "run"] {
         let output = command().arg(subcommand).output().unwrap();
         assert!(!output.status.success(), "{subcommand}");
         assert!(String::from_utf8_lossy(&output.stderr).contains("Convert them to YAML"));

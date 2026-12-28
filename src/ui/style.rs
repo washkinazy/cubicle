@@ -1,12 +1,14 @@
 use iced::{
-    Background, Color, Theme,
-    widget::{button, container},
+    Background, Border, Color, Pixels, Theme,
+    widget::{button, container, scrollable},
 };
 
-use crate::config::{Rgb, Theme as ThemeConfig, background_alpha};
+use crate::config::{BarBorder, Rgb, Theme as ThemeConfig, background_alpha};
 
 pub(super) const ACCENT_TINT: f32 = 0.19;
 pub(super) const ACTIVE_ACCENT_ALPHA: f32 = 0.82;
+pub(crate) const BAR_ICON_SLOT: Pixels = Pixels(24.0);
+pub(crate) const BAR_CONTROL_PADDING: [u16; 2] = [2, 2];
 
 pub fn color(Rgb(red, green, blue): Rgb) -> Color {
     Color::from_rgb8(red, green, blue)
@@ -20,37 +22,78 @@ fn surface(config: &ThemeConfig, fill: Rgb, transparency: u8) -> container::Styl
         .color(color(config.foreground))
 }
 
-pub fn bar(config: &ThemeConfig) -> container::Style {
-    surface(config, config.background, config.transparency.bar)
+pub(crate) fn bar(config: &ThemeConfig, border: BarBorder) -> container::Style {
+    surface(config, config.background, config.transparency.bar).border(
+        Border::default()
+            .width(u32::from(border.width))
+            .color(color(border.color.unwrap_or(config.accent))),
+    )
+}
+
+fn framed_surface(config: &ThemeConfig, fill: Rgb, transparency: u8) -> container::Style {
+    surface(config, fill, transparency)
+        .border(Border::default().width(1).color(color(config.accent)))
 }
 
 pub fn panel_backdrop(config: &ThemeConfig) -> container::Style {
-    surface(config, config.background, config.transparency.panels)
+    framed_surface(config, config.background, config.transparency.panels)
 }
 
 pub fn panel(config: &ThemeConfig) -> container::Style {
-    surface(config, config.surface, config.transparency.panels)
-}
-
-pub fn panel_card(config: &ThemeConfig) -> container::Style {
-    panel(config).border(iced::border::rounded(config.radius))
+    framed_surface(config, config.surface, config.transparency.panels)
 }
 
 pub fn notification_toast(config: &ThemeConfig) -> container::Style {
-    surface(config, config.surface, config.transparency.notifications)
-        .border(iced::border::rounded(config.radius))
+    framed_surface(config, config.surface, config.transparency.notifications)
 }
 
 pub fn notification_history(config: &ThemeConfig) -> container::Style {
-    surface(config, config.background, config.transparency.notifications)
+    framed_surface(config, config.background, config.transparency.notifications)
 }
 
 pub fn osd(config: &ThemeConfig) -> container::Style {
-    surface(config, config.surface, config.transparency.osd)
+    framed_surface(config, config.surface, config.transparency.osd)
 }
 
 pub fn card(config: &ThemeConfig) -> container::Style {
     surface(config, config.surface, 0).border(iced::border::rounded(config.radius))
+}
+
+pub fn panel_scrollbar() -> scrollable::Direction {
+    scrollable::Direction::Vertical(
+        scrollable::Scrollbar::new()
+            .width(8)
+            .scroller_width(4)
+            .spacing(6),
+    )
+}
+
+pub fn panel_scroll(
+    config: &ThemeConfig,
+) -> impl Fn(&Theme, scrollable::Status) -> scrollable::Style + '_ {
+    move |theme, status| {
+        let active = matches!(
+            status,
+            scrollable::Status::Hovered {
+                is_vertical_scrollbar_hovered: true,
+                ..
+            } | scrollable::Status::Dragged {
+                is_vertical_scrollbar_dragged: true,
+                ..
+            }
+        );
+        let mut style = scrollable::default(theme, status);
+        style.vertical_rail.background = None;
+        style.vertical_rail.border = iced::Border::default();
+        style.vertical_rail.scroller.background = if active {
+            color(config.accent)
+        } else {
+            color(config.muted).scale_alpha(0.58)
+        }
+        .into();
+        style.vertical_rail.scroller.border = iced::border::rounded(2);
+        style
+    }
 }
 
 pub fn bar_control(
@@ -120,10 +163,11 @@ mod tests {
     use button::Status;
 
     #[test]
-    fn surface_transparency_does_not_change_foreground_or_inner_cards() {
+    fn surfaces_keep_their_foreground_and_frame_at_configured_transparency() {
         use crate::config::Transparency;
 
         let config = ThemeConfig {
+            radius: 8,
             transparency: Transparency {
                 bar: 50,
                 osd: 100,
@@ -132,22 +176,35 @@ mod tests {
             },
             ..Default::default()
         };
-        for (style, alpha) in [
-            (bar(&config), 0.50),
-            (osd(&config), 0.0),
-            (notification_toast(&config), 0.75),
-            (notification_history(&config), 0.75),
-            (panel(&config), 0.25),
-            (panel_backdrop(&config), 0.25),
-            (panel_card(&config), 0.25),
-            (card(&config), 1.0),
+        let frame = Border::default().width(1).color(color(config.accent));
+        for (style, alpha, framed) in [
+            (bar(&config, BarBorder::default()), 0.50, false),
+            (osd(&config), 0.0, true),
+            (notification_toast(&config), 0.75, true),
+            (notification_history(&config), 0.75, true),
+            (panel(&config), 0.25, true),
+            (panel_backdrop(&config), 0.25, true),
+            (card(&config), 1.0, false),
         ] {
             let Some(Background::Color(background)) = style.background else {
                 panic!("expected a solid surface color");
             };
             assert_eq!(background.a, alpha);
             assert_eq!(style.text_color, Some(color(config.foreground)));
+            if framed {
+                assert_eq!(style.border, frame);
+            } else {
+                assert_eq!(style.border.width, 0.0);
+            }
         }
+        let custom = BarBorder {
+            width: 2,
+            color: Some(Rgb(17, 34, 51)),
+        };
+        assert_eq!(
+            bar(&config, custom).border,
+            Border::default().width(2).color(color(Rgb(17, 34, 51)))
+        );
     }
 
     #[test]

@@ -1,12 +1,14 @@
 # Launcher
 
-Use **Launcher** where placed in the bar or run `cubicle launcher` from a compositor shortcut. The shortcut uses Cubicle's own session D-Bus endpoint. The bar works in sessions without a D-Bus connection.
+Bind each command to its own compositor shortcut. The launcher opens centered on the active output with the search field focused. Shortcuts use Cubicle's session D-Bus endpoint. The optional `launcher` bar module opens Apps directly.
 
-- **Actions** shows available Cubicle controls and panels.
-- **Apps** searches applications installed in the standard XDG data directories. App titles follow the session locale. Cubicle uses `gio launch` to open the selected desktop entry.
-- **Files** searches file and directory names only after you enter two characters. Cubicle searches the configured directories or your home if no directories are configured. It skips hidden entries, symbolic links and other filesystems. Each search has a time, depth and result limit. Cubicle uses `gio open` to open the selection with your desktop's default handler.
+| Command | Searches |
+| --- | --- |
+| `cubicle launcher` | Apps installed in the standard XDG data directories. Titles follow the session locale. App rows show installed SVG or PNG icons from icon themes and pixmaps, with a generic icon when artwork is unavailable. Cubicle opens apps using `gio launch`. |
+| `cubicle launcher --actions` | Cubicle controls and panels. |
+| `cubicle launcher --files` | File and directory names under configured folders or your home, starting after two characters. Search skips hidden entries, symbolic links, and other filesystems. Cubicle opens selections using `gio open`. |
 
-Use the arrow keys to select a result, Enter to open it, and Escape to dismiss the launcher. **Ctrl+1**, **Ctrl+2**, and **Ctrl+3** switch between Actions, Apps, and Files. All tabs and results also accept clicks. The search starts fresh when you reopen the launcher.
+Use Up and Down to select a result, Enter or a click to open it, and Escape to dismiss. A different shortcut switches search modes and clears the query. Opening the same mode while it is visible refocuses the search and keeps the query. Each file search has a time, depth, and result limit.
 
 ```yaml
 launcher: {}

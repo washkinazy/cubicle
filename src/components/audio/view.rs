@@ -25,21 +25,17 @@ pub(crate) fn indicator<'a, Message: 'a>(
         let volume = &output.state;
         let icon = fonts::Icon::speaker(volume.percent, volume.muted);
         let label = if volume.muted { "Muted" } else { "Vol" };
-        let speaker = row![fonts::glyph(icon, label, 14)];
+        let speaker = row![fonts::bar_glyph(icon, label)];
         if volume.muted {
             speaker
         } else {
-            speaker.push(
-                text(format!("{}%", volume.percent))
-                    .font(fonts::monospace())
-                    .size(fonts::monospace_size(13)),
-            )
+            speaker.push(fonts::bar_text(format!("{}%", volume.percent)))
         }
     } else {
-        row![fonts::glyph(fallback, fallback_label, 14)]
+        row![fonts::bar_glyph(fallback, fallback_label)]
     };
     if snapshot.microphone.as_ref().is_some_and(|mic| mic.state) {
-        content = content.push(fonts::glyph(fonts::Icon::MicrophoneMuted, "Mic muted", 14));
+        content = content.push(fonts::bar_glyph(fonts::Icon::MicrophoneMuted, "Mic muted"));
     }
     content.spacing(5).align_y(Alignment::Center)
 }

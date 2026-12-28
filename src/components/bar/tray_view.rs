@@ -1,7 +1,7 @@
 use ::image as _;
 use iced::{
     Alignment, Element,
-    widget::{Row, button, container, image, mouse_area, svg, text},
+    widget::{Row, button, container, image, mouse_area, svg},
 }; // Enable PNG decoding for the image widget without the other codecs.
 
 use crate::{
@@ -24,18 +24,15 @@ enum Icon {
     Svg(svg::Handle),
 }
 
-const ICON_SIZE: u32 = 18;
-const HIT_PADDING: u16 = 3;
-const ICON_GAP: u16 = 8;
-const SECTION_INSET: u16 = 5;
-
-pub(super) fn section<'a>(items: &'a [TrayItem], theme: &'a Theme) -> Option<Element<'a, Message>> {
+pub(super) fn section<'a>(
+    items: &'a [TrayItem],
+    theme: &'a Theme,
+    icon_size: u8,
+) -> Option<Element<'a, Message>> {
     (!items.is_empty()).then(|| {
-        let icons = Row::with_children(items.iter().map(|item| item.view(theme)))
+        Row::with_children(items.iter().map(|item| item.view(theme, icon_size)))
             .align_y(Alignment::Center)
-            .spacing(u32::from(ICON_GAP - HIT_PADDING * 2));
-        container(icons)
-            .padding([0, SECTION_INSET - HIT_PADDING])
+            .spacing(2)
             .into()
     })
 }
@@ -64,16 +61,15 @@ impl TrayItem {
         Self { metadata, icon }
     }
 
-    fn view<'a>(&'a self, theme: &'a Theme) -> Element<'a, Message> {
+    fn view<'a>(&'a self, theme: &'a Theme, icon_size: u8) -> Element<'a, Message> {
+        let icon_size = u32::from(icon_size);
         let content: Element<'_, _> = match &self.icon {
             Some(Icon::Image(icon)) => image(icon.clone())
-                .width(ICON_SIZE)
-                .height(ICON_SIZE)
+                .width(icon_size)
+                .height(icon_size)
                 .into(),
-            Some(Icon::Svg(icon)) => svg(icon.clone()).width(ICON_SIZE).height(ICON_SIZE).into(),
-            None => container(text("•").size(fonts::standard_size(14)))
-                .center_x(ICON_SIZE)
-                .into(),
+            Some(Icon::Svg(icon)) => svg(icon.clone()).width(icon_size).height(icon_size).into(),
+            None => fonts::bar_text("•").into(),
         };
 
         let action = |action| Message::TrayAction(self.metadata.address.clone(), action);
@@ -83,12 +79,12 @@ impl TrayItem {
             Action::Activate
         };
         let foreground = style::color(theme.foreground);
-        let item = button(content)
+        let item = button(container(content).center(style::BAR_ICON_SLOT))
             .style(move |_, _| button::Style {
                 text_color: foreground,
                 ..button::Style::default()
             })
-            .padding(HIT_PADDING)
+            .padding([style::BAR_CONTROL_PADDING[0], 0])
             .on_press(action(primary));
         mouse_area(item)
             .on_right_release(action(Action::ContextMenu))

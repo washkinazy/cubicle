@@ -56,7 +56,7 @@ impl Default for BarLayout {
     fn default() -> Self {
         use BarItem::*;
         Self {
-            left: vec![Launcher, Workspaces],
+            left: vec![Workspaces],
             middle: vec![Clock],
             right: vec![
                 ControlCenter,

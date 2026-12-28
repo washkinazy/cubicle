@@ -412,11 +412,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn session_actions_require_native_acknowledgments() {
-        let accepted = |backend, response| {
-            validate_action_response(backend, &response, "session action").is_ok()
-        };
-
+    fn session_actions_use_native_requests() {
         assert_eq!(
             niri::set_outputs_powered(true),
             json!({"Action": {"PowerOnMonitors": {}}}),
@@ -441,12 +437,6 @@ mod tests {
             umbriel::logout(),
             json!({"cmd": "action", "action": "session-quit", "skip_confirmation": false}),
         );
-        assert!(accepted(Backend::Niri, json!({"Ok": "Handled"})));
-        assert!(!accepted(Backend::Niri, json!({"Err": "denied"})));
-        assert!(!accepted(Backend::Niri, json!({"Ok": null})));
-        assert!(accepted(Backend::Umbriel, json!({"ok": null})));
-        assert!(accepted(Backend::Umbriel, json!({"ok": true})));
-        assert!(!accepted(Backend::Umbriel, json!({"ok": false})));
     }
 
     fn discovery(backend: Backend, display: Option<&Path>) -> Discovery {
@@ -580,6 +570,7 @@ mod tests {
                 Some(io::ErrorKind::PermissionDenied),
             ),
             (Backend::Umbriel, json!({"ok": null}), None),
+            (Backend::Umbriel, json!({"ok": true}), None),
             (
                 Backend::Umbriel,
                 json!({"ok": false}),

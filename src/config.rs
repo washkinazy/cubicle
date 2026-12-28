@@ -50,7 +50,7 @@ struct ConfigFile {
     lock_screen: LockScreen,
     night_light: NightLight,
     theme: presets::Selection,
-    fonts: Fonts,
+    fonts: FontsFile,
     clipboard: Clipboard,
     launcher: Launcher,
 }
@@ -79,6 +79,8 @@ pub struct Bar {
     pub reserve_space: bool,
     pub padding: u16,
     pub spacing: u32,
+    pub(crate) border: BarBorder,
+    pub(crate) tray: BarTray,
     pub output: Option<String>,
     pub layout: BarLayout,
     pub clock: Clock,
@@ -92,10 +94,31 @@ impl Default for Bar {
             reserve_space: true,
             padding: 8,
             spacing: 6,
+            border: BarBorder::default(),
+            tray: BarTray::default(),
             output: None,
             layout: BarLayout::default(),
             clock: Clock::default(),
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct BarBorder {
+    pub width: u8,
+    pub color: Option<Rgb>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct BarTray {
+    pub icon_size: u8,
+}
+
+impl Default for BarTray {
+    fn default() -> Self {
+        Self { icon_size: 18 }
     }
 }
 
@@ -107,6 +130,8 @@ struct BarFile {
     reserve_space: bool,
     padding: u16,
     spacing: u32,
+    border: BarBorder,
+    tray: BarTray,
     output: Option<String>,
     left: Option<Vec<BarItem>>,
     middle: Option<Vec<BarItem>>,
@@ -124,6 +149,8 @@ impl Default for BarFile {
             reserve_space: defaults.reserve_space,
             padding: defaults.padding,
             spacing: defaults.spacing,
+            border: defaults.border,
+            tray: defaults.tray,
             output: defaults.output,
             left: None,
             middle: None,
@@ -157,8 +184,7 @@ impl Default for Clock {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fonts {
     pub standard: String,
     pub monospace: String,
@@ -182,6 +208,35 @@ impl Default for Fonts {
             standard_size: Self::BASE_SIZE,
             monospace_size: Self::BASE_SIZE,
             nerd_size: Self::BASE_SIZE,
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct FontsFile {
+    standard: FontRoleFile,
+    monospace: FontRoleFile,
+    nerd: FontRoleFile,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct FontRoleFile {
+    name: Option<String>,
+    size: Option<u16>,
+}
+
+impl From<FontsFile> for Fonts {
+    fn from(file: FontsFile) -> Self {
+        let defaults = Self::default();
+        Self {
+            standard: file.standard.name.unwrap_or(defaults.standard),
+            monospace: file.monospace.name.unwrap_or(defaults.monospace),
+            nerd: file.nerd.name.unwrap_or(defaults.nerd),
+            standard_size: file.standard.size.unwrap_or(defaults.standard_size),
+            monospace_size: file.monospace.size.unwrap_or(defaults.monospace_size),
+            nerd_size: file.nerd.size.unwrap_or(defaults.nerd_size),
         }
     }
 }
@@ -801,6 +856,8 @@ pub fn parse(source: &str) -> Result<Config> {
             reserve_space: bar.reserve_space,
             padding: bar.padding,
             spacing: bar.spacing,
+            border: bar.border,
+            tray: bar.tray,
             output: bar.output,
             layout,
             clock: bar.clock.or(settings.clock).unwrap_or_default(),
@@ -813,11 +870,17 @@ pub fn parse(source: &str) -> Result<Config> {
         night_light: settings.night_light,
         theme,
         theme_file,
-        fonts: settings.fonts,
+        fonts: settings.fonts.into(),
         clipboard: settings.clipboard,
         launcher: settings.launcher,
     };
     presets::validate(&config.theme)?;
+    if config.bar.border.width > 4 {
+        return Err("bar.border.width must be in 0–4".into());
+    }
+    if !(8..=24).contains(&config.bar.tray.icon_size) {
+        return Err("bar.tray.icon_size must be in 8–24".into());
+    }
     let transparency = config.appearance.transparency;
     for (surface, percent) in [
         ("bar", transparency.bar),
@@ -830,9 +893,9 @@ pub fn parse(source: &str) -> Result<Config> {
         }
     }
     for (key, name) in [
-        ("fonts.standard", &config.fonts.standard),
-        ("fonts.monospace", &config.fonts.monospace),
-        ("fonts.nerd", &config.fonts.nerd),
+        ("fonts.standard.name", &config.fonts.standard),
+        ("fonts.monospace.name", &config.fonts.monospace),
+        ("fonts.nerd.name", &config.fonts.nerd),
     ] {
         if name.is_empty()
             || name.len() > 128
@@ -845,9 +908,9 @@ pub fn parse(source: &str) -> Result<Config> {
         }
     }
     for (key, size) in [
-        ("fonts.standard_size", config.fonts.standard_size),
-        ("fonts.monospace_size", config.fonts.monospace_size),
-        ("fonts.nerd_size", config.fonts.nerd_size),
+        ("fonts.standard.size", config.fonts.standard_size),
+        ("fonts.monospace.size", config.fonts.monospace_size),
+        ("fonts.nerd.size", config.fonts.nerd_size),
     ] {
         if !(8..=24).contains(&size) {
             return Err(format!("{key} must be 8–24 logical pixels").into());
@@ -1092,6 +1155,26 @@ mod tests {
     }
 
     #[test]
+    fn bar_border_and_tray_size_validate_independently() {
+        let default = parse("").unwrap().bar;
+        assert_eq!(default.border.width, 0);
+        assert_eq!(default.border.color, None);
+        assert_eq!(default.tray.icon_size, 18);
+
+        let configured =
+            parse("bar: {border: {width: 2, color: '#112233'}, tray: {icon_size: 24}}")
+                .unwrap()
+                .bar;
+        assert_eq!(configured.border.width, 2);
+        assert_eq!(configured.border.color, Some(Rgb(17, 34, 51)));
+        assert_eq!(configured.tray.icon_size, 24);
+
+        assert!(parse("bar: {border: {width: 5}}").is_err());
+        assert!(parse("bar: {tray: {icon_size: 7}}").is_err());
+        assert!(parse("bar: {tray: {icon_size: 25}}").is_err());
+    }
+
+    #[test]
     fn notification_placement_uses_kebab_case_values() {
         assert_eq!(
             parse("").unwrap().notifications.placement,
@@ -1106,14 +1189,34 @@ mod tests {
     }
 
     #[test]
-    fn example_and_empty_config_resolve_to_built_in_defaults() {
+    fn initialized_config_includes_idle_and_night_light_schedules() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("config.yaml");
         initialize(&path).unwrap();
-        let mut example = load(&path, false).unwrap();
-        assert!(example.theme_file.take().is_some());
-        assert_eq!(example, Config::default());
-        assert_eq!(parse("").unwrap(), Config::default());
+        let example = load(&path, false).unwrap();
+        assert!(example.theme_file.is_some());
+        for (name, _) in presets::BUNDLED {
+            presets::load(&presets::directory_for(&path).join(name)).unwrap();
+        }
+        assert_eq!(
+            example.idle.timers,
+            Some(IdleTimers {
+                blank_seconds: Some(900),
+                lock_seconds: Some(960),
+                suspend_seconds: Some(1800),
+                ..IdleTimers::default()
+            })
+        );
+        assert_eq!(example.night_light.solar, Some(NightLightSolar::GeoClue));
+        assert!(example.night_light.schedule.is_none());
+        assert!(!example.bar.layout.left.contains(&BarItem::Launcher));
+        assert!(!example.bar.layout.middle.contains(&BarItem::Launcher));
+        assert!(!example.bar.layout.right.contains(&BarItem::Launcher));
+
+        let empty = parse("").unwrap();
+        assert!(empty.idle.timers.is_none());
+        assert!(empty.night_light.solar.is_none());
+        assert!(empty.night_light.schedule.is_none());
     }
 
     #[test]
@@ -1127,6 +1230,11 @@ mod tests {
             "bar: {reserve_space: yes}",
             "---\nbar: {height: 44}\n---\nbar: {height: 48}",
             "[bar]\nheight = 44",
+            "bar: {modules: {tray: false}}\nmodules: {tray: true}\n",
+            "bar: {clock: {show_seconds: true}}\nclock: {show_seconds: false}\n",
+            "theme: {file: custom.yaml, background: '#123456'}",
+            "theme: {file: ../custom.yaml}",
+            "theme: {file: /tmp/custom.yaml}",
         ] {
             assert!(parse(invalid).is_err(), "{invalid}");
         }
@@ -1166,7 +1274,7 @@ mod tests {
     #[test]
     fn placement_is_ordered_and_defaults_only_omitted_regions() {
         let defaults = BarLayout::default();
-        assert_eq!(parse(EXAMPLE).unwrap().bar.layout, defaults);
+        assert_eq!(parse("").unwrap().bar.layout, defaults);
         let placed = parse(
             "bar: {left: [], right: [\"session-menu\", \"|\", \"workspaces\", \"|\", \"audio\"]}\n",
         )
@@ -1239,39 +1347,60 @@ mod tests {
     }
 
     #[test]
-    fn font_sizes_default_independently_and_validate_each_role() {
-        let families = "fonts:\n  standard: Cantarell\n  monospace: DejaVu Sans Mono\n  nerd: Symbols Nerd Font Mono\n";
-        let legacy = parse(families).unwrap().fonts;
-        assert_eq!(legacy.standard, "Cantarell");
-        assert_eq!(legacy.monospace, "DejaVu Sans Mono");
-        assert_eq!(legacy.nerd, "Symbols Nerd Font Mono");
+    fn nested_fonts_use_independent_defaults() {
+        let fonts = parse(
+            "fonts:\n  standard: {name: Inter SemiBold, size: 8}\n  monospace: {name: JetBrainsMono Nerd Font Mono}\n  nerd: {size: 24}\n",
+        )
+        .unwrap()
+        .fonts;
+        assert_eq!(fonts.standard, "Inter SemiBold");
+        assert_eq!(fonts.monospace, "JetBrainsMono Nerd Font Mono");
+        assert_eq!(fonts.nerd, Fonts::DEFAULT_NERD_FAMILY);
         assert_eq!(
-            (
-                legacy.standard_size,
-                legacy.monospace_size,
-                legacy.nerd_size
-            ),
-            (16, 16, 16)
-        );
-
-        let sized = parse(&format!("{families}  standard_size: 8\n  nerd_size: 24"))
-            .unwrap()
-            .fonts;
-        assert_eq!(
-            (sized.standard_size, sized.monospace_size, sized.nerd_size),
+            (fonts.standard_size, fonts.monospace_size, fonts.nerd_size),
             (8, 16, 24)
         );
+        assert_eq!(
+            parse("fonts: {standard: {}}\n").unwrap().fonts,
+            Fonts::default()
+        );
+    }
 
-        for key in ["standard_size", "monospace_size", "nerd_size"] {
+    #[test]
+    fn nested_fonts_validate_names_and_sizes() {
+        for role in ["standard", "monospace", "nerd"] {
             for size in [7, 25] {
-                let error = parse(&format!("{families}  {key}: {size}"))
+                let error = parse(&format!("fonts:\n  {role}: {{size: {size}}}"))
                     .unwrap_err()
                     .to_string();
                 assert!(
-                    error.contains(&format!("fonts.{key} must be 8–24")),
+                    error.contains(&format!("fonts.{role}.size must be 8–24")),
                     "{error}"
                 );
             }
+            let error = parse(&format!("fonts:\n  {role}: {{name: \"\"}}"))
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains(&format!("fonts.{role}.name must be")),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn fonts_reject_legacy_flat_and_invalid_nested_settings() {
+        for role in ["standard", "monospace", "nerd"] {
+            assert!(parse(&format!("fonts:\n  {role}: Inter\n")).is_err());
+            assert!(parse(&format!("fonts:\n  {role}_size: 16\n")).is_err());
+        }
+        for invalid in [
+            "fonts: {heading: {name: Inter}}",
+            "fonts: {standard: {family: Inter}}",
+            "fonts: {standard: {name: Inter, name: Cantarell}}",
+            "fonts: {standard: {size: 16, size: 18}}",
+        ] {
+            assert!(parse(invalid).is_err(), "{invalid}");
         }
     }
 
@@ -1321,7 +1450,7 @@ mod tests {
     }
 
     #[test]
-    fn idle_configuration_defaults_to_tracking_without_running_commands() {
+    fn idle_configuration_tracks_by_default_and_accepts_independent_timers() {
         let idle = parse("bar: {height: 40}\n").unwrap().idle;
         assert!(idle.enabled);
         assert_eq!(idle.status_seconds, 300);
@@ -1335,10 +1464,29 @@ mod tests {
         .idle;
         assert_eq!(idle.rules[0].command, ["true", "two words"]);
         assert!(idle.rules[0].resume.is_empty());
+
+        let idle = parse(
+            "idle:
+  timers: {suspend_seconds: 60, lock_seconds: 90, blank_seconds: 180, inhibit_when: []}
+  activity: {game_app_ids: ['fixture.game']}",
+        )
+        .unwrap()
+        .idle;
+        assert!(idle.timers.unwrap().inhibit_when.is_empty());
+        assert_eq!(idle.activity.game_app_ids, ["fixture.game"]);
+
+        for settings in [
+            "timers: {blank_seconds: 900}",
+            "timers: {suspend_seconds: 1800}",
+            "timers: {lock_seconds: 60}",
+            "timers: {blank_seconds: 900, lock_after_blank_seconds: 0, suspend_seconds: 900}",
+        ] {
+            assert!(parse(&format!("idle:\n  {settings}")).is_ok(), "{settings}");
+        }
     }
 
     #[test]
-    fn idle_configuration_rejects_out_of_bounds_values_and_invalid_commands() {
+    fn idle_configuration_rejects_invalid_deadlines_and_commands() {
         for settings in [
             "status_seconds: 0",
             "status_seconds: 86401",
@@ -1368,6 +1516,28 @@ mod tests {
         let rule = "    - {seconds: 600, command: ['true']}\n";
         assert!(parse(&format!("idle:\n  rules:\n{}", rule.repeat(32))).is_ok());
         assert!(parse(&format!("idle:\n  rules:\n{}", rule.repeat(33))).is_err());
+
+        for (settings, diagnostic) in [
+            ("timers: {lock_seconds: 0}", "lock_seconds must be in"),
+            ("timers: {lock_seconds: 86401}", "lock_seconds must be in"),
+            ("timers: {blank_seconds: 0}", "blank_seconds must be in"),
+            (
+                "timers: {blank_seconds: 60, lock_seconds: 90, lock_after_blank_seconds: 30}",
+                "cannot be used together",
+            ),
+            (
+                "timers: {lock_after_blank_seconds: 0}",
+                "requires idle.timers.blank_seconds",
+            ),
+            (
+                "timers: {blank_seconds: 10, lock_after_blank_seconds: 15, suspend_seconds: 24}",
+                "blank and lock deadlines",
+            ),
+            ("activity: {game_app_ids: ['']}", "game_app_ids"),
+        ] {
+            let error = parse(&format!("idle:\n  {settings}")).unwrap_err();
+            assert!(error.to_string().contains(diagnostic), "{error}");
+        }
     }
 
     #[test]
@@ -1396,6 +1566,14 @@ mod tests {
             "idle: {logind: {lock_unit: wm-lock.target}}".into(),
         ] {
             assert!(parse(&invalid).is_err(), "{invalid}");
+        }
+
+        for stage in ["lock_seconds", "suspend_seconds"] {
+            let error = parse(&format!(
+                "lock_screen: {{enabled: false}}\nidle: {{timers: {{{stage}: 5}}}}"
+            ))
+            .unwrap_err();
+            assert!(error.to_string().contains("lock_screen.enabled"), "{error}");
         }
     }
 

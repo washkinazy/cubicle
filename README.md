@@ -24,7 +24,7 @@ Open **Controls → Wallpaper** to choose an image. Cubicle saves wallpaper sett
 
 Optional clipboard history keeps regular clipboard text in memory and lets you search, copy, and remove entries. [Clipboard history](docs/clipboard.md)
 
-Open **Launcher** in the bar to find Cubicle actions, installed apps, and files. [Launcher](docs/launcher.md)
+Bind `cubicle launcher` to open app search. Use `--actions` or `--files` for separate keyboard shortcuts. [Launcher](docs/launcher.md)
 
 ## Develop
 

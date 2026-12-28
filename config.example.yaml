@@ -13,8 +13,14 @@ bar:
   spacing: 6
   # output: "DP-1"
 
+  border:
+    width: 0 # 0–4 logical pixels. Menu borders use the palette accent independently.
+    # color: "#88C0D0" # Omit to use the current palette accent.
+  tray:
+    icon_size: 18 # Tray artwork size in logical pixels, from 8 to 24.
+
   # Placement enables a bar module. Use [] for an empty region and "|" for a divider.
-  left: ["launcher", "workspaces"]
+  left: ["workspaces"]
   middle: ["clock"]
   right: ["control-center", "audio", "bluetooth", "network", "system-tray", "|", "session-menu"]
 
@@ -55,13 +61,13 @@ idle:
   # enabled: false
   status_seconds: 300
   keep_awake_minutes: 30
-  # Enable any of these stages. Unset stages are skipped.
-  # timers:
-  #   blank_seconds: 900    # Seconds of inactivity before turning off displays
-  #   lock_seconds: 960     # Seconds of inactivity before locking
-  #   lock_after_blank_seconds: 60 # Alternative to lock_seconds. Requires blank_seconds.
-  #   suspend_seconds: 1800 # Seconds of inactivity before suspend. Cubicle confirms the lock first.
-  #   inhibit_when: ["fullscreen", "playback", "media", "game"] # Use [] to clear these defaults.
+  # Unset stages are skipped.
+  timers:
+    blank_seconds: 900    # Seconds of inactivity before turning off displays
+    lock_seconds: 960     # Seconds of inactivity before locking
+    # lock_after_blank_seconds: 60 # Alternative to lock_seconds. Requires blank_seconds.
+    suspend_seconds: 1800 # Seconds of inactivity before suspend. Cubicle confirms the lock first.
+    # inhibit_when: ["fullscreen", "playback", "media", "game"] # Use [] to clear these defaults.
 
   # Optional exact app IDs for the "game" safeguard, including windowed games.
   # activity:
@@ -101,16 +107,16 @@ night_light:
 
   # Choose one schedule table. With both omitted, Night Light is manual.
   # Automatic warmth reaches the configured temperature 30 minutes after the start.
-  # Fixed times use the local clock.
+  # To use fixed local times, replace the solar table with:
   # schedule:
   #   start: "21:00"
   #   end: "07:00"
 
   # Solar mode follows sunset and sunrise. Use GeoClue for automatic location.
-  # solar:
-  #   source: "geoclue"
+  solar:
+    source: "geoclue"
 
-  # Alternatively, supply fixed coordinates instead of GeoClue.
+  # Alternatively, replace the GeoClue solar table with fixed coordinates:
   # solar:
   #   latitude: 51.507
   #   longitude: -0.127
@@ -123,7 +129,7 @@ clipboard:
   # enabled: false
   history_limit: 30 # 1–100
 
-# By default the Files tab searches your home directory. Use up to eight absolute paths.
+# File search defaults to your home directory. Use up to eight absolute paths.
 # launcher:
 #   enabled: false
 #   file_roots: ["/home/example/Documents"]
@@ -134,10 +140,14 @@ theme:
 
 fonts:
   # Use installed family names. Restart Cubicle to pick up font changes.
-  standard: "sans-serif"
-  monospace: "monospace"
-  nerd: "Symbols Nerd Font Mono"
   # Base sizes in logical pixels (8–24). Smaller labels and larger headings scale with the base.
-  standard_size: 16
-  monospace_size: 16
-  nerd_size: 16
+  standard:
+    name: "sans-serif"
+    size: 16
+  monospace:
+    name: "monospace"
+    size: 16
+  nerd:
+    # An installed proportional variant is preferred when falling back from this default.
+    name: "Symbols Nerd Font Mono"
+    size: 16
