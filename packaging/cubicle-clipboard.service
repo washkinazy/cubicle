@@ -1,0 +1,15 @@
+[Unit]
+Description=Cubicle clipboard history
+PartOf=cubicle-backends.target
+After=graphical-session-pre.target niri.service umbriel.service
+ConditionEnvironment=WAYLAND_DISPLAY
+StartLimitIntervalSec=30s
+StartLimitBurst=3
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/cubicle service clipboard
+Restart=on-failure
+RestartSec=3s
+Slice=session.slice
+LimitCORE=0

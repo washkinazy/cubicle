@@ -31,7 +31,8 @@ The installer writes these files:
 | Executable | `~/.local/bin/cubicle` |
 | Initial config | `~/.config/cubicle/config.yaml` |
 | Bundled themes | `~/.config/cubicle/themes/*.yaml` |
-| User service | `~/.config/systemd/user/cubicle.service` |
+| UI service | `~/.config/systemd/user/cubicle.service` |
+| Backend target and services | `~/.config/systemd/user/cubicle-backends.target` and `cubicle-{session-policy,display-policy,notifications,clipboard}.service` in the same directory |
 | Lock screen service template | `~/.config/systemd/user/cubicle-lock@.service` |
 | Desktop entry | `~/.local/share/applications/io.github.washkinazy.cubicle.desktop` |
 
@@ -47,14 +48,21 @@ Cubicle reads YAML for its main settings, wallpaper, and themes. If the default 
 
 ## Start with your Wayland session
 
-In a systemd-managed Umbriel, niri, or Hyprland session, enable the service from a terminal in that session. It uses the compositor's published Wayland environment, restarts Cubicle if it exits unexpectedly, and stops with the graphical session. [Umbriel session startup](https://docs.noctalia.dev/umbriel/getting-started/) · [niri sessions](https://niri-wm.github.io/niri/Getting-Started.html)
+In a systemd-managed Umbriel, niri, or Hyprland session, enable the service from a terminal in that session. It uses the compositor's published Wayland environment, restarts failed processes independently, and stops with the graphical session. [Umbriel session startup](https://docs.noctalia.dev/umbriel/getting-started/) · [niri sessions](https://niri-wm.github.io/niri/Getting-Started.html)
 
 ```sh
 systemctl --user daemon-reload
 systemctl --user enable --now cubicle.service
 ```
 
-The installer leaves the service's enabled and running state alone. To install a new build and restart Cubicle in your current graphical session, run `just install-restart`.
+The installer leaves the service's enabled and running state alone. To install a new build and restart the UI and backends, run `just install-restart`. Apply edits to backend settings by restarting the backend target. For UI changes, restart just the UI to retain clipboard history, notification history, Keep Awake, and the current Night Light setting.
+
+```sh
+systemctl --user restart cubicle.service
+systemctl --user restart cubicle-backends.target
+```
+
+Use `systemctl --user stop cubicle.service cubicle-backends.target` to stop the full suite manually.
 
 For a compositor session launched without systemd supervision, run `cubicle run` directly or add it to your compositor's startup configuration. Pick one launch method per session.
 

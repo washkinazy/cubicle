@@ -89,7 +89,10 @@ bin_stage=$(mktemp "$bin_dir/.cubicle.XXXXXXXX")
 unit_stage=$(mktemp -d "$unit_dir/.cubicle-units.XXXXXXXX")
 desktop_stage=$(mktemp "$applications_dir/.$desktop_name.XXXXXXXX")
 install -m 0755 -- "$binary" "$bin_stage"
-install -m 0644 -- "$repo/packaging/cubicle.service" "$repo/packaging/cubicle-lock@.service" "$unit_stage/"
+for unit in cubicle.service cubicle-backends.target cubicle-session-policy.service \
+    cubicle-display-policy.service cubicle-notifications.service cubicle-clipboard.service cubicle-lock@.service; do
+    install -m 0644 -- "$repo/packaging/$unit" "$unit_stage/"
+done
 install -m 0644 -- "$repo/packaging/$desktop_name" "$desktop_stage"
 
 # Cubicle installs any missing configuration and themes atomically per file.
@@ -98,15 +101,17 @@ install -m 0644 -- "$repo/packaging/$desktop_name" "$desktop_stage"
 # Rename within each destination directory so a running shell keeps its old binary.
 mv -fT -- "$bin_stage" "$bin_dir/cubicle"
 bin_stage=
-mv -fT -- "$unit_stage/cubicle.service" "$unit_dir/cubicle.service"
-mv -fT -- "$unit_stage/cubicle-lock@.service" "$unit_dir/cubicle-lock@.service"
+for staged_unit in "$unit_stage"/*; do
+    unit=${staged_unit##*/}
+    mv -fT -- "$staged_unit" "$unit_dir/$unit"
+    printf 'Installed %s\n' "$unit_dir/$unit"
+done
 rmdir -- "$unit_stage"
 unit_stage=
 mv -fT -- "$desktop_stage" "$applications_dir/$desktop_name"
 desktop_stage=
 
-printf 'Installed %s\n' "$bin_dir/cubicle" "$unit_dir/cubicle.service" \
-    "$unit_dir/cubicle-lock@.service" "$applications_dir/$desktop_name"
+printf 'Installed %s\n' "$bin_dir/cubicle" "$applications_dir/$desktop_name"
 printf '%s\n' 'For managed graphical sessions, reload the user units and enable Cubicle:' \
     '  systemctl --user daemon-reload' \
     '  systemctl --user enable --now cubicle.service'

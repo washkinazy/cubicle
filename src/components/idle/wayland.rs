@@ -623,8 +623,8 @@ pub(super) async fn run(
         }
         state.dirty = false;
 
-        // Iced owns socket reads on the shared connection. Our queue is woken
-        // when those reads deliver events to the idle protocol objects.
+        // Socket reads by Iced or the managed worker wake this queue when
+        // they deliver events to its idle protocol objects.
         tokio::select! {
             biased;
             changed = requests.changed() => {

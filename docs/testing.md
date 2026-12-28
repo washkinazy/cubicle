@@ -17,7 +17,9 @@ target/debug/cubicle --config "$config_dir/config.yaml" run
 
 ## Automated compositor smoke checks
 
-The smoke script creates temporary Wayland and config directories, checks native workspace IPC discovery, and waits for the compositor to report Cubicle's bar in its layer list. The script starts niri without session integration and keeps both D-Bus addresses inside the fixture. GitHub's **Compositor smoke** workflow runs the niri check on pull requests that touch application code or the harness. It also runs `--check-notifications`, which starts a private D-Bus daemon, sends a fixture notification, and checks that the toast maps with the bottom-center Wayland anchor.
+The smoke script creates temporary Wayland and config directories, checks native workspace IPC discovery, and waits for the compositor to report Cubicle's bar in its layer list. The script starts niri without session integration and keeps both D-Bus addresses inside the fixture. GitHub's **Compositor smoke** workflow checks foreground and managed startup on pull requests that touch application code or the harness. With `--check-notifications`, the foreground check uses a private D-Bus daemon to verify the bottom-center toast anchor. The managed check stops the UI, sends a fixture notification, and verifies its history and toast after the UI returns.
+
+Use `--managed` to launch the session policy, display policy, and clipboard workers and restart the UI in isolation. It verifies that worker generations survive the restart and exercises Keep Awake and clipboard history on compositors that advertise the relevant protocols. Install `wl-copy` from `wl-clipboard` to run the clipboard fixture.
 
 Build Cubicle first, then run the desired check as a regular user.
 
@@ -25,6 +27,7 @@ Build Cubicle first, then run the desired check as a regular user.
 cargo build --locked
 python3 scripts/smoke-compositor.py niri target/debug/cubicle
 python3 scripts/smoke-compositor.py umbriel target/debug/cubicle --render-node /dev/dri/renderD128
+python3 scripts/smoke-compositor.py niri target/debug/cubicle --managed
 ```
 
 The niri check requires Weston and Mesa software rendering. Umbriel needs an accessible graphics render node even on a headless output. Select the render node for your machine. The checks below cover additional features and hardware-dependent behavior.

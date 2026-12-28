@@ -1,0 +1,4 @@
+[Unit]
+Description=Cubicle Wayland session backends
+PartOf=graphical-session.target
+Wants=cubicle-session-policy.service cubicle-display-policy.service cubicle-notifications.service cubicle-clipboard.service

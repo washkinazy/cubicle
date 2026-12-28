@@ -1,0 +1,15 @@
+[Unit]
+Description=Cubicle display policy
+PartOf=cubicle-backends.target
+After=graphical-session-pre.target niri.service umbriel.service
+ConditionEnvironment=WAYLAND_DISPLAY
+StartLimitIntervalSec=30s
+StartLimitBurst=3
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/cubicle service display-policy
+Restart=on-failure
+RestartSec=3s
+Slice=session.slice
+LimitCORE=0

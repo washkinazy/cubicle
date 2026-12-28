@@ -6,6 +6,7 @@ mod doctor;
 mod local_fd;
 mod local_process;
 mod local_time;
+mod service;
 mod ui;
 
 use std::{env, ffi::OsString, path::PathBuf, process::ExitCode};
@@ -14,7 +15,8 @@ const HELP: &str = "\
 Usage: cubicle [--config PATH] [COMMAND]
 
 Commands:
-  run           Launch the Wayland bar (default)
+  run           Launch the shell in the foreground (default)
+  service ROLE  Run a managed Cubicle session process
   init          Install the example config and bundled themes without overwriting files
   check-config  Validate a config file
   doctor        Check session capabilities and dependencies
@@ -47,6 +49,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
     let mut command = None;
     let mut path = None;
     let mut launcher_mode = None;
+    let mut service_process = None;
     let mut measurement = doctor::Measurement::default();
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -77,6 +80,16 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
                 } else {
                     components::launcher::Mode::Files
                 });
+            }
+            Some("service") if command.is_none() => {
+                let name = args.next().ok_or(
+                    "service requires one of ui, session-policy, display-policy, notifications, clipboard",
+                )?;
+                service_process = name.to_str().and_then(service::Process::parse);
+                if service_process.is_none() {
+                    return Err(format!("unknown Cubicle service role {name:?}").into());
+                }
+                command = Some("service".into());
             }
             Some("night-light") if command.is_none() => {
                 match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
@@ -154,10 +167,18 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
             };
             components::lock_screen::run(&config, wallpaper.as_deref())?;
         }
+        "service" => service_process
+            .expect("the parser resolved the service role")
+            .run(
+                config::load(&path, using_default_path)?,
+                std::path::absolute(&path)?,
+                std::path::absolute(wallpaper_path)?,
+            )?,
         _ => app::run(
             config::load(&path, using_default_path)?,
             std::path::absolute(&path)?,
             std::path::absolute(wallpaper_path)?,
+            false,
         )?,
     }
     Ok(())

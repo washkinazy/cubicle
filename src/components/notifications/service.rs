@@ -215,9 +215,13 @@ impl Service {
     }
 
     pub fn submit(&self, command: UiCommand) {
-        if let Err(error) = self.queue.endpoint.submit(Request::Ui(command)) {
+        if let Err(error) = self.try_submit(command) {
             eprintln!("cubicle: notification command: {error}");
         }
+    }
+
+    pub fn try_submit(&self, command: UiCommand) -> fdo::Result<()> {
+        self.queue.endpoint.submit(Request::Ui(command))
     }
 
     pub fn stream(&self) -> impl Stream<Item = Arc<Snapshot>> + use<> {
@@ -233,11 +237,11 @@ impl Service {
                     }
                 }
             };
-            tokio::join!(service.run(updates), forward);
+            tokio::join!(service.run(updates, true), forward);
         })
     }
 
-    async fn run(&self, updates: watch::Sender<Arc<Snapshot>>) {
+    pub(super) async fn run(&self, updates: watch::Sender<Arc<Snapshot>>, local_history: bool) {
         let Some(mut requests) = self.queue.requests.lock().await.take() else {
             return;
         };
@@ -265,14 +269,17 @@ impl Service {
         };
         // Sandboxed apps may be permitted to reach the freedesktop notification
         // service. Use a separate connection so they cannot reach history controls.
-        let _control =
+        let _control = if local_history {
             match timeout(BUS_TIMEOUT, connect_control(self.queue.endpoint.clone())).await {
                 Ok(Ok(connection)) => Some(connection),
                 _ => {
                     eprintln!("cubicle: notification history command unavailable; use the bar");
                     None
                 }
-            };
+            }
+        } else {
+            None
+        };
         eprintln!("cubicle: notification service ready");
         updates.send_replace(Arc::new(model.snapshot(Availability::Ready)));
 
@@ -347,6 +354,26 @@ async fn connect_control(endpoint: Endpoint) -> zbus::Result<Connection> {
     bus.request_name_with_flags(CONTROL, RequestNameFlags::DO_NOT_QUEUE)
         .await?;
     Ok(bus)
+}
+
+pub(super) fn watch_history_requests() -> impl Stream<Item = ()> {
+    stream::channel(1, async move |mut output| {
+        let (sender, mut requests) = mpsc::channel(1);
+        let Ok(Ok(bus)) = timeout(BUS_TIMEOUT, connect_control(Endpoint(sender))).await else {
+            eprintln!("cubicle: notification history command unavailable; use the bar");
+            return;
+        };
+        loop {
+            tokio::select! {
+                _ = bus.closed() => return,
+                request = requests.recv() => {
+                    if request.is_none() || output.send(()).await.is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+    })
 }
 
 async fn emit_all(emitter: &SignalEmitter<'_>, signals: Vec<Signal>) {
@@ -427,7 +454,7 @@ mod tests {
         let dbus = DBusProxy::new(&owner).await.unwrap();
         let blocked_service = Service::new(config::Notifications::default());
         let (updates, mut snapshots) = watch::channel(Arc::new(Snapshot::starting(false)));
-        blocked_service.run(updates).await;
+        blocked_service.run(updates, true).await;
         assert_eq!(
             snapshots.borrow_and_update().availability,
             Availability::NameTaken
@@ -444,7 +471,7 @@ mod tests {
         let service = Service::new(config::Notifications::default());
         let (updates, mut snapshots) = watch::channel(Arc::new(Snapshot::starting(false)));
         let worker = service.clone();
-        let runner = tokio::spawn(async move { worker.run(updates).await });
+        let runner = tokio::spawn(async move { worker.run(updates, true).await });
         timeout(Duration::from_secs(5), snapshots.changed())
             .await
             .unwrap()
@@ -524,5 +551,14 @@ mod tests {
         .unwrap()
         .unwrap();
         runner.abort();
+        let _ = runner.await;
+        timeout(Duration::from_secs(5), async {
+            while dbus.name_has_owner(NAME.try_into().unwrap()).await.unwrap() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("foreground notification service did not release its D-Bus name");
+        super::super::remote::tests::managed_history_survives_ui_reconnect(&owner).await;
     }
 }

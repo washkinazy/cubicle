@@ -63,7 +63,7 @@ sudo dnf install cubicle
 cubicle init
 ```
 
-Choose how to launch Cubicle in your compositor session. [Installation and startup](docs/installation.md)
+Choose how to launch Cubicle in your compositor session. The systemd setup keeps idle policy, Night Light, notifications, and clipboard history running when you restart the UI. [Installation and startup](docs/installation.md)
 
 ### From source
 

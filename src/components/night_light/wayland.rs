@@ -270,8 +270,8 @@ pub(super) async fn run(
     config: &NightLight,
     mut requests: watch::Receiver<Mode>,
     mut updates: mpsc::Sender<Status>,
-    mut locations: watch::Receiver<Location>,
-    track_location: watch::Sender<bool>,
+    (mut locations, track_location): (watch::Receiver<Location>, watch::Sender<bool>),
+    mut wakeups: watch::Receiver<()>,
     (mut media, mut toplevel): (
         watch::Receiver<media::Activity>,
         watch::Receiver<toplevel::ToplevelActivity>,
@@ -293,6 +293,7 @@ pub(super) async fn run(
 
     let mut previous = Status::default();
     let mut fade = Fade::default();
+    let mut resumed = false;
     loop {
         let mode = *requests.borrow_and_update();
         let needs_location = mode == Mode::Automatic
@@ -319,8 +320,14 @@ pub(super) async fn run(
             // GeoClue can return the schedule target after switching back to Automatic.
             || (needs_location && previous.location.is_some() && location.coordinates().is_some());
         let now = Instant::now();
+        if resumed {
+            fade = Fade::default();
+            for control in state.controls.values_mut().flatten() {
+                control.applied = None;
+            }
+        }
         let displayed = if state.manager.is_some() && !state.outputs.is_empty() {
-            fade.sample(now, effective, animate)
+            fade.sample(now, effective, animate && !resumed)
         } else {
             fade = Fade::default();
             None
@@ -351,6 +358,7 @@ pub(super) async fn run(
             .chain(fade.deadline())
             .min();
         state.dirty = false;
+        resumed = false;
         tokio::select! {
             request = requests.changed() => {
                 if request.is_err() {
@@ -361,6 +369,12 @@ pub(super) async fn run(
                 if location.is_err() {
                     return Ok(());
                 }
+            }
+            wake = wakeups.changed() => {
+                if wake.is_err() {
+                    return Ok(());
+                }
+                resumed = true;
             }
             _ = media.changed() => {}
             _ = toplevel.changed() => {}

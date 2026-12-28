@@ -2,6 +2,7 @@ mod control;
 mod fade;
 mod geoclue;
 mod solar;
+mod system_sleep;
 mod wayland;
 
 use std::{
@@ -26,7 +27,7 @@ const NEUTRAL_KELVIN: u16 = 6500;
 const WARM_UP_SECONDS: u32 = 30 * 60;
 const WARM_UP_STEP_SECONDS: u32 = 10;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Mode {
     #[default]
     Automatic,
@@ -69,7 +70,7 @@ impl Mode {
 const LOCATION_REFRESH: Duration = Duration::from_secs(60 * 60);
 const LOCATION_RETRY: Duration = Duration::from_secs(5 * 60);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum LocationStatus {
     Waiting,
     Unavailable,
@@ -110,7 +111,7 @@ fn fixed_elapsed(schedule: &NightLightSchedule, clock: &libc::tm) -> Option<u32>
     (elapsed < duration).then_some(elapsed)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum PauseReason {
     Playback(media::PauseReason),
     Fullscreen,
@@ -151,7 +152,7 @@ fn pause_reason(
     None
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Status {
     pub mode: Mode,
     pub discovered: bool,
@@ -231,13 +232,14 @@ impl Service {
         let (mut sender, receiver) = mpsc::channel(4);
         let runner = stream::once(async move {
             let (track_location, tracking) = watch::channel(false);
+            let (notify_wake, wakeups) = watch::channel(());
             let wayland = wayland::run(
                 service.0.connection.clone(),
                 &service.0.config,
                 service.0.requests.subscribe(),
                 sender.clone(),
-                service.0.location.subscribe(),
-                track_location,
+                (service.0.location.subscribe(), track_location),
+                wakeups,
                 (service.0.media.clone(), service.0.toplevel.clone()),
             );
             let outcome = tokio::select! {
@@ -247,6 +249,7 @@ impl Service {
                     tokio::join!(
                         follow_location(tracking, &service.0.location),
                         control::serve(service.0.requests.clone(), service.has_schedule()),
+                        system_sleep::watch_resume(notify_wake),
                     );
                 } => return,
             };

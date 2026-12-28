@@ -74,7 +74,7 @@ impl Awake {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Phase {
     #[default]
     Connecting,
@@ -94,7 +94,7 @@ const SOURCE_LABELS: [(IdleInhibitor, &str); 5] = [
     (IdleInhibitor::Game, "Game running"),
 ];
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Inhibitors {
     active: u8,
     waiting: u8,
@@ -132,7 +132,7 @@ impl Inhibitors {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Status {
     pub phase: Phase,
     pub external: bool,

@@ -15,7 +15,7 @@ pub(crate) use control::{open, watch};
 
 const POWER_TIMEOUT: Duration = Duration::from_secs(10);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Action {
     Lock,
     Suspend,

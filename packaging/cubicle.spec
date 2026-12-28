@@ -1,7 +1,9 @@
+%global cubicle_units cubicle.service cubicle-backends.target cubicle-session-policy.service cubicle-display-policy.service cubicle-notifications.service cubicle-clipboard.service cubicle-lock@.service
+
 %global debug_package %{nil}
 
 Name:           cubicle
-Version:        0.14.0
+Version:        0.15.0
 Release:        1%{?dist}
 Summary:        Modular desktop shell for Wayland
 # Cubicle is MIT. The other terms cover statically linked Cargo dependencies.
@@ -44,7 +46,7 @@ python3 packaging/cargo-notices.py cargo-notices
 
 %install
 install -Dm755 target/release/cubicle %{buildroot}%{_bindir}/cubicle
-for unit in cubicle.service cubicle-lock@.service; do
+for unit in %{cubicle_units}; do
     install -Dm644 "packaging/$unit" "%{buildroot}%{_userunitdir}/$unit"
     sed -i 's|%%h/.local/bin/|%{_bindir}/|g' "%{buildroot}%{_userunitdir}/$unit"
 done
@@ -56,19 +58,24 @@ cargo test --release --locked --offline
 %{buildroot}%{_bindir}/cubicle --version | grep -Fx 'cubicle %{version}'
 
 %post
-%systemd_user_post cubicle.service cubicle-lock@.service
+%systemd_user_post %{cubicle_units}
 
 %preun
-%systemd_user_preun cubicle.service cubicle-lock@.service
+%systemd_user_preun %{cubicle_units}
 
 %postun
-%systemd_user_postun cubicle.service cubicle-lock@.service
+%systemd_user_postun %{cubicle_units}
 
 %files
 %license LICENSE vendor/softbuffer/LICENSE-MIT vendor/softbuffer/LICENSE-APACHE cargo-notices/
 %doc README.md config.example.yaml wallpaper.example.yaml
 %{_bindir}/cubicle
 %{_userunitdir}/cubicle.service
+%{_userunitdir}/cubicle-backends.target
+%{_userunitdir}/cubicle-session-policy.service
+%{_userunitdir}/cubicle-display-policy.service
+%{_userunitdir}/cubicle-notifications.service
+%{_userunitdir}/cubicle-clipboard.service
 %{_userunitdir}/cubicle-lock@.service
 %{_datadir}/applications/io.github.washkinazy.cubicle.desktop
 
