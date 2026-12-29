@@ -24,19 +24,9 @@ fmt:
 fmt-check:
     cargo fmt --all -- --check
 
-# Check that the Cargo files and RPM spec agree on the Cubicle version.
+# Check that Release Please, Cargo, and RPM agree on the Cubicle version.
 version-check:
     python3 scripts/version.py check
-
-# Prepare the patch or minor version for a pull request title.
-prepare-pr title:
-    git fetch origin main
-    python3 scripts/version.py prepare -- "$1"
-
-# Explicitly prepare the next major version for a release pull request.
-version-major:
-    git fetch origin main
-    python3 scripts/version.py major
 
 # Fast-forward local main and fetch release tags after a merge.
 sync-main:
