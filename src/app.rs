@@ -39,6 +39,7 @@ use crate::{
 #[derive(Clone)]
 struct ManagedEndpoints {
     session: Endpoint,
+    scoped_app_launches: bool,
     display: Option<Endpoint>,
     notifications: Option<Endpoint>,
     clipboard: Option<Endpoint>,
@@ -48,6 +49,8 @@ impl ManagedEndpoints {
     fn new(config: &Config) -> config::Result<Self> {
         Ok(Self {
             session: Endpoint::for_session(Role::Session)?,
+            scoped_app_launches: std::env::var_os("CUBICLE_SYSTEMD_APP_SCOPES")
+                .is_some_and(|value| value == "1"),
             display: config
                 .night_light
                 .enabled
@@ -398,10 +401,12 @@ impl App {
                 clipboard::Clipboard::new(clipboard_connection, config.clipboard)
             }
         });
-        let launcher = config
-            .launcher
-            .enabled
-            .then(|| launcher::Launcher::new(&config));
+        let launcher = config.launcher.enabled.then(|| {
+            let scoped = endpoints
+                .as_ref()
+                .is_some_and(|endpoints| endpoints.scoped_app_launches);
+            launcher::Launcher::new(&config, scoped)
+        });
         let bluetooth = (has_controls || config.bar.layout.contains(config::BarItem::Bluetooth))
             .then(bluetooth::Panel::default);
         let (bar, task) = bar::Bar::new(config, compositor);

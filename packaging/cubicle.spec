@@ -3,7 +3,7 @@
 %global debug_package %{nil}
 
 Name:           cubicle
-Version:        0.17.0
+Version:        0.17.1
 Release:        1%{?dist}
 Summary:        Modular desktop shell for Wayland
 # Cubicle is MIT. The other terms cover statically linked Cargo dependencies.

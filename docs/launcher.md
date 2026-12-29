@@ -18,4 +18,6 @@ launcher: {}
 
 Install GLib's `gio` command for launching apps and opening files. Cubicle's own actions are available independently.
 
+The installed systemd user service launches selections in separate user scopes, so applications survive a Cubicle restart and stop with the graphical session. Scoped launching requires systemd 254 or newer. Foreground `cubicle run` launches through Gio directly. [systemd-run](https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html)
+
 App and file discovery use [Linux's directory-constrained opens](https://man7.org/linux/man-pages/man2/openat2.2.html) to keep traversals inside their search roots. This requires Linux 5.6 or newer. Shell actions remain available if path resolution is unavailable.

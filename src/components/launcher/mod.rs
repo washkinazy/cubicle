@@ -6,7 +6,7 @@ mod walk;
 
 use std::{
     env, fmt,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Stdio,
     sync::{
         Arc,
@@ -178,6 +178,7 @@ struct RunningSearch {
 pub(crate) struct Launcher {
     actions: Vec<Action>,
     roots: Arc<Vec<PathBuf>>,
+    scoped_launches: bool,
     open: bool,
     mode: Mode,
     query: String,
@@ -193,7 +194,7 @@ pub(crate) struct Launcher {
 }
 
 impl Launcher {
-    pub fn new(config: &config::Config) -> Self {
+    pub fn new(config: &config::Config, scoped_launches: bool) -> Self {
         let mut actions = Vec::new();
         actions.extend(
             config
@@ -223,6 +224,7 @@ impl Launcher {
         Self {
             actions,
             roots: Arc::new(roots),
+            scoped_launches,
             open: false,
             mode: Mode::default(),
             query: String::new(),
@@ -403,9 +405,10 @@ impl Launcher {
         self.failure = None;
         let revision = self.revision;
         self.pending_launch = Some(revision);
-        Update::Task(Task::perform(launch(target), move |status| {
-            Message::Launched(revision, status)
-        }))
+        Update::Task(Task::perform(
+            launch(target, self.scoped_launches),
+            move |status| Message::Launched(revision, status),
+        ))
     }
 
     fn refresh_rows(&mut self) {
@@ -587,7 +590,31 @@ fn score(name: &str, keywords: &str, query: &str) -> Option<u8> {
     }
 }
 
-async fn launch(target: Target) -> Result<(), &'static str> {
+fn launch_command(operation: &str, path: &Path, scoped: bool) -> Command {
+    let mut command = if scoped {
+        let mut command = Command::new("systemd-run");
+        // A separate scope keeps Gio's descendants alive across UI restarts.
+        command.args([
+            "--user",
+            "--scope",
+            "--quiet",
+            "--collect",
+            "--expand-environment=no",
+            "--description=Cubicle launcher",
+            "--slice=app.slice",
+            "--property=PartOf=graphical-session.target",
+            "--",
+            "gio",
+        ]);
+        command
+    } else {
+        Command::new("gio")
+    };
+    command.arg(operation).arg(path);
+    command
+}
+
+async fn launch(target: Target, scoped: bool) -> Result<(), &'static str> {
     let result = tokio::task::spawn_blocking(move || match target {
         Target::App(app) => app.is_current().then_some(("launch", app.path)),
         Target::File(hit) => files::reopen(&hit).map(|path| ("open", path.to_owned())),
@@ -596,24 +623,24 @@ async fn launch(target: Target) -> Result<(), &'static str> {
     .await
     .map_err(|_| "Could not verify the selection.")?;
     let (operation, path) = result.ok_or("The selection is no longer available.")?;
-    let command = Command::new("gio")
-        .arg(operation)
-        .arg(path)
+    let mut command = launch_command(operation, &path, scoped)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()
         .map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
+            if scoped {
+                "Could not start the systemd user scope."
+            } else if error.kind() == std::io::ErrorKind::NotFound {
                 "Install gio to launch apps and open files."
             } else {
                 "Could not start gio."
             }
         })?;
-    let mut command = command;
     match timeout(Duration::from_secs(5), command.wait()).await {
         Ok(Ok(status)) if status.success() => Ok(()),
+        _ if scoped => Err("Could not open the selection in a systemd user scope."),
         _ => Err("Could not open the selection."),
     }
 }
@@ -623,8 +650,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn opens_validated_targets_as_literal_arguments_in_both_launch_modes() {
+        use std::ffi::OsStr;
+
+        let path = Path::new("/tmp/a ${HOME} % path");
+        for operation in ["launch", "open"] {
+            let direct = launch_command(operation, path, false);
+            let direct = direct.as_std();
+            assert_eq!(direct.get_program(), "gio");
+            assert_eq!(
+                direct.get_args().collect::<Vec<_>>(),
+                [OsStr::new(operation), path.as_os_str()],
+            );
+
+            let scoped = launch_command(operation, path, true);
+            let scoped = scoped.as_std();
+            assert_eq!(scoped.get_program(), "systemd-run");
+            let args: Vec<_> = scoped.get_args().collect();
+            let (options, target) = args.split_at(8);
+            assert!(options.contains(&OsStr::new("--expand-environment=no")));
+            assert!(options.contains(&OsStr::new("--property=PartOf=graphical-session.target")));
+            assert_eq!(
+                target,
+                ["--", "gio", operation]
+                    .map(OsStr::new)
+                    .into_iter()
+                    .chain([path.as_os_str()])
+                    .collect::<Vec<_>>(),
+            );
+        }
+    }
+
+    #[test]
     fn opens_and_reopens_in_apps_and_starts_loading() {
-        let mut launcher = Launcher::new(&config::Config::default());
+        let mut launcher = Launcher::new(&config::Config::default(), false);
         drop(launcher.opened(Mode::Apps));
         assert_eq!(launcher.mode, Mode::Apps);
         let generation = launcher.worker.as_ref().unwrap().generation;
@@ -642,7 +701,7 @@ mod tests {
 
     #[test]
     fn mode_switch_starts_fresh_and_reopen_preserves_state() {
-        let mut launcher = Launcher::new(&config::Config::default());
+        let mut launcher = Launcher::new(&config::Config::default(), false);
         drop(launcher.opened(Mode::Files));
         launcher.update(Message::Query("budget".into()));
         let revision = launcher.revision;
@@ -673,7 +732,7 @@ mod tests {
     fn stale_index_cannot_activate_a_new_row() {
         let mut config = config::Config::default();
         config.clipboard.enabled = true;
-        let mut launcher = Launcher::new(&config);
+        let mut launcher = Launcher::new(&config, false);
         drop(launcher.opened(Mode::Actions));
         let previous = launcher.revision;
         launcher.update(Message::Query("clipboard".into()));
