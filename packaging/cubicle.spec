@@ -4,7 +4,7 @@
 
 Name:           cubicle
 # x-release-please-start-version
-Version:        0.17.2
+Version:        0.17.3
 # x-release-please-end
 Release:        1%{?dist}
 Summary:        Modular desktop shell for Wayland
