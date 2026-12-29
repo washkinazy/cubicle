@@ -1,13 +1,15 @@
-use std::{env, time::Duration};
+use std::time::Duration;
 
-use futures::{StreamExt, pin_mut};
-use tokio::{sync::watch, time::timeout};
+use tokio::{
+    sync::watch,
+    time::{sleep, timeout},
+};
 use zbus::{Connection, Proxy, connection::Builder, fdo::RequestNameFlags};
 
 use crate::{
     config,
     service::{
-        ipc::{self, Endpoint, Role, Update},
+        ipc::{self, Role},
         policy::DisplayCommand,
     },
 };
@@ -18,6 +20,7 @@ const NAME: &str = "io.github.washkinazy.Cubicle.NightLight";
 const PATH: &str = "/io/github/washkinazy/Cubicle/NightLight";
 const BUS_TIMEOUT: Duration = Duration::from_secs(2);
 const IPC_TIMEOUT: Duration = Duration::from_secs(2);
+const RETRY: Duration = Duration::from_secs(5);
 
 struct Control {
     requests: watch::Sender<Mode>,
@@ -50,8 +53,13 @@ async fn connect(requests: watch::Sender<Mode>, has_schedule: bool) -> zbus::Res
 }
 
 pub(super) async fn serve(requests: watch::Sender<Mode>, has_schedule: bool) {
-    if let Ok(Ok(connection)) = timeout(BUS_TIMEOUT, connect(requests, has_schedule)).await {
-        connection.closed().await;
+    loop {
+        if let Ok(Ok(connection)) =
+            timeout(BUS_TIMEOUT, connect(requests.clone(), has_schedule)).await
+        {
+            connection.closed().await;
+        }
+        sleep(RETRY).await;
     }
 }
 
@@ -64,44 +72,24 @@ async fn request_toggle() -> zbus::Result<()> {
     proxy.call("Toggle", &()).await
 }
 
-async fn toggle_managed() -> Option<Result<(), String>> {
-    // An inherited Wayland socket can point at a different display than the name.
-    if env::var_os("WAYLAND_SOCKET").is_some() {
-        return None;
-    }
-    let endpoint = Endpoint::for_session(Role::Display).ok()?;
-    let generation = {
-        let updates = ipc::watch::<Status>(endpoint.clone());
-        pin_mut!(updates);
-        match timeout(IPC_TIMEOUT, updates.next()).await.ok()?? {
-            Update::Snapshot { generation, .. } => generation,
-            Update::Disconnected => return None,
-        }
-    };
-    Some(
-        ipc::request(
-            &endpoint,
-            &generation,
-            DisplayCommand::ToggleShortcut,
-            IPC_TIMEOUT,
-        )
-        .await
-        .map_err(|error| error.to_string())
-        .flatten(),
-    )
-}
-
 pub(crate) fn toggle() -> config::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async {
-        // After attempting a managed request, return its result: it may have
-        // toggled the mode even if the acknowledgement was lost.
-        if let Some(result) = toggle_managed().await {
-            return result.map_err(|error| {
-                format!("could not toggle the running Cubicle Night Light: {error}").into()
-            });
+        if let Some(result) = ipc::request_current::<Status, _, Result<(), String>>(
+            Role::Display,
+            DisplayCommand::ToggleShortcut,
+            IPC_TIMEOUT,
+        )
+        .await
+        {
+            return result
+                .map_err(|error| error.to_string())
+                .flatten()
+                .map_err(|error| {
+                    format!("could not toggle the running Cubicle Night Light: {error}").into()
+                });
         }
         match timeout(BUS_TIMEOUT, request_toggle()).await {
             Ok(Ok(())) => Ok(()),

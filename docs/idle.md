@@ -1,14 +1,28 @@
-# Idle management and Keep Awake
+# Idle management
 
-Open **Controls** and use **Keep Awake** to stay awake until you turn it off, or choose the timed preset, which defaults to 30 minutes. If the bar has Control Center and no standalone Keep Awake module, Cubicle shows a separate bar icon while manual, timed, or automatic Keep Awake is active. Click the icon to open **Controls**, where the status is always available.
+Open **Controls** and switch **Idles** off to pause idle timers until you turn them back on. If the bar has Control Center and no standalone `keep-awake` module, Cubicle shows an icon while inactivity handling is paused. Click the icon to open **Controls** and see the reason.
 
-If you place `keep-awake` in the bar, left-click its button for indefinite mode and right-click for timed mode. Turn it off to return to automatic idle handling.
+The optional `keep-awake` bar module also supports a timed pause. Left-click its button to toggle the indefinite pause. Right-click when idle handling is active to pause for `idle.keep_awake_minutes`, which defaults to 30 minutes.
 
-The switch pauses Cubicle's rules and holds a Wayland idle inhibitor when the compositor supports it. Cubicle starts fresh inactivity timers when Keep awake ends. Idle tracking follows one Wayland seat and honors idle inhibitors set by other applications. [Wayland idle notification protocol](https://wayland.app/protocols/ext-idle-notify-v1)
+When you pause idle handling, Cubicle pauses its rules and holds a Wayland idle inhibitor if the compositor supports it. Cubicle starts fresh inactivity timers when you resume. Idle tracking follows one Wayland seat and honors idle inhibitors set by other applications. [Wayland idle notification protocol](https://wayland.app/protocols/ext-idle-notify-v1)
 
-If the compositor closes the inhibitor surface during an output change, Cubicle continues to pause its own rules. Toggle Keep awake off and on to recreate the Wayland inhibitor.
+If the compositor closes the inhibitor surface during an output change, Cubicle continues to pause its own rules. Switch **Idles** on and then off to recreate the Wayland inhibitor.
 
-On systems with logind, Cubicle also requests an idle inhibitor while Keep awake is on. It pauses logind's automatic idle action if permitted. Explicit commands such as locking the screen or suspending the machine retain their usual behavior. [systemd inhibitor locks](https://github.com/systemd/systemd/blob/main/docs/INHIBITOR_LOCKS.md)
+On systems with logind, Cubicle also requests an inhibitor for logind's automatic idle action while **Idles** is off. Use `cubicle lock` or `cubicle suspend` to request either action immediately. [systemd inhibitor locks](https://github.com/systemd/systemd/blob/main/docs/INHIBITOR_LOCKS.md)
+
+## Toggle from a keybind
+
+`cubicle idle toggle` switches between the indefinite pause and automatic idle handling. In niri, add this to the `binds` block.
+
+```kdl
+Mod+Shift+I repeat=false hotkey-overlay-title="Toggle Idles" { spawn "cubicle" "idle" "toggle"; }
+```
+
+In Umbriel, add this to the bindings table.
+
+```toml
+"Mod+Shift+I" = { action = "spawn cubicle idle toggle", repeat = false }
+```
 
 ## Display, lock, and suspend timers
 
@@ -30,9 +44,9 @@ All three timers count from the start of inactivity. This example blanks at 15 m
 
 Cubicle uses the native display-power controls on Umbriel, niri, and Hyprland. This follows the timeout and resume model used by swayidle and Hypridle. [swayidle manual](https://github.com/swaywm/swayidle/blob/master/swayidle.1.scd) · [Hypridle configuration examples](https://wiki.hypr.land/hypr-ecosystem/user/hypridle/)
 
-## Automatic Keep Awake
+## Automatic idle pause
 
-Cubicle pauses the configured timer sequence when any selected source is active. The Controls menu marks this as **Automatic idle pause**. The manual Keep Awake switch and its timed preset still work independently. When the last selected source clears, the affected timers start again from the beginning.
+While **Idles** is on, Cubicle pauses the configured timer sequence when any selected source is active. The **Idles** row shows what prompted the pause. When the last selected source clears, the affected timers start again from the beginning.
 
 | Source | When it pauses the timers |
 | --- | --- |
@@ -77,7 +91,7 @@ idle:
       inhibit_when: ["playback", "recording", "media"]
 ```
 
-Explicit lock and suspend commands proceed independently of Keep Awake and the automatic idle safeguards. Each automatic rule starts a fresh timeout when its selected activity clears. [PipeWire state inspection](https://docs.pipewire.org/page_man_pw-dump_1.html) · [MPRIS playback status](https://specifications.freedesktop.org/mpris/latest/Player_Interface.html)
+Each automatic rule starts a fresh timeout when its selected activity clears. [PipeWire state inspection](https://docs.pipewire.org/page_man_pw-dump_1.html) · [MPRIS playback status](https://specifications.freedesktop.org/mpris/latest/Player_Interface.html)
 
 Cubicle keeps a single `pw-dump --monitor` process while PipeWire safeguards are configured and updates its graph when PipeWire sends changes. It waits for a fresh inventory after a disconnect. It reads MPRIS when an observer starts and when a player appears, disappears, or signals a playback status change. When a configured source is unavailable, the rules that depend on it stay paused until Cubicle can read it again.
 

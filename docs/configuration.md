@@ -43,9 +43,9 @@ Menus, popovers, the launcher, notification toasts, and the OSD share a one-pixe
 | `notifications.timeout_ms` | `5000` | Default notification lifetime in milliseconds, from 1000 to 30000. |
 | `notifications.history_limit` | `50` | Number of entries retained in memory, from 1 to 200. |
 | `notifications.do_not_disturb` | `false` | Start with ordinary popups silenced. Critical popups still appear and all entries go to history. |
-| `idle.enabled` | `true` | Enable idle tracking, the Keep Awake control, and configured idle rules. |
+| `idle.enabled` | `true` | Enable idle tracking, the Idles control, and configured idle rules. |
 | `idle.status_seconds` | `300` | Show Idle after this many inactive seconds, from 1 to 86400. |
-| `idle.keep_awake_minutes` | `30` | Duration of the timed Keep awake preset, from 1 to 1440 minutes. |
+| `idle.keep_awake_minutes` | `30` | Right-click duration for the optional `keep-awake` bar module, from 1 to 1440 minutes. |
 | `idle.timers.blank_seconds` | Unset | Turn displays off after 1–86400 seconds of inactivity on Umbriel, niri, or Hyprland. |
 | `idle.timers.lock_seconds` | Unset | Lock after 1–86400 seconds of inactivity. Requires a configured locker. |
 | `idle.timers.suspend_seconds` | Unset | Suspend after 1–86400 seconds of inactivity and lock confirmation. |

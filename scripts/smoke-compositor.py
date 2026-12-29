@@ -128,7 +128,7 @@ def managed_smoke(stack, root, backend, command, env, compositor, layers, notifi
     def endpoint(name):
         return socket_dir / f"{name}.sock"
 
-    def wait_snapshot(name, description, check):
+    def wait_snapshot(name, description, check, child=None):
         def probe():
             try:
                 snapshot = service_frame(endpoint(name), "Watch")["Snapshot"]
@@ -136,12 +136,19 @@ def managed_smoke(stack, root, backend, command, env, compositor, layers, notifi
                 return None
             return snapshot if check(snapshot["value"]) else None
 
-        return await_value(description, probe, workers[name])
+        return await_value(description, probe, workers[name] if child is None else child)
 
     def start_ui(number):
         ui = launch(stack, [*command, "service", "ui"], env, root / f"ui-{number}.log")
         await_value("the managed bar in the compositor's layer list", lambda: "cubicle" in layers(), ui)
+        wait_snapshot("ui", "the UI shortcut socket", lambda _: True, child=ui)
         return ui
+
+    shortcut_env = env | {"DBUS_SESSION_BUS_ADDRESS": f"unix:path={root / 'unused-shortcut-bus'}"}
+
+    def open_shortcut(ui, args, namespace):
+        check_output([*command, *args], shortcut_env)
+        await_value(f"{' '.join(args)} to map {namespace}", lambda: namespace in layers(), ui)
 
     session = wait_snapshot("session", "idle discovery", lambda value: value["phase"] != "Connecting")
     display_status = wait_snapshot("display", "display discovery", lambda value: value["discovered"])
@@ -153,10 +160,14 @@ def managed_smoke(stack, root, backend, command, env, compositor, layers, notifi
             "notifications", "notification bus ownership", lambda value: value["availability"] == "Ready",
         )
 
-    stop(start_ui(1))
-    await_value("the original UI layers to disappear", lambda: "cubicle" not in layers(), compositor)
+    for number, flags in enumerate(([], ["--actions"], ["--files"]), start=1):
+        ui = start_ui(number)
+        open_shortcut(ui, ["launcher", *flags], "cubicle-launcher")
+        if flags == ["--files"]:
+            open_shortcut(ui, ["session"], "cubicle-session")
+        stop(ui)
+        await_value("the original UI layers to disappear", lambda: "cubicle" not in layers(), compositor)
 
-    shortcut_env = env | {"DBUS_SESSION_BUS_ADDRESS": f"unix:path={root / 'unused-shortcut-bus'}"}
     for mode in ("On", "Off"):
         check_output([*command, "night-light", "toggle"], shortcut_env)
         expected["display"] = wait_snapshot(
@@ -166,12 +177,14 @@ def managed_smoke(stack, root, backend, command, env, compositor, layers, notifi
         )
 
     if session["value"]["phase"] != "Unavailable":
-        request = {"Request": {"generation": session["generation"], "payload": {"ToggleAwake": False}}}
-        if service_frame(endpoint("session"), request) != {"Reply": {"Ok": None}}:
-            raise RuntimeError("session worker rejected Keep Awake while the UI was stopped")
-        expected["session"] = wait_snapshot(
-            "session", "manual Keep Awake", lambda value: value["phase"] == {"Awake": {"timed": False}},
-        )
+        for paused in (True, False, True):
+            check_output([*command, "idle", "toggle"], shortcut_env)
+            phases = ({"Awake": {"timed": False}},) if paused else ("Active", "Idle")
+            expected["session"] = wait_snapshot(
+                "session",
+                "idle tracking to pause indefinitely" if paused else "idle timers to resume",
+                lambda value: value["phase"] in phases,
+            )
     if clipboard["value"]["phase"] == "Ready":
         source = launch(
             stack, ["wl-copy", "--foreground", "--type", "text/plain", clipboard_text],
@@ -187,7 +200,7 @@ def managed_smoke(stack, root, backend, command, env, compositor, layers, notifi
             "notifications", "fixture notification history", lambda value: len(value["history"]) == 1,
         )
 
-    ui = start_ui(2)
+    ui = start_ui(4)
     for name, before in expected.items():
         after = wait_snapshot(name, "worker state after the UI restart", lambda _: True)
         if before["generation"] != after["generation"]:
@@ -211,6 +224,7 @@ def managed_smoke(stack, root, backend, command, env, compositor, layers, notifi
             "the managed notification toast after UI restart",
             lambda: "cubicle-notification" in layers(), ui,
         )
+        open_shortcut(ui, ["notifications"], "cubicle-notification-history")
     print(f"Cubicle restarted its UI with the same worker generations in {backend}"
           f" (idle: {session['value']['phase']}, clipboard: {clipboard['value']['phase']},"
           f" gamma control: {display_status['value']['available']})")
@@ -278,7 +292,7 @@ def run_smoke(stack, root, backend, binary, render_node, notifications, managed)
     config.write_text(
         'bar:\n  left: [workspaces]\n  middle: [clock]\n  right: []\n'
         + ''.join(f"\n{feature}:\n  enabled: false\n" for feature in (
-            ("osd", "lock_screen", "launcher") if managed else
+            ("osd", "lock_screen") if managed else
             ("osd", "idle", "lock_screen", "night_light", "clipboard", "launcher")
         ))
         + ("\nnotifications:\n  placement: bottom-center\n" if notifications

@@ -31,6 +31,7 @@ use crate::{
     service::{
         ipc::{self, Endpoint, Role, Update},
         policy::{Client, DisplayCommand, SessionCommand},
+        shortcuts::{self, UiServer},
     },
     ui::{accent, fonts, style},
 };
@@ -122,6 +123,20 @@ pub fn run(
             toplevel.subscribe(),
         )
     });
+    let shortcut_endpoint = (!inherited_socket)
+        .then(|| Endpoint::for_session(Role::Ui))
+        .transpose();
+    let shortcut_endpoint = if managed {
+        shortcut_endpoint?
+    } else {
+        shortcut_endpoint.ok().flatten()
+    };
+    let shortcuts = shortcut_endpoint.map(|endpoint| UiServer {
+        endpoint,
+        launcher: config.launcher.enabled,
+        notifications: config.notifications.enabled,
+        local_idle: idle.is_some(),
+    });
     let session = session::Service::new(&config, compositor.clone(), !inherited_socket);
     let clipboard_connection = wayland.clone();
     let standard_font = fonts::initialize(&config.fonts);
@@ -147,7 +162,11 @@ pub fn run(
                     (!managed && observe_toplevel).then(|| toplevel.clone()),
                 ),
                 (config_path.clone(), wallpaper_path.clone()),
-                (clipboard_connection.clone(), endpoints.clone()),
+                (
+                    clipboard_connection.clone(),
+                    endpoints.clone(),
+                    shortcuts.clone(),
+                ),
             )
         },
         "cubicle",
@@ -186,6 +205,7 @@ enum Message {
     Launcher(launcher::Message),
     LauncherKey(Id, launcher::Message),
     OpenSession,
+    Shortcut(shortcuts::Command),
     SessionMenu(Id, session::view::Message),
     SessionFinished(Tool, session::Action, Result<(), String>),
     CloseTool(Id),
@@ -307,6 +327,7 @@ struct App {
     notifications: notifications::Notifications,
     idle: Option<idle::Service>,
     night_light: Option<night_light::Service>,
+    shortcuts: Option<UiServer>,
     session_client: Option<Client>,
     display_client: Option<Client>,
     media: Option<media::Service>,
@@ -339,7 +360,11 @@ impl App {
         ),
         (media, toplevel): (Option<media::Service>, Option<toplevel::Service>),
         (config_path, wallpaper_path): (PathBuf, PathBuf),
-        (clipboard_connection, endpoints): (wayland_client::Connection, Option<ManagedEndpoints>),
+        (clipboard_connection, endpoints, shortcuts): (
+            wayland_client::Connection,
+            Option<ManagedEndpoints>,
+            Option<UiServer>,
+        ),
     ) -> (Self, Task<Message>) {
         let theme = config.surface_theme();
         let audio = audio::Service::new(audio::Sources {
@@ -396,6 +421,7 @@ impl App {
             notifications,
             idle,
             night_light,
+            shortcuts,
             session_client: endpoints
                 .as_ref()
                 .map(|set| Client::new(set.session.clone())),
@@ -510,6 +536,11 @@ impl App {
                         .map(Message::NetworkStatus)
                 }),
             Subscription::run(session::watch).map(|()| Message::OpenSession),
+            self.shortcuts
+                .as_ref()
+                .map_or_else(Subscription::none, |server| {
+                    Subscription::run_with(server.clone(), UiServer::stream).map(Message::Shortcut)
+                }),
             Subscription::run_with(self.config_path.clone(), |path| config::watch::stream(path))
                 .map(Message::ConfigChanged),
             Subscription::run_with(self.wallpaper_path.clone(), |path| {
@@ -726,7 +757,8 @@ impl App {
                     clipboard.update(message);
                 }
             }
-            Message::Launcher(launcher::Message::Open(mode)) => {
+            Message::Launcher(launcher::Message::Open(mode))
+            | Message::Shortcut(shortcuts::Command::Launcher(mode)) => {
                 if let Some(launcher) = &mut self.launcher {
                     if self.tool.is_some_and(|(_, tool)| tool == Tool::Launcher) {
                         return launcher.opened(mode).map(Message::Launcher);
@@ -738,7 +770,13 @@ impl App {
             Message::LauncherKey(id, message) if self.tool == Some((id, Tool::Launcher)) => {
                 return self.launcher_message(message);
             }
-            Message::OpenSession => {
+            Message::Shortcut(shortcuts::Command::NotificationHistory) => {
+                return notification_actions(self.notifications.show_history());
+            }
+            Message::Shortcut(shortcuts::Command::ToggleIdles) => {
+                return self.toggle_awake(false);
+            }
+            Message::OpenSession | Message::Shortcut(shortcuts::Command::SessionMenu) => {
                 if !self
                     .tool
                     .is_some_and(|(_, tool)| tool == Tool::SessionCentered)
@@ -1071,7 +1109,7 @@ impl App {
             Control::NetworkDetails => return self.open_tool(Tool::Network),
             Control::BluetoothDetails => return self.open_tool(Tool::Bluetooth),
             Control::DoNotDisturb => self.notifications.toggle_do_not_disturb(),
-            Control::KeepAwake { timed } => return self.toggle_awake(timed),
+            Control::ToggleIdles => return self.toggle_awake(false),
             Control::NightLight { automatic } => return self.set_night_light(automatic),
             Control::Clipboard if self.clipboard.is_some() => {
                 return self.open_tool(Tool::Clipboard);

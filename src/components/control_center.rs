@@ -29,7 +29,7 @@ pub(crate) enum Message {
     NetworkDetails,
     BluetoothDetails,
     DoNotDisturb,
-    KeepAwake { timed: bool },
+    ToggleIdles,
     NightLight { automatic: bool },
     Clipboard,
     Notifications,
@@ -41,7 +41,7 @@ pub(crate) struct ControlCenter {
     pub idle: idle::Status,
     pub night_light: night_light::Status,
     pub do_not_disturb: Option<bool>,
-    keep_awake_minutes: Option<u32>,
+    has_idles: bool,
     has_night_light: bool,
     has_notifications: bool,
     has_clipboard: bool,
@@ -75,10 +75,7 @@ impl ControlCenter {
             idle: idle::Status::default(),
             night_light: night_light::Status::default(),
             do_not_disturb: None,
-            keep_awake_minutes: config
-                .idle
-                .enabled
-                .then_some(config.idle.keep_awake_minutes),
+            has_idles: config.idle.enabled,
             has_night_light: config.night_light.enabled,
             has_notifications: config.notifications.enabled,
             has_clipboard: config.clipboard.enabled,
@@ -400,21 +397,22 @@ impl ControlCenter {
                 theme,
             ));
         }
-        if let Some(minutes) = self.keep_awake_minutes {
+        if self.has_idles {
             let phase = self.idle.phase;
-            let awake = matches!(phase, idle::Phase::Awake { .. });
+            let on = matches!(phase, idle::Phase::Active | idle::Phase::Idle);
             let enabled = !matches!(phase, idle::Phase::Connecting | idle::Phase::Unavailable);
+            let status = match phase {
+                idle::Phase::Awake { .. } => Some("Idle timers paused".to_owned()),
+                _ if !enabled || !self.idle.inhibitors.is_empty() => Some(self.idle.detail()),
+                _ => None,
+            };
             rows.push(switch_row(
                 fonts::Icon::KeepAwake,
-                "Keep Awake",
-                awake,
-                enabled.then_some(Message::KeepAwake { timed: false }),
-                (awake || !enabled).then(|| self.idle.detail()),
-                link(
-                    format!("{minutes} min"),
-                    (enabled && !awake).then_some(Message::KeepAwake { timed: true }),
-                    theme,
-                ),
+                "Idles",
+                on,
+                enabled.then_some(Message::ToggleIdles),
+                status,
+                column![].into(),
                 theme,
             ));
         }

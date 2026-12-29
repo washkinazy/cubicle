@@ -1,5 +1,6 @@
 pub(crate) mod ipc;
 pub(crate) mod policy;
+pub(crate) mod shortcuts;
 
 use std::{
     future::Future,

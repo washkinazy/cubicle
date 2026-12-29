@@ -10,7 +10,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use futures::{Stream, stream};
+use futures::{Stream, StreamExt, pin_mut, stream};
 use rustix::{fs::FlockOperation, process::geteuid};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::{
@@ -31,6 +31,7 @@ const RETRY_MAX: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Role {
+    Ui,
     Session,
     Display,
     Notifications,
@@ -55,6 +56,7 @@ impl Endpoint {
             return Err(invalid("WAYLAND_DISPLAY does not name a socket"));
         }
         let name = match role {
+            Role::Ui => "ui",
             Role::Session => "session",
             Role::Display => "display",
             Role::Notifications => "notifications",
@@ -71,6 +73,7 @@ impl Endpoint {
     #[cfg(test)]
     pub(crate) fn for_test(runtime: &Path, role: Role) -> Self {
         Self(runtime.join("cubicle/fixture").join(match role {
+            Role::Ui => "ui.sock",
             Role::Session => "session.sock",
             Role::Display => "display.sock",
             Role::Notifications => "notifications.sock",
@@ -421,6 +424,35 @@ pub(crate) fn watch<S: DeserializeOwned + Send + 'static>(
             }
         },
     )
+}
+
+/// Discover a service read-only before attempting a command. An inherited
+/// display descriptor can refer to a different display than the named socket.
+pub(crate) async fn request_current<S, Q, R>(
+    role: Role,
+    payload: Q,
+    deadline: Duration,
+) -> Option<io::Result<R>>
+where
+    S: DeserializeOwned + Send + 'static,
+    Q: Serialize,
+    R: DeserializeOwned,
+{
+    if env::var_os("WAYLAND_SOCKET").is_some() {
+        return None;
+    }
+    let endpoint = Endpoint::for_session(role).ok()?;
+    let generation = {
+        let updates = watch::<S>(endpoint.clone());
+        pin_mut!(updates);
+        match timeout(deadline, updates.next()).await.ok()?? {
+            Update::Snapshot { generation, .. } => generation,
+            Update::Disconnected => return None,
+        }
+    };
+    // Once a command is attempted, callers must return its result. The server
+    // may have acted even if the connection closed before the reply arrived.
+    Some(request(&endpoint, &generation, payload, deadline).await)
 }
 
 pub(crate) async fn request<Q: Serialize, R: DeserializeOwned>(

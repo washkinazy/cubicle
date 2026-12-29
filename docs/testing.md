@@ -19,7 +19,7 @@ target/debug/cubicle --config "$config_dir/config.yaml" run
 
 The smoke script creates temporary Wayland and config directories, checks native workspace IPC discovery, and waits for the compositor to report Cubicle's bar in its layer list. The script starts niri without session integration and keeps both D-Bus addresses inside the fixture. GitHub's **Compositor smoke** workflow checks foreground and managed startup on pull requests that touch application code or the harness. With `--check-notifications`, the foreground check uses a private D-Bus daemon to verify the bottom-center toast anchor. The managed check stops the UI, sends a fixture notification, and verifies its history and toast after the UI returns.
 
-Use `--managed` to launch the session policy, display policy, and clipboard workers and restart the UI in isolation. It verifies that worker generations survive the restart and exercises Keep Awake and clipboard history on compositors that advertise the relevant protocols. Install `wl-copy` from `wl-clipboard` to run the clipboard fixture.
+Use `--managed` to launch the session policy, display policy, and clipboard workers and restart the UI in isolation. It verifies worker generations across the restart, opens UI shortcuts with the session bus unavailable, and exercises the idle toggle and clipboard history on supported compositors. Install `wl-copy` from `wl-clipboard` to run the clipboard fixture.
 
 Build Cubicle first, then run the desired check as a regular user.
 
@@ -58,7 +58,7 @@ Run Cubicle with a temporary config in a nested session. Edit a theme color and 
 
 Run in a disposable nested session. Give Cubicle a short idle rule whose `command` and `resume` each write a distinct marker to a temporary file. Check that the idle marker appears once, then move the pointer and check for the resume marker.
 
-Turn on Keep awake before the next timeout. Verify that the rule stays paused. Turn Keep awake off and check that a fresh timeout elapses before the next idle marker. Right-click the control to try the timed preset.
+Turn **Idles** off before the next timeout. Verify that the rule stays paused. Turn **Idles** on and check that a fresh timeout elapses before the next idle marker. Repeat with `cubicle idle toggle`. If you use the optional `keep-awake` bar item, right-click it to try its timed preset.
 
 Enable the named schedule with short test delays and an isolated test locker. In Umbriel, niri, and Hyprland, verify blanking, then locking after the specified delay. Activity during the delay should restore display power and restart the schedule. Check fullscreen protection and confirm that toggling manual Keep Awake works independently. Use fixture media and fake suspend commands for power action tests.
 

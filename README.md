@@ -4,7 +4,7 @@ Cubicle is a modular Wayland shell written in Rust. The first surface is a panel
 
 Open the speaker button to adjust volume, microphone gain and mute, and choose default audio devices. [Audio panel](docs/audio.md)
 
-Open **Controls** for Do Not Disturb, Keep Awake, Night Light, quick audio controls, and links to other shell panels. [Control Center](docs/control-center.md)
+Open **Controls** for Do Not Disturb, Idles, Night Light, quick audio controls, and links to other shell panels. [Control Center](docs/control-center.md)
 
 The Bluetooth bar icon opens a panel for adapter power, discovery, pairing, and connections through BlueZ. [Bluetooth](docs/bluetooth.md)
 
@@ -12,7 +12,7 @@ The on-screen display (OSD) shows volume, output mute, microphone mute, display 
 
 The bar shows NetworkManager status and opens a native Wi-Fi panel. See [network management](docs/network.md).
 
-Cubicle's idle manager provides **Keep Awake** in Control Center and optional timers for display blanking, lock, and suspend. Fullscreen windows, media, and configured game IDs can pause the timers automatically. See [idle management and Keep Awake](docs/idle.md).
+Cubicle's **Idles** switch and `cubicle idle toggle` pause automatic idle actions until you turn them back on. Configure optional timers for display blanking, lock, and suspend. Fullscreen windows, media, and configured game IDs can pause the timers automatically. See [idle management](docs/idle.md).
 
 The built-in lock screen shows your wallpaper, the bar clock format, and a password field. Set up a compatible system PAM password policy and bind `cubicle lock` in Umbriel, niri, or Hyprland. [Lock screen setup](docs/lock-screen.md)
 
