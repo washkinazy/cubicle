@@ -288,6 +288,10 @@ impl Service {
         self.0.requests.send_replace(Mode::Automatic);
     }
 
+    pub fn toggle_shortcut(&self) {
+        toggle_shortcut(&self.0.requests, self.has_schedule());
+    }
+
     pub fn resume_shortcut(&self) {
         resume_shortcut(&self.0.requests, self.has_schedule());
     }

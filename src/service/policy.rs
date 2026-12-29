@@ -70,6 +70,7 @@ pub(crate) enum SessionCommand {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub(crate) enum DisplayCommand {
     Toggle,
+    ToggleShortcut,
     Automatic,
     Resume,
 }
@@ -78,6 +79,7 @@ impl DisplayCommand {
     pub(crate) fn apply(self, service: &night_light::Service) {
         match self {
             Self::Toggle => service.toggle(),
+            Self::ToggleShortcut => service.toggle_shortcut(),
             Self::Automatic => service.automatic(),
             Self::Resume => service.resume_shortcut(),
         }

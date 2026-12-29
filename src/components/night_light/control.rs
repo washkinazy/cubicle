@@ -1,15 +1,23 @@
-use std::time::Duration;
+use std::{env, time::Duration};
 
+use futures::{StreamExt, pin_mut};
 use tokio::{sync::watch, time::timeout};
 use zbus::{Connection, Proxy, connection::Builder, fdo::RequestNameFlags};
 
-use crate::config;
+use crate::{
+    config,
+    service::{
+        ipc::{self, Endpoint, Role, Update},
+        policy::DisplayCommand,
+    },
+};
 
-use super::{Mode, toggle_shortcut};
+use super::{Mode, Status, toggle_shortcut};
 
 const NAME: &str = "io.github.washkinazy.Cubicle.NightLight";
 const PATH: &str = "/io/github/washkinazy/Cubicle/NightLight";
 const BUS_TIMEOUT: Duration = Duration::from_secs(2);
+const IPC_TIMEOUT: Duration = Duration::from_secs(2);
 
 struct Control {
     requests: watch::Sender<Mode>,
@@ -56,11 +64,45 @@ async fn request_toggle() -> zbus::Result<()> {
     proxy.call("Toggle", &()).await
 }
 
+async fn toggle_managed() -> Option<Result<(), String>> {
+    // An inherited Wayland socket can point at a different display than the name.
+    if env::var_os("WAYLAND_SOCKET").is_some() {
+        return None;
+    }
+    let endpoint = Endpoint::for_session(Role::Display).ok()?;
+    let generation = {
+        let updates = ipc::watch::<Status>(endpoint.clone());
+        pin_mut!(updates);
+        match timeout(IPC_TIMEOUT, updates.next()).await.ok()?? {
+            Update::Snapshot { generation, .. } => generation,
+            Update::Disconnected => return None,
+        }
+    };
+    Some(
+        ipc::request(
+            &endpoint,
+            &generation,
+            DisplayCommand::ToggleShortcut,
+            IPC_TIMEOUT,
+        )
+        .await
+        .map_err(|error| error.to_string())
+        .flatten(),
+    )
+}
+
 pub(crate) fn toggle() -> config::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async {
+        // After attempting a managed request, return its result: it may have
+        // toggled the mode even if the acknowledgement was lost.
+        if let Some(result) = toggle_managed().await {
+            return result.map_err(|error| {
+                format!("could not toggle the running Cubicle Night Light: {error}").into()
+            });
+        }
         match timeout(BUS_TIMEOUT, request_toggle()).await {
             Ok(Ok(())) => Ok(()),
             Ok(Err(error)) => {
