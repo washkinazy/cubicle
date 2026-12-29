@@ -24,6 +24,7 @@ pub(crate) enum Command {
     Launcher(launcher::Mode),
     SessionMenu,
     NotificationHistory,
+    WallpaperPicker,
     ToggleIdles,
 }
 
@@ -115,6 +116,9 @@ pub(crate) fn run(command: Command) -> config::Result<()> {
             Command::Launcher(mode) => launcher::open(mode),
             Command::SessionMenu => session::open(),
             Command::NotificationHistory => notifications::open_history(),
+            Command::WallpaperPicker => {
+                Err("could not contact Cubicle's wallpaper picker for this Wayland display".into())
+            }
             Command::ToggleIdles => {
                 Err("could not contact idle tracking for this Wayland display".into())
             }

@@ -300,7 +300,7 @@ fn grouped_idle_indicator_only_shows_active_inhibition_and_opens_controls() {
         let (bounds, messages) = inspect_right_controls(
             bar.view(id, &controls, None).unwrap(),
             logical,
-            2 + usize::from(indicated),
+            3 + usize::from(indicated),
             true,
             indicated.then_some(1),
         );
@@ -329,9 +329,9 @@ fn grouped_idle_indicator_only_shows_active_inhibition_and_opens_controls() {
     let (_, messages) = inspect_right_controls(
         bar.view(id, &controls, None).unwrap(),
         logical,
-        5,
+        4,
         false,
-        Some(3),
+        Some(2),
     );
     assert!(
         matches!(messages.as_slice(), [Message::ToggleAwake(false)]),
@@ -368,6 +368,39 @@ fn placed_controls_render_in_order_and_moved_clock_opens_at_the_pointer() {
     assert_eq!(position.x, bounds[2].center().x.round() as i32);
 }
 
+#[test]
+fn notification_indicator_has_no_empty_slot_and_opens_history_in_both_states() {
+    let width = 1200;
+    let logical = Size::new(width as f32, 36.0);
+    let (mut bar, id) = fixture(Position::Top, width);
+    bar.settings.layout.right = vec![BarItem::Notifications, BarItem::SessionMenu];
+    let controls = ControlCenter::new(&Config::default());
+
+    for indicator in [
+        None,
+        Some(NotificationIndicator::History),
+        Some(NotificationIndicator::DoNotDisturb),
+        None,
+    ] {
+        drop(bar.set_notification_indicator(indicator));
+        let (_, messages) = inspect_right_controls(
+            bar.view(id, &controls, None).unwrap(),
+            logical,
+            1 + usize::from(indicator.is_some()),
+            false,
+            Some(0),
+        );
+        if indicator.is_some() {
+            assert!(matches!(
+                messages.as_slice(),
+                [Message::ToggleNotifications]
+            ));
+        } else {
+            assert!(matches!(messages.as_slice(), [Message::OpenSession]));
+        }
+    }
+}
+
 const TRAY_FIRST: [u8; 4] = [239, 75, 94, 255];
 const TRAY_SECOND: [u8; 4] = [70, 210, 153, 255];
 const TRAY_ART_SIZE: u32 = 18;
@@ -398,7 +431,7 @@ fn session_button_stays_after_tray_in_grouped_and_ungrouped_bars() {
     let logical = Size::new(width as f32, 36.0);
     let controls = ControlCenter::new(&Config::default());
 
-    for (grouped, controls_count) in [(true, 2), (false, 5)] {
+    for (grouped, controls_count) in [(true, 3), (false, 4)] {
         let (mut bar, id) = fixture(Position::Top, width);
         if !grouped {
             bar.settings.layout.right = vec![

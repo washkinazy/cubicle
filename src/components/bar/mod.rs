@@ -45,6 +45,7 @@ use super::{
     control_center::ControlCenter,
     idle, network,
     night_light::Status as NightLightStatus,
+    notifications::Indicator as NotificationIndicator,
     tray::{self, Action as TrayAction, MenuEntry, Tray, Update as TrayUpdate},
 };
 
@@ -167,7 +168,7 @@ pub(crate) struct Bar {
     clipboard_enabled: bool,
     launcher_enabled: bool,
     idle_status: idle::Status,
-    notifications_enabled: bool,
+    notification_indicator: Option<NotificationIndicator>,
     night_light_status: Option<NightLightStatus>,
     bluetooth_status: Option<bluetooth::Status>,
     network_status: network::Status,
@@ -200,7 +201,7 @@ impl Bar {
             clipboard_enabled: config.clipboard.enabled,
             launcher_enabled: config.launcher.enabled,
             idle_status: idle::Status::default(),
-            notifications_enabled: config.notifications.enabled,
+            notification_indicator: None,
             night_light_status: config.night_light.enabled.then(NightLightStatus::default),
             bluetooth_status: None,
             network_status: network::Status::default(),
@@ -394,6 +395,23 @@ impl Bar {
 
     pub fn set_network_status(&mut self, status: network::Status) {
         self.network_status = status;
+    }
+
+    pub fn set_notification_indicator(
+        &mut self,
+        indicator: Option<NotificationIndicator>,
+    ) -> Task<Message> {
+        let previous = std::mem::replace(&mut self.notification_indicator, indicator);
+        if previous != indicator
+            && matches!(
+                self.hover.target(),
+                Some(HoverTarget::Notifications | HoverTarget::DoNotDisturb)
+            )
+        {
+            self.dismiss_hover()
+        } else {
+            Task::none()
+        }
     }
 
     pub fn set_night_light_status(&mut self, status: NightLightStatus) {
@@ -644,7 +662,9 @@ impl Bar {
             let detail = match target {
                 HoverTarget::Idle => Some(self.idle_status.detail()),
                 HoverTarget::NightLight => self.night_light_status.map(|status| status.detail()),
-                HoverTarget::Controls => controls.bar_detail(),
+                HoverTarget::Controls => {
+                    controls.bar_detail(!self.settings.layout.contains(BarItem::Notifications))
+                }
                 HoverTarget::Audio => Some(controls.audio.detail()),
                 HoverTarget::Bluetooth => self.bluetooth_status.map(bluetooth::Status::detail),
                 HoverTarget::Network => Some(self.network_status.detail()),
@@ -838,14 +858,28 @@ impl Bar {
                 open,
                 theme,
             )),
-            Notifications if self.notifications_enabled => Some(bar_button(
-                HoverTarget::Notifications,
-                fonts::Icon::Notifications,
-                "Notifications",
-                Message::ToggleNotifications,
-                false,
-                theme,
-            )),
+            Notifications => self.notification_indicator.map(|indicator| {
+                let (hover, icon, label) = match indicator {
+                    NotificationIndicator::History => (
+                        HoverTarget::Notifications,
+                        fonts::Icon::Notifications,
+                        "Notifications",
+                    ),
+                    NotificationIndicator::DoNotDisturb => (
+                        HoverTarget::DoNotDisturb,
+                        fonts::Icon::NotificationsMuted,
+                        "Do Not Disturb",
+                    ),
+                };
+                bar_button(
+                    hover,
+                    icon,
+                    label,
+                    Message::ToggleNotifications,
+                    false,
+                    theme,
+                )
+            }),
             KeepAwake if self.keep_awake_enabled => Some(keep_awake::view(self.idle_status, theme)),
             NightLight => self
                 .night_light_status
@@ -910,7 +944,7 @@ impl Bar {
         let theme = &self.theme;
         row![hover::area(
             HoverTarget::Controls,
-            button(controls.bar_indicator())
+            button(controls.bar_indicator(!layout.contains(BarItem::Notifications)))
                 .on_press(Message::OpenControlCenter)
                 .style(style::bar_control(theme, open))
                 .padding(style::BAR_CONTROL_PADDING),

@@ -165,6 +165,7 @@ def managed_smoke(stack, root, backend, command, env, compositor, layers, notifi
         open_shortcut(ui, ["launcher", *flags], "cubicle-launcher")
         if flags == ["--files"]:
             open_shortcut(ui, ["session"], "cubicle-session")
+            open_shortcut(ui, ["wallpaper"], "cubicle-wallpaper-picker")
         stop(ui)
         await_value("the original UI layers to disappear", lambda: "cubicle" not in layers(), compositor)
 

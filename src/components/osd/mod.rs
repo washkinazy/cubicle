@@ -235,25 +235,13 @@ impl Overlay {
 
     fn view<'a>(&self, theme: &'a Theme) -> Element<'a, Message> {
         let content = match self.event {
-            Event::Volume { percent, muted } => {
-                let meter = level(
-                    fonts::Icon::speaker(percent, muted),
-                    if muted { "Volume muted" } else { "Volume" },
-                    if muted { 0 } else { percent },
-                    muted,
-                    theme,
-                );
-                if !muted && percent > 100 {
-                    meter.push(
-                        text(format!("{percent}%"))
-                            .font(fonts::monospace())
-                            .size(fonts::monospace_size(13))
-                            .color(style::color(theme.accent)),
-                    )
-                } else {
-                    meter
-                }
-            }
+            Event::Volume { percent, muted } => level(
+                fonts::Icon::speaker(percent, muted),
+                if muted { "Volume muted" } else { "Volume" },
+                if muted { 0 } else { percent },
+                muted,
+                theme,
+            ),
             Event::Brightness(percent) => {
                 level(fonts::Icon::Brightness, "Brightness", percent, false, theme)
             }
@@ -306,6 +294,10 @@ fn level<'a>(
                 bar: accent.into(),
                 border: border::rounded(0),
             }),
+        text(format!("{percent}%"))
+            .font(fonts::monospace())
+            .size(fonts::monospace_size(13))
+            .color(accent),
     ]
 }
 
@@ -349,6 +341,15 @@ mod tests {
                 &renderer,
                 &layout::Limits::new(bounds, bounds),
             );
+            if matches!(event, Event::Volume { .. } | Event::Brightness(_)) {
+                let content = Layout::new(&node).children().next().unwrap();
+                let mut children = content.children().skip(1);
+                let meter = children.next().unwrap().bounds();
+                let percent = children.next().unwrap().bounds();
+                assert!(meter.width > 0.0 && percent.width > 0.0);
+                assert!(percent.x >= meter.x + meter.width);
+                assert!(percent.x + percent.width <= bounds.width);
+            }
             element.as_widget().draw(
                 &tree,
                 &mut renderer,

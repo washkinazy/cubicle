@@ -21,6 +21,7 @@ Commands:
   check-config  Validate a config file
   doctor        Check session capabilities and dependencies
   notifications Open the running shell's notification history
+  wallpaper     Open the running shell's wallpaper picker
   launcher [--actions | --files]  Search apps, Cubicle actions, or files
   session       Open the running shell's centered session menu
   night-light toggle  Pause or resume Night Light in the running shell
@@ -107,8 +108,8 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
                 }
             }
             Some(
-                "run" | "init" | "check-config" | "doctor" | "notifications" | "launcher" | "lock"
-                | "lock-screen" | "suspend" | "session",
+                "run" | "init" | "check-config" | "doctor" | "notifications" | "wallpaper"
+                | "launcher" | "lock" | "lock-screen" | "suspend" | "session",
             ) if command.is_none() => {
                 command = arg.into_string().ok();
             }
@@ -123,6 +124,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
     use service::shortcuts::Command as Shortcut;
     let shortcut = match command.as_deref() {
         Some("notifications") => Some(Shortcut::NotificationHistory),
+        Some("wallpaper") => Some(Shortcut::WallpaperPicker),
         Some("launcher") => Some(Shortcut::Launcher(launcher_mode.unwrap_or_default())),
         Some("session") => Some(Shortcut::SessionMenu),
         Some("idle") => Some(Shortcut::ToggleIdles),

@@ -22,7 +22,7 @@ bar:
   # Placement enables a bar module. Use [] for an empty region and "|" for a divider.
   left: ["workspaces"]
   middle: ["clock"]
-  right: ["control-center", "audio", "bluetooth", "network", "system-tray", "|", "session-menu"]
+  right: ["control-center", "audio", "bluetooth", "network", "clipboard", "notifications", "system-tray", "|", "session-menu"]
 
   clock:
     show_seconds: false

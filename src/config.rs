@@ -1215,11 +1215,13 @@ mod tests {
         );
         assert_eq!(example.night_light.solar, Some(NightLightSolar::GeoClue));
         assert!(example.night_light.schedule.is_none());
-        assert!(!example.bar.layout.left.contains(&BarItem::Launcher));
-        assert!(!example.bar.layout.middle.contains(&BarItem::Launcher));
-        assert!(!example.bar.layout.right.contains(&BarItem::Launcher));
-
         let empty = parse("").unwrap();
+        for layout in [&example.bar.layout, &empty.bar.layout] {
+            assert!(!layout.contains(BarItem::Launcher));
+            assert!(layout.right.contains(&BarItem::Clipboard));
+            assert!(layout.right.contains(&BarItem::Notifications));
+        }
+
         assert!(empty.idle.timers.is_none());
         assert!(empty.night_light.solar.is_none());
         assert!(empty.night_light.schedule.is_none());
@@ -1328,6 +1330,10 @@ mod tests {
 
     #[test]
     fn legacy_modules_preserve_ungrouped_controls_and_disabled_modules() {
+        let grouped = parse("bar: {modules: {control_center: true}}").unwrap();
+        assert!(grouped.bar.layout.contains(BarItem::Clipboard));
+        assert!(grouped.bar.layout.contains(BarItem::Notifications));
+
         let source = "{workspaces: false, tray: false, control_center: false, bluetooth: false}";
         for config in [
             format!("modules: {source}"),

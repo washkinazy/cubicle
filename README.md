@@ -20,7 +20,7 @@ Use the button past the tray or bind `cubicle session` to open the menu for lock
 
 The desktop notification service uses the D-Bus name when it is free. It shows popups and keeps an in-session history with Do Not Disturb. See [notifications setup](docs/notifications.md).
 
-Open **Controls → Wallpaper** to choose an image. Cubicle saves wallpaper settings in `wallpaper.yaml` beside the main config. Night Light can apply warmer display colors on supported outputs. Bind `cubicle night-light toggle` to pause or resume its schedule. [Night Light and wallpaper](docs/display.md)
+Run or bind `cubicle wallpaper` to choose an image. Cubicle saves wallpaper settings in `wallpaper.yaml` beside the main config. Night Light can apply warmer display colors on supported outputs. Bind `cubicle night-light toggle` to pause or resume its schedule. [Night Light and wallpaper](docs/display.md)
 
 Optional clipboard history keeps regular clipboard text in memory and lets you search, copy, and remove entries. [Clipboard history](docs/clipboard.md)
 

@@ -346,6 +346,7 @@ async fn snapshot(bus: &Connection, owner: &str, monitor: &Monitor) -> zbus::Res
     let mut root = properties(bus, owner, ROOT, SERVICE).await?;
     let mut status = Status {
         available: true,
+        networking_enabled: read(&root, "NetworkingEnabled"),
         wifi_enabled: read(&root, "WirelessEnabled").unwrap_or(false),
         connectivity: match read(&root, "Connectivity") {
             Some(1_u32) => Connectivity::None,
@@ -598,6 +599,10 @@ async fn operate_on(
     let request =
         async {
             match operation {
+            Operation::NetworkingPower(enabled) => manager
+                .call::<_, _, ()>("Enable", &(enabled,))
+                .await
+                .map_err(|_| "Could not change networking. Check NetworkManager permissions."),
             Operation::Power(enabled) => manager
                 .set_property("WirelessEnabled", enabled)
                 .await

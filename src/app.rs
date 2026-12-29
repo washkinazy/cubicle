@@ -698,7 +698,10 @@ impl App {
             Message::Notifications(message) => {
                 let actions = self.notifications.update(message);
                 self.control_center.do_not_disturb = self.notifications.do_not_disturb();
-                return notification_actions(actions);
+                let indicator = self
+                    .bar
+                    .set_notification_indicator(self.notifications.indicator());
+                return Task::batch([notification_actions(actions), indicator.map(Message::Bar)]);
             }
             Message::Osd(message) => return osd_action(self.osd.update(message)),
             Message::Audio(update) => {
@@ -772,6 +775,11 @@ impl App {
             }
             Message::Shortcut(shortcuts::Command::NotificationHistory) => {
                 return notification_actions(self.notifications.show_history());
+            }
+            Message::Shortcut(shortcuts::Command::WallpaperPicker) => {
+                if !self.tool.is_some_and(|(_, tool)| tool == Tool::Wallpaper) {
+                    return self.open_tool(Tool::Wallpaper);
+                }
             }
             Message::Shortcut(shortcuts::Command::ToggleIdles) => {
                 return self.toggle_awake(false);
@@ -1094,7 +1102,7 @@ impl App {
                 self.control_center.gain_timer_elapsed();
                 return self.advance_quick_gain(id);
             }
-            Control::Wifi(message) => {
+            Control::Network(message) => {
                 if let Some(panel) = &mut self.network {
                     return panel
                         .update(message)
@@ -1106,20 +1114,10 @@ impl App {
                     return panel.update(message).map(Message::BluetoothEvent);
                 }
             }
-            Control::NetworkDetails => return self.open_tool(Tool::Network),
-            Control::BluetoothDetails => return self.open_tool(Tool::Bluetooth),
             Control::DoNotDisturb => self.notifications.toggle_do_not_disturb(),
             Control::ToggleIdles => return self.toggle_awake(false),
-            Control::NightLight { automatic } => return self.set_night_light(automatic),
-            Control::Clipboard if self.clipboard.is_some() => {
-                return self.open_tool(Tool::Clipboard);
-            }
-            Control::Clipboard => {}
-            Control::Wallpaper => return self.open_tool(Tool::Wallpaper),
-            Control::Notifications => {
-                let close = self.close_tool();
-                let history = notification_actions(self.notifications.show_history());
-                return Task::batch([close, history]);
+            Control::ToggleNightLight => {
+                return self.display_command(DisplayCommand::ToggleShortcut);
             }
         }
         Task::none()

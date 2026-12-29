@@ -10,9 +10,9 @@ notifications:
   do_not_disturb: false
 ```
 
-If another service already owns `org.freedesktop.Notifications`, Cubicle leaves it in control and reports the conflict in the history panel. Restart Cubicle after releasing that name. To switch back, disable Cubicle notifications, restart Cubicle, and start the previous daemon.
+If another service already owns `org.freedesktop.Notifications`, Cubicle leaves it in control and reports the conflict in the history panel. Cubicle retries after the name is released. To switch back, disable Cubicle notifications, restart Cubicle, and start the previous daemon.
 
-Open **Notifications** through **Controls** or place `notifications` directly in the bar. You can also bind `cubicle notifications` to a compositor shortcut. The history panel lists recent notifications and offers **Do Not Disturb** and **Clear history**. Close it with the button or Escape. History and the in-session Do Not Disturb state reset when Cubicle exits.
+The bar shows a bell when notification history has entries and a muted bell whenever **Do Not Disturb** is on. The muted bell takes precedence. With empty history and Do Not Disturb off, the icon is hidden. Click either bell to open history, or run or bind `cubicle notifications` at any time. If you use a custom bar layout, place `notifications` in the desired region. The history panel lists recent notifications and offers **Do Not Disturb** and **Clear history**. Close it with the button or Escape. History and the in-session Do Not Disturb state reset when Cubicle exits.
 
 Set `notifications.placement` to `top-left`, `top-center`, `top-right`, `bottom-left`, `bottom-center`, or `bottom-right` to choose the popup location. `follow-bar` places the popup on the right, on the same edge as the bar. Popups inset by the bar height when they share its edge. The history panel stays on the bar edge. Restart Cubicle after changing placement.
 
