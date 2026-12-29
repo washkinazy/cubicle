@@ -41,11 +41,15 @@ pub(crate) struct Status {
     connectivity: Connectivity,
     ssid: Option<String>,
     strength: Option<u8>,
+    networking_enabled: Option<bool>,
     wifi_enabled: bool,
 }
 
 impl Status {
     pub(crate) fn icon(&self) -> (Icon, &'static str) {
+        if self.networking_enabled == Some(false) {
+            return (Icon::NetworkOff, "Network off");
+        }
         match self.kind {
             Kind::Wifi => match self.strength {
                 Some(0..=32) => (Icon::WifiLow, "Wi-Fi"),
@@ -61,6 +65,9 @@ impl Status {
     pub(crate) fn detail(&self) -> String {
         if !self.available {
             return "NetworkManager unavailable".into();
+        }
+        if self.networking_enabled == Some(false) {
+            return "Networking off".into();
         }
         let mut detail = match (self.kind, &self.ssid) {
             (Kind::Wifi, Some(ssid)) => format!("Wi-Fi · {ssid}"),
@@ -250,6 +257,7 @@ pub(crate) struct Target {
 pub(crate) enum Message {
     ChooseAdapter(Id),
     SetWifiPower { owner: String, enabled: bool },
+    SetNetworkingPower { owner: String, enabled: bool },
     Scan(Target),
     Disconnect(Target, Id),
     Choose(Target, AccessPoint),
@@ -261,6 +269,7 @@ pub(crate) enum Message {
 
 enum Operation {
     Power(bool),
+    NetworkingPower(bool),
     Scan(Id),
     Disconnect(Id, Id),
     Join {
@@ -304,25 +313,14 @@ impl Panel {
         &self.snapshot.status
     }
 
-    pub(crate) fn quick_power(&self) -> Option<(bool, Option<Message>, Option<&'static str>)> {
+    pub(crate) fn networking_power(&self) -> Option<(bool, Option<Message>)> {
         let owner = self.snapshot.owner.as_ref()?;
-        if self.snapshot.adapters.is_empty() {
-            return None;
-        }
-        let enabled = self.status().wifi_enabled;
-        let action =
-            (!self.pending && self.snapshot.wifi_hardware).then(|| Message::SetWifiPower {
-                owner: owner.clone(),
-                enabled: !enabled,
-            });
-        let detail = if self.pending {
-            Some("Changing Wi-Fi…")
-        } else if !self.snapshot.wifi_hardware {
-            Some("Wi-Fi is blocked")
-        } else {
-            self.error
-        };
-        Some((enabled, action, detail))
+        let enabled = self.status().networking_enabled?;
+        let action = (!self.pending).then(|| Message::SetNetworkingPower {
+            owner: owner.clone(),
+            enabled: !enabled,
+        });
+        Some((enabled, action))
     }
 
     pub(crate) fn status_changed(&mut self, update: Snapshot) {
@@ -424,6 +422,13 @@ impl Panel {
                 return Task::none();
             }
             _ if self.pending => return Task::none(),
+            Message::SetNetworkingPower { owner, enabled }
+                if self.snapshot.owner.as_ref() == Some(&owner)
+                    && self.status().networking_enabled == Some(!enabled) =>
+            {
+                self.prompt = None;
+                Operation::NetworkingPower(enabled)
+            }
             Message::SetWifiPower { owner, enabled }
                 if self.snapshot.owner.as_ref() == Some(&owner)
                     && self.snapshot.wifi_hardware
@@ -524,6 +529,31 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn networking_switch_works_without_wifi_and_checks_the_service_owner() {
+        let mut panel = Panel::new();
+        panel.status_changed(Snapshot {
+            status: Status {
+                available: true,
+                networking_enabled: Some(false),
+                ..Status::default()
+            },
+            owner: Some(":1.10".into()),
+            ..Snapshot::default()
+        });
+        assert!(matches!(panel.status().icon().0, Icon::NetworkOff));
+        drop(panel.update(Message::SetNetworkingPower {
+            owner: ":1.9".into(),
+            enabled: true,
+        }));
+        assert!(!panel.pending);
+        let (enabled, action) = panel.networking_power().unwrap();
+        assert!(!enabled);
+        drop(panel.update(action.unwrap()));
+        assert!(panel.pending);
+        assert!(panel.networking_power().unwrap().1.is_none());
+    }
 
     #[test]
     fn stale_radio_and_adapter_actions_do_not_operate_on_the_new_status() {

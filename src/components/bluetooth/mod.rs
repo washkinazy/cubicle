@@ -190,7 +190,7 @@ pub(crate) struct Panel {
 }
 
 impl Panel {
-    pub(crate) fn quick_power(&self) -> Option<(bool, Option<Message>, Option<&'static str>)> {
+    pub(crate) fn quick_power(&self) -> Option<(bool, Option<Message>)> {
         let adapter = self.selected()?;
         self.snapshot.owner()?;
         let busy = self.busy() || self.forget.is_some();
@@ -198,12 +198,7 @@ impl Panel {
             adapter: adapter.id.clone(),
             enabled: !adapter.powered,
         });
-        let detail = if busy {
-            Some("Bluetooth is busy")
-        } else {
-            self.error.map(Failure::detail)
-        };
-        Some((adapter.powered, action, detail))
+        Some((adapter.powered, action))
     }
 
     pub(crate) fn set_snapshot(&mut self, snapshot: Snapshot) {

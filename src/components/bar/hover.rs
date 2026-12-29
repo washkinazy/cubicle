@@ -37,6 +37,7 @@ pub(crate) enum Target {
     Wallpaper,
     Clipboard,
     Notifications,
+    DoNotDisturb,
     Session,
     Bluetooth,
 }
@@ -54,6 +55,7 @@ impl Target {
             Self::Wallpaper => "Wallpaper",
             Self::Clipboard => "Clipboard history",
             Self::Notifications => "Notification history",
+            Self::DoNotDisturb => "Do Not Disturb",
             Self::Session => "Session menu",
             Self::Bluetooth => "Bluetooth",
         }

@@ -4,7 +4,7 @@ Cubicle manages Night Light and wallpaper through the bar. Use `cubicle check-co
 
 ## Night Light
 
-Night Light is enabled by default on supported outputs. Open **Controls** to switch warmth on or off or select **Automatic** to return to the schedule. If you place `night-light` in the bar, left-click its button to toggle warmth and right-click to return to the schedule. Without a schedule, automatic mode keeps warmth off. A manual setting lasts until a restart or until you switch back to automatic mode.
+Night Light is enabled by default on supported outputs. The switch in **Controls** pauses or resumes the schedule. It stays on when the schedule is enabled during daylight or a temporary activity pause. With no schedule, it switches display warmth on or off. If you place `night-light` in the bar, left-click its button to toggle warmth and right-click to return to the schedule. A manual setting lasts until a restart or until you resume the schedule.
 
 A fresh configuration created by `cubicle init` schedules warmth from sunset to sunrise using [GeoClue](#follow-sunset-and-sunrise). To use fixed local times, replace the solar settings with a fixed schedule.
 
@@ -17,7 +17,7 @@ night_light:
     end: "07:00"
 ```
 
-The two times use your local 24-hour clock and must differ. This example applies warmth from 21:00 until 07:00 the next morning. Cubicle releases gamma control when warmth ends, including after a fade-out, so the compositor can restore the display. The control shows availability and how many displays received the adjustment. Gamma control requires a compatible compositor and display backend. It is exclusive per output, so stop other color-temperature tools such as Gammastep before switching that output to Cubicle. [Wayland gamma control](https://wayland.app/protocols/wlr-gamma-control-unstable-v1)
+The two times use your local 24-hour clock and must differ. This example applies warmth from 21:00 until 07:00 the next morning. Cubicle releases gamma control when warmth ends, including after a fade-out, so the compositor can restore the display. Hover the standalone Night Light bar item to see output status. Gamma control requires a compatible compositor and display backend. It is exclusive per output, so stop other color-temperature tools such as Gammastep before switching that output to Cubicle. [Wayland gamma control](https://wayland.app/protocols/wlr-gamma-control-unstable-v1)
 
 With a fixed or solar schedule, Night Light gradually warms the display over 30 minutes starting at the configured time or sunset. For a 21:00 start, it reaches the configured temperature at 21:30 and holds it until the schedule ends. Resuming the schedule uses the warmth for the current time, including full warmth when 30 minutes have passed. Manual changes fade in or out over about one second.
 
@@ -59,7 +59,7 @@ night_light:
     source: "geoclue"
 ```
 
-Cubicle requests city-level accuracy while automatic Night Light can apply warmth. It refreshes the location hourly and keeps it in memory. GeoClue uses the system's location providers, which can include network services. The desktop or system must authorize Cubicle's desktop ID, `io.github.washkinazy.cubicle`. In standalone Wayland sessions, authorization depends on the session's GeoClue agent or the system's GeoClue policy. When location is unavailable, Control Center shows that status, automatic warmth stays off, and Cubicle retries in five minutes. Manual warmth remains available wherever gamma control is supported. [GeoClue client API](https://www.freedesktop.org/software/geoclue/docs/gdbus-org.freedesktop.GeoClue2.Client.html) · [GeoClue policy and providers](https://man.archlinux.org/man/extra/geoclue/geoclue.5.en)
+Cubicle requests city-level accuracy while automatic Night Light can apply warmth. It refreshes the location hourly and keeps it in memory. GeoClue uses the system's location providers, which can include network services. The desktop or system must authorize Cubicle's desktop ID, `io.github.washkinazy.cubicle`. In standalone Wayland sessions, authorization depends on the session's GeoClue agent or the system's GeoClue policy. When location is unavailable, automatic warmth stays off and Cubicle retries in five minutes. The standalone Night Light bar item's hover shows the location status. Manual warmth remains available wherever gamma control is supported. [GeoClue client API](https://www.freedesktop.org/software/geoclue/docs/gdbus-org.freedesktop.GeoClue2.Client.html) · [GeoClue policy and providers](https://man.archlinux.org/man/extra/geoclue/geoclue.5.en)
 
 For a fixed location, supply both coordinates in decimal degrees, with north and east positive. This example uses London.
 
@@ -76,7 +76,7 @@ Cubicle calculates the sun's position locally and checks it at minute boundaries
 
 ## Wallpaper
 
-Open **Controls → Wallpaper**, or search for **Wallpaper** in the launcher. Place `wallpaper` to open the picker directly from the bar. Browse a folder, select a PNG or JPEG, and click **Apply** after its preview loads. The picker enables wallpaper and updates the default image immediately. Per-output overrides still take precedence.
+Run `cubicle wallpaper` from your Wayland session or bind that command in your compositor. You can also find **Wallpaper** in the launcher or place `wallpaper` in the bar. Browse a folder, select a PNG or JPEG, and click **Apply** after its preview loads. The picker enables wallpaper and updates the default image immediately. Per-output overrides still take precedence.
 
 The picker saves to `wallpaper.yaml` beside your main configuration. You can edit that file directly to choose a fit, set a fallback color, add per-output images, or disable Cubicle's wallpaper. Valid edits apply without restarting. [Wallpaper template](../wallpaper.example.yaml)
 

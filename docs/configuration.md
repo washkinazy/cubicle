@@ -24,7 +24,7 @@ Menus, popovers, the launcher, notification toasts, and the OSD share a one-pixe
 | `bar.output` | Compositor selects output | Connector name, such as `"DP-1"`. Omit this key to use the session's default output. |
 | `bar.left` | `["workspaces"]` | Ordered items in the left region. |
 | `bar.middle` | `["clock"]` | Ordered items centered in the bar. |
-| `bar.right` | `["control-center", "audio", "bluetooth", "network", "system-tray", "|", "session-menu"]` | Ordered items in the right region. |
+| `bar.right` | `["control-center", "audio", "bluetooth", "network", "clipboard", "notifications", "system-tray", "|", "session-menu"]` | Ordered items in the right region. |
 | `bar.clock.show_seconds` | `false` | Include seconds in the time. |
 | `bar.clock.use_24_hour` | `true` | Use a 24-hour clock. Set `false` for a 12-hour clock with AM or PM. |
 | `appearance.transparency.bar` | `0` | Bar background transparency as an integer from 0 to 100. |

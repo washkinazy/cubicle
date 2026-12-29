@@ -63,6 +63,8 @@ impl Default for BarLayout {
                 Audio,
                 Bluetooth,
                 Network,
+                Clipboard,
+                Notifications,
                 SystemTray,
                 Divider,
                 SessionMenu,
@@ -101,7 +103,7 @@ impl BarLayout {
         left.extend(modules.workspaces.then_some(Workspaces));
         let middle = modules.clock.then_some(Clock).into_iter().collect();
         let mut right = if modules.control_center {
-            vec![ControlCenter]
+            vec![ControlCenter, Clipboard, Notifications]
         } else {
             vec![Wallpaper, Clipboard, NightLight, Notifications, KeepAwake]
         };

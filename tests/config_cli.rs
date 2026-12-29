@@ -9,6 +9,9 @@ fn night_light_requires_toggle_and_reports_an_unavailable_session() {
     let cli = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_cubicle"))
             .args(args)
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("WAYLAND_SOCKET")
+            .env("XDG_RUNTIME_DIR", fixture.path())
             .env("DBUS_SESSION_BUS_ADDRESS", &unavailable_bus)
             .env("DBUS_SYSTEM_BUS_ADDRESS", &unavailable_bus)
             .output()

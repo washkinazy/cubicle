@@ -124,15 +124,9 @@ mod tests {
             ));
 
             for expected in [Mode::Off, Mode::Automatic] {
-                // Call the real CLI entry point without acknowledging any watch
-                // notifications between toggles, as when Wayland falls behind.
-                tokio::task::spawn_blocking(|| {
-                    crate::run(["night-light", "toggle"].into_iter().map(Into::into))
-                        .map_err(|error| error.to_string())
-                })
-                .await
-                .unwrap()
-                .unwrap();
+                // Test the private legacy bus directly so a named Wayland
+                // display inherited from the host cannot receive a toggle.
+                request_toggle().await.unwrap();
                 assert_eq!(*state.borrow(), expected);
             }
 

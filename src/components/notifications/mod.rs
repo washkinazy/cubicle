@@ -66,6 +66,12 @@ struct Managed {
     notices: HashMap<Token, Option<Arc<Notice>>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Indicator {
+    History,
+    DoNotDisturb,
+}
+
 pub(crate) struct Notifications {
     backend: Option<Backend>,
     snapshot: Arc<Snapshot>,
@@ -285,6 +291,18 @@ impl Notifications {
 
     pub fn do_not_disturb(&self) -> Option<bool> {
         (self.snapshot.availability == Availability::Ready).then_some(self.snapshot.do_not_disturb)
+    }
+
+    pub fn indicator(&self) -> Option<Indicator> {
+        let backend = self.backend.as_ref()?;
+        if self.do_not_disturb() == Some(true) {
+            return Some(Indicator::DoNotDisturb);
+        }
+        let has_history = match backend {
+            Backend::Local(_) => !self.snapshot.history.is_empty(),
+            Backend::Managed(managed) => !managed.history.is_empty(),
+        };
+        has_history.then_some(Indicator::History)
     }
 
     pub fn toggle_do_not_disturb(&self) {
@@ -671,6 +689,42 @@ pub(crate) fn open_history() -> config::Result<()> {
 mod tests {
     use super::*;
     use config::{NotificationPlacement as Place, Position};
+
+    #[test]
+    fn indicator_uses_managed_history_with_the_panel_closed_and_prioritizes_dnd() {
+        let endpoint =
+            ipc::Endpoint::for_test(std::path::Path::new("/fixture"), ipc::Role::Notifications);
+        let mut notifications = Notifications::managed(
+            config::Notifications::default(),
+            &config::Bar::default(),
+            endpoint,
+        );
+        let entry = remote::HistoryItem {
+            token: Token { id: 1, revision: 1 },
+            active: false,
+        };
+        for (dnd, has_history, expected) in [
+            (false, false, None),
+            (false, true, Some(Indicator::History)),
+            (true, true, Some(Indicator::DoNotDisturb)),
+            (true, false, Some(Indicator::DoNotDisturb)),
+            (false, false, None),
+        ] {
+            notifications.update(Message(Event::ManagedUpdate(Arc::new(
+                ipc::Update::Snapshot {
+                    generation: "fixture".into(),
+                    value: remote::Status {
+                        availability: Availability::Ready,
+                        do_not_disturb: dnd,
+                        toast: None,
+                        history: has_history.then_some(entry).into_iter().collect(),
+                    },
+                },
+            ))));
+            assert!(notifications.snapshot.history.is_empty());
+            assert_eq!(notifications.indicator(), expected);
+        }
+    }
 
     #[test]
     fn placement_anchors_to_requested_edge_and_accounts_for_the_bar() {
