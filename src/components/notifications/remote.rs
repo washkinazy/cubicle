@@ -105,8 +105,6 @@ pub(crate) async fn run_managed(
             }
         }
     };
-    // Leave the socket available if another daemon owns the freedesktop name.
-    // The UI can report this state and the user can restart the worker to retry.
     let daemon = service.run(snapshots.clone(), false);
     let serve = ipc::serve(endpoint, updates, submit);
     tokio::select! {

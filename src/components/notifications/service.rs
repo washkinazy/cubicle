@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    future,
+    future::{self, Future},
     hash::{Hash, Hasher},
     sync::Arc,
     time::Duration,
@@ -10,7 +10,7 @@ use futures::{SinkExt, Stream};
 use iced::stream;
 use tokio::{
     sync::{Mutex, mpsc, oneshot, watch},
-    time::{Instant, sleep_until, timeout},
+    time::{Instant, sleep, sleep_until, timeout},
 };
 use zbus::{
     Connection, Proxy, Variant,
@@ -30,6 +30,7 @@ const PATH: &str = "/org/freedesktop/Notifications";
 const CONTROL: &str = "io.github.washkinazy.Cubicle.Notifications";
 const CONTROL_PATH: &str = "/io/github/washkinazy/Cubicle/Notifications";
 const BUS_TIMEOUT: Duration = Duration::from_secs(2);
+const BUS_RETRY: Duration = Duration::from_secs(3);
 const MAX_MESSAGE_BYTES: u32 = 64 * 1024;
 const MAX_ACTIONS: usize = 6;
 
@@ -39,23 +40,16 @@ enum Request {
     Ui(UiCommand),
 }
 
-#[derive(Clone)]
-struct Endpoint(mpsc::Sender<Request>);
-
-impl Endpoint {
-    fn submit(&self, request: Request) -> fdo::Result<()> {
-        self.0.try_send(request).map_err(|err| match err {
-            mpsc::error::TrySendError::Full(_) => {
-                fdo::Error::LimitsExceeded("notification queue is full".into())
-            }
-            mpsc::error::TrySendError::Closed(_) => {
-                fdo::Error::Failed("notification service has stopped".into())
-            }
-        })
-    }
+fn submit<T>(sender: &mpsc::Sender<T>, request: T) -> fdo::Result<()> {
+    sender.try_send(request).map_err(|error| match error {
+        mpsc::error::TrySendError::Full(_) => {
+            fdo::Error::LimitsExceeded("notification queue is full".into())
+        }
+        mpsc::error::TrySendError::Closed(_) => stopped(),
+    })
 }
 
-struct Notifications(Endpoint);
+struct Notifications(mpsc::Sender<Request>);
 
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Notifications {
@@ -118,7 +112,7 @@ impl Notifications {
             expire_timeout,
         };
         let (reply, result) = oneshot::channel();
-        self.0.submit(Request::Notify(notice, reply))?;
+        submit(&self.0, Request::Notify(notice, reply))?;
         result
             .await
             .map_err(|_| stopped())?
@@ -131,7 +125,7 @@ impl Notifications {
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
         let (reply, result) = oneshot::channel();
-        self.0.submit(Request::Close(sender(&header)?, id, reply))?;
+        submit(&self.0, Request::Close(sender(&header)?, id, reply))?;
         if result.await.map_err(|_| stopped())? {
             Ok(())
         } else {
@@ -156,12 +150,12 @@ impl Notifications {
     ) -> zbus::Result<()>;
 }
 
-struct Control(Endpoint);
+struct Control(mpsc::Sender<UiCommand>);
 
 #[zbus::interface(name = "io.github.washkinazy.Cubicle.Notifications")]
 impl Control {
     fn open_history(&self) -> fdo::Result<()> {
-        self.0.submit(Request::Ui(UiCommand::OpenHistory))
+        submit(&self.0, UiCommand::OpenHistory)
     }
 }
 
@@ -186,8 +180,8 @@ pub(super) async fn open_history() -> zbus::Result<()> {
 }
 
 struct Queue {
-    endpoint: Endpoint,
-    requests: Mutex<Option<mpsc::Receiver<Request>>>,
+    commands: mpsc::Sender<UiCommand>,
+    requests: Mutex<Option<mpsc::Receiver<UiCommand>>>,
 }
 
 #[derive(Clone)]
@@ -208,7 +202,7 @@ impl Service {
         Self {
             config,
             queue: Arc::new(Queue {
-                endpoint: Endpoint(requests),
+                commands: requests,
                 requests: Mutex::new(Some(receiver)),
             }),
         }
@@ -221,7 +215,7 @@ impl Service {
     }
 
     pub fn try_submit(&self, command: UiCommand) -> fdo::Result<()> {
-        self.queue.endpoint.submit(Request::Ui(command))
+        submit(&self.queue.commands, command)
     }
 
     pub fn stream(&self) -> impl Stream<Item = Arc<Snapshot>> + use<> {
@@ -242,88 +236,158 @@ impl Service {
     }
 
     pub(super) async fn run(&self, updates: watch::Sender<Arc<Snapshot>>, local_history: bool) {
-        let Some(mut requests) = self.queue.requests.lock().await.take() else {
+        let Some(commands) = self.queue.requests.lock().await.take() else {
             return;
         };
-        let mut model = Model::new(self.config);
-        let bus = match timeout(BUS_TIMEOUT, connect(self.queue.endpoint.clone())).await {
-            Ok(Ok(bus)) => bus,
-            Ok(Err(zbus::Error::NameTaken)) => {
-                eprintln!("cubicle: another desktop service owns {NAME}");
-                updates.send_replace(Arc::new(model.snapshot(Availability::NameTaken)));
-                return;
-            }
-            other => {
-                let error = match other {
-                    Ok(Err(error)) => error.to_string(),
-                    Err(_) => "connection timed out".into(),
-                    Ok(Ok(_)) => unreachable!(),
-                };
-                eprintln!("cubicle: notification service unavailable: {error}");
-                updates.send_replace(Arc::new(model.snapshot(Availability::Disconnected)));
-                return;
-            }
-        };
-        let Ok(emitter) = SignalEmitter::new(&bus, PATH) else {
-            return;
-        };
-        // Sandboxed apps may be permitted to reach the freedesktop notification
-        // service. Use a separate connection so they cannot reach history controls.
-        let _control = if local_history {
-            match timeout(BUS_TIMEOUT, connect_control(self.queue.endpoint.clone())).await {
-                Ok(Ok(connection)) => Some(connection),
-                _ => {
-                    eprintln!("cubicle: notification history command unavailable; use the bar");
-                    None
-                }
-            }
-        } else {
-            None
-        };
-        eprintln!("cubicle: notification service ready");
-        updates.send_replace(Arc::new(model.snapshot(Availability::Ready)));
+        // History is exposed on a separate connection so applications with
+        // access to the freedesktop service cannot invoke the history control.
+        tokio::select! {
+            () = run_notifications(Model::new(self.config), updates, commands) => {}
+            () = watch_history_bus(self.queue.commands.clone()), if local_history => {}
+        }
+    }
+}
 
-        loop {
-            let mut signals = Vec::new();
-            let request = tokio::select! {
-                biased;
-                _ = bus.closed() => break,
-                _ = wait_until(model.deadline()) => None,
-                request = requests.recv() => {
-                    let Some(request) = request else { break };
-                    Some(request)
-                }
-            };
-            let now = Instant::now();
-            model.expire(now, &mut signals);
-            match request {
-                Some(Request::Notify(notice, reply)) => {
-                    let _ = reply.send(model.receive(notice, now, &mut signals));
-                }
-                Some(Request::Close(owner, id, reply)) => {
-                    let _ = reply.send(model.close(&owner, id, &mut signals));
-                }
-                Some(Request::Ui(command)) => model.ui(command, &mut signals),
-                None => {}
-            }
-            updates.send_replace(Arc::new(model.snapshot(Availability::Ready)));
-            if !signals.is_empty()
-                && timeout(BUS_TIMEOUT, emit_all(&emitter, signals))
+async fn run_notifications(
+    mut model: Model,
+    updates: watch::Sender<Arc<Snapshot>>,
+    mut commands: mpsc::Receiver<UiCommand>,
+) {
+    let mut availability = Availability::Starting;
+    loop {
+        // Bus names can be reused after a disconnect. Drop pending application
+        // requests with their connection before accepting any from a new bus.
+        let (notifications, mut requests) = mpsc::channel(64);
+        let Some(connection) = wait_while_offline(
+            timeout(BUS_TIMEOUT, connect(notifications)),
+            &mut model,
+            &updates,
+            &mut commands,
+            availability,
+        )
+        .await
+        else {
+            return;
+        };
+        let next = match connection {
+            Ok(Ok(bus)) => {
+                availability = Availability::Ready;
+                eprintln!("cubicle: notification service ready");
+                updates.send_replace(Arc::new(model.snapshot(availability)));
+                if serve_notifications(&bus, &mut model, &updates, &mut commands, &mut requests)
                     .await
-                    .is_err()
-            {
-                eprintln!("cubicle: notification signals timed out");
+                {
+                    return;
+                }
+                model.disconnect();
+                eprintln!("cubicle: notification service disconnected");
+                Availability::Disconnected
+            }
+            Ok(Err(zbus::Error::NameTaken)) => {
+                if availability != Availability::NameTaken {
+                    eprintln!("cubicle: another desktop service owns {NAME}");
+                }
+                Availability::NameTaken
+            }
+            failure => {
+                if availability != Availability::Disconnected {
+                    let error = match failure {
+                        Ok(Err(error)) => error.to_string(),
+                        Err(_) => "connection timed out".into(),
+                        Ok(Ok(_)) => unreachable!(),
+                    };
+                    eprintln!("cubicle: notification service unavailable; retrying: {error}");
+                }
+                Availability::Disconnected
+            }
+        };
+        drop(requests);
+        if availability != next {
+            availability = next;
+            updates.send_replace(Arc::new(model.snapshot(availability)));
+        }
+        if wait_while_offline(
+            sleep(BUS_RETRY),
+            &mut model,
+            &updates,
+            &mut commands,
+            availability,
+        )
+        .await
+        .is_none()
+        {
+            return;
+        }
+    }
+}
+
+async fn wait_while_offline<F: Future>(
+    waiting: F,
+    model: &mut Model,
+    updates: &watch::Sender<Arc<Snapshot>>,
+    commands: &mut mpsc::Receiver<UiCommand>,
+    availability: Availability,
+) -> Option<F::Output> {
+    tokio::pin!(waiting);
+    loop {
+        tokio::select! {
+            _ = updates.closed() => return None,
+            finished = &mut waiting => return Some(finished),
+            command = commands.recv() => {
+                model.ui(command?, &mut Vec::new());
+                updates.send_replace(Arc::new(model.snapshot(availability)));
             }
         }
+    }
+}
 
-        eprintln!("cubicle: notification service disconnected");
-        // Retain the history but remove active actions and toasts after disconnecting.
-        let mut snapshot = model.snapshot(Availability::Disconnected);
-        snapshot.toast = None;
-        for entry in &mut snapshot.history {
-            entry.active = false;
+// True means the worker is stopping. A lost bus should reconnect instead.
+async fn serve_notifications(
+    bus: &Connection,
+    model: &mut Model,
+    updates: &watch::Sender<Arc<Snapshot>>,
+    commands: &mut mpsc::Receiver<UiCommand>,
+    requests: &mut mpsc::Receiver<Request>,
+) -> bool {
+    let Ok(emitter) = SignalEmitter::new(bus, PATH) else {
+        return false;
+    };
+    loop {
+        let request = tokio::select! {
+            biased;
+            _ = updates.closed() => return true,
+            _ = bus.closed() => return false,
+            _ = wait_until(model.deadline()) => None,
+            command = commands.recv() => {
+                let Some(command) = command else { return true };
+                Some(Request::Ui(command))
+            }
+            request = requests.recv() => {
+                let Some(request) = request else { return false };
+                Some(request)
+            }
+        };
+        let now = Instant::now();
+        let mut signals = Vec::new();
+        model.expire(now, &mut signals);
+        match request {
+            Some(Request::Notify(notice, reply)) => {
+                let _ = reply.send(model.receive(notice, now, &mut signals));
+            }
+            Some(Request::Close(owner, id, reply)) => {
+                let _ = reply.send(model.close(&owner, id, &mut signals));
+            }
+            Some(Request::Ui(command)) => model.ui(command, &mut signals),
+            None => {}
         }
-        updates.send_replace(Arc::new(snapshot));
+        updates.send_replace(Arc::new(model.snapshot(Availability::Ready)));
+        if !signals.is_empty()
+            && timeout(BUS_TIMEOUT, emit_all(&emitter, signals))
+                .await
+                .is_err()
+        {
+            eprintln!("cubicle: notification signals timed out");
+        }
     }
 }
 
@@ -334,7 +398,7 @@ async fn wait_until(deadline: Option<Instant>) {
     }
 }
 
-async fn connect(endpoint: Endpoint) -> zbus::Result<Connection> {
+async fn connect(endpoint: mpsc::Sender<Request>) -> zbus::Result<Connection> {
     let bus = Builder::session()
         .method_timeout(BUS_TIMEOUT)
         .serve_at(PATH, Notifications(endpoint))
@@ -345,7 +409,7 @@ async fn connect(endpoint: Endpoint) -> zbus::Result<Connection> {
     Ok(bus)
 }
 
-async fn connect_control(endpoint: Endpoint) -> zbus::Result<Connection> {
+async fn connect_control(endpoint: mpsc::Sender<UiCommand>) -> zbus::Result<Connection> {
     let bus = Builder::session()
         .method_timeout(BUS_TIMEOUT)
         .serve_at(CONTROL_PATH, Control(endpoint))
@@ -356,22 +420,39 @@ async fn connect_control(endpoint: Endpoint) -> zbus::Result<Connection> {
     Ok(bus)
 }
 
-pub(super) fn watch_history_requests() -> impl Stream<Item = ()> {
-    stream::channel(1, async move |mut output| {
-        let (sender, mut requests) = mpsc::channel(1);
-        let Ok(Ok(bus)) = timeout(BUS_TIMEOUT, connect_control(Endpoint(sender))).await else {
-            eprintln!("cubicle: notification history command unavailable; use the bar");
-            return;
-        };
-        loop {
-            tokio::select! {
-                _ = bus.closed() => return,
-                request = requests.recv() => {
-                    if request.is_none() || output.send(()).await.is_err() {
-                        return;
+async fn watch_history_bus(sender: mpsc::Sender<UiCommand>) {
+    loop {
+        tokio::select! {
+            _ = sender.closed() => return,
+            bus = timeout(BUS_TIMEOUT, connect_control(sender.clone())) => {
+                if let Ok(Ok(bus)) = bus {
+                    tokio::select! {
+                        _ = sender.closed() => return,
+                        _ = bus.closed() => {}
                     }
                 }
             }
+        }
+        tokio::select! {
+            _ = sender.closed() => return,
+            _ = sleep(BUS_RETRY) => {}
+        }
+    }
+}
+
+pub(super) fn watch_history_requests() -> impl Stream<Item = ()> {
+    stream::channel(1, async move |mut output| {
+        let (sender, mut requests) = mpsc::channel(1);
+        let forward = async {
+            while requests.recv().await.is_some() {
+                if output.send(()).await.is_err() {
+                    return;
+                }
+            }
+        };
+        tokio::select! {
+            () = watch_history_bus(sender) => {}
+            () = forward => {}
         }
     })
 }
@@ -450,15 +531,26 @@ mod tests {
             )
             .await
             .unwrap();
+        incumbent
+            .request_name_with_flags(
+                CONTROL,
+                RequestNameFlags::ALLOW_REPLACEMENT | RequestNameFlags::DO_NOT_QUEUE,
+            )
+            .await
+            .unwrap();
         let owner = client().await;
         let dbus = DBusProxy::new(&owner).await.unwrap();
-        let blocked_service = Service::new(config::Notifications::default());
+        let service = Service::new(config::Notifications::default());
         let (updates, mut snapshots) = watch::channel(Arc::new(Snapshot::starting(false)));
-        blocked_service.run(updates, true).await;
-        assert_eq!(
-            snapshots.borrow_and_update().availability,
-            Availability::NameTaken
-        );
+        let worker = service.clone();
+        let runner = tokio::spawn(async move { worker.run(updates, true).await });
+        timeout(
+            Duration::from_secs(5),
+            snapshots.wait_for(|snapshot| snapshot.availability == Availability::NameTaken),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert_eq!(
             dbus.get_name_owner(NAME.try_into().unwrap())
                 .await
@@ -467,19 +559,32 @@ mod tests {
             incumbent.unique_name().unwrap().as_str()
         );
         incumbent.release_name(NAME).await.unwrap();
-
-        let service = Service::new(config::Notifications::default());
-        let (updates, mut snapshots) = watch::channel(Arc::new(Snapshot::starting(false)));
-        let worker = service.clone();
-        let runner = tokio::spawn(async move { worker.run(updates, true).await });
-        timeout(Duration::from_secs(5), snapshots.changed())
-            .await
-            .unwrap()
-            .unwrap();
+        timeout(
+            Duration::from_secs(5),
+            snapshots.wait_for(|snapshot| snapshot.availability == Availability::Ready),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert_eq!(
-            snapshots.borrow_and_update().availability,
-            Availability::Ready
+            dbus.get_name_owner(CONTROL.try_into().unwrap())
+                .await
+                .unwrap()
+                .as_str(),
+            incumbent.unique_name().unwrap().as_str()
         );
+        incumbent.release_name(CONTROL).await.unwrap();
+        timeout(Duration::from_secs(5), async {
+            while !dbus
+                .name_has_owner(CONTROL.try_into().unwrap())
+                .await
+                .unwrap()
+            {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("notification history shortcut did not recover");
 
         let proxy = Proxy::new(&owner, NAME, PATH, NAME).await.unwrap();
         let stranger = client().await;

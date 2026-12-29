@@ -224,6 +224,10 @@ impl Model {
         }
     }
 
+    pub fn disconnect(&mut self) {
+        self.active.clear();
+    }
+
     pub fn deadline(&self) -> Option<Instant> {
         self.active
             .iter()
@@ -354,6 +358,31 @@ mod tests {
         model.expire(now + Duration::from_millis(55), &mut signals);
         assert_eq!(signals.len(), 2);
         assert!(!model.snapshot(Availability::Ready).history[0].active);
+
+        signals.clear();
+        let pending = model.receive(notice(false, 0), now, &mut signals).unwrap();
+        let pending_token = model.snapshot(Availability::Ready).toast.unwrap().token;
+        model.ui(UiCommand::ToggleDoNotDisturb, &mut signals);
+        model.disconnect();
+        let disconnected = model.snapshot(Availability::Disconnected);
+        assert!(disconnected.do_not_disturb);
+        assert!(disconnected.toast.is_none());
+        assert!(
+            disconnected
+                .history
+                .iter()
+                .any(|entry| entry.notice.token.id == pending)
+        );
+        assert!(disconnected.history.iter().all(|entry| !entry.active));
+
+        let mut replacement = notice(false, 0);
+        replacement.replaces_id = pending;
+        assert_ne!(model.receive(replacement, now, &mut signals), Some(pending));
+        model.ui(
+            UiCommand::Invoke(pending_token, "open".into()),
+            &mut signals,
+        );
+        assert!(signals.is_empty());
     }
 
     #[test]

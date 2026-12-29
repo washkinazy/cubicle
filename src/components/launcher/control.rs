@@ -2,7 +2,10 @@ use std::time::Duration;
 
 use futures::{SinkExt, Stream};
 use iced::stream;
-use tokio::{sync::watch, time::timeout};
+use tokio::{
+    sync::watch,
+    time::{sleep, timeout},
+};
 use zbus::{
     Connection, Proxy,
     connection::Builder,
@@ -16,6 +19,7 @@ use super::Mode;
 const NAME: &str = "io.github.washkinazy.Cubicle.Launcher";
 const PATH: &str = "/io/github/washkinazy/Cubicle/Launcher";
 const BUS_TIMEOUT: Duration = Duration::from_secs(2);
+const RETRY: Duration = Duration::from_secs(5);
 
 struct Control(watch::Sender<Mode>);
 
@@ -56,23 +60,25 @@ async fn connect(sender: watch::Sender<Mode>) -> zbus::Result<Connection> {
 
 pub(super) fn watch() -> impl Stream<Item = Mode> {
     stream::channel(1, async move |mut output| {
-        let (sender, mut receiver) = watch::channel(Mode::Apps);
-        let Ok(Ok(connection)) = timeout(BUS_TIMEOUT, connect(sender)).await else {
-            return;
-        };
         loop {
-            tokio::select! {
-                _ = connection.closed() => return,
-                change = receiver.changed() => {
-                    if change.is_err() {
-                        return;
-                    }
-                    let mode = *receiver.borrow_and_update();
-                    if output.send(mode).await.is_err() {
-                        return;
+            let (sender, mut receiver) = watch::channel(Mode::Apps);
+            if let Ok(Ok(connection)) = timeout(BUS_TIMEOUT, connect(sender)).await {
+                loop {
+                    tokio::select! {
+                        _ = connection.closed() => break,
+                        change = receiver.changed() => {
+                            if change.is_err() {
+                                break;
+                            }
+                            let mode = *receiver.borrow_and_update();
+                            if output.send(mode).await.is_err() {
+                                return;
+                            }
+                        }
                     }
                 }
             }
+            sleep(RETRY).await;
         }
     })
 }

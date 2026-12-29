@@ -2,7 +2,10 @@ use std::time::Duration;
 
 use futures::{SinkExt, Stream};
 use iced::stream;
-use tokio::{sync::mpsc, time::timeout};
+use tokio::{
+    sync::mpsc,
+    time::{sleep, timeout},
+};
 use zbus::{
     Connection, Proxy,
     connection::Builder,
@@ -14,6 +17,7 @@ use crate::config;
 const NAME: &str = "io.github.washkinazy.Cubicle.Session";
 const PATH: &str = "/io/github/washkinazy/Cubicle/Session";
 const BUS_TIMEOUT: Duration = Duration::from_secs(2);
+const RETRY: Duration = Duration::from_secs(5);
 
 struct Control(mpsc::Sender<()>);
 
@@ -45,19 +49,24 @@ async fn connect(sender: mpsc::Sender<()>) -> zbus::Result<Connection> {
 
 pub(crate) fn watch() -> impl Stream<Item = ()> {
     stream::channel(1, async move |mut output| {
-        let (sender, mut receiver) = mpsc::channel(1);
-        let Ok(Ok(connection)) = timeout(BUS_TIMEOUT, connect(sender)).await else {
-            return;
-        };
         loop {
-            tokio::select! {
-                _ = connection.closed() => return,
-                event = receiver.recv() => {
-                    if event.is_none() || output.send(()).await.is_err() {
-                        return;
+            let (sender, mut receiver) = mpsc::channel(1);
+            if let Ok(Ok(connection)) = timeout(BUS_TIMEOUT, connect(sender)).await {
+                loop {
+                    tokio::select! {
+                        _ = connection.closed() => break,
+                        event = receiver.recv() => {
+                            if event.is_none() {
+                                break;
+                            }
+                            if output.send(()).await.is_err() {
+                                return;
+                            }
+                        }
                     }
                 }
             }
+            sleep(RETRY).await;
         }
     })
 }

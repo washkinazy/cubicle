@@ -398,7 +398,7 @@ impl Notifications {
             Availability::Ready if self.loading_history() => Some("Loading notification history…"),
             Availability::Ready if self.snapshot.history.is_empty() => Some("No notifications yet"),
             Availability::NameTaken => Some(
-                "Another desktop notification service is active. Restart Cubicle after stopping it.",
+                "Another desktop notification service is active. Cubicle will retry when it stops.",
             ),
             Availability::Disconnected => Some("The notification service is unavailable."),
             Availability::Ready => None,

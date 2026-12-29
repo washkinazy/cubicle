@@ -24,6 +24,7 @@ Commands:
   launcher [--actions | --files]  Search apps, Cubicle actions, or files
   session       Open the running shell's centered session menu
   night-light toggle  Pause or resume Night Light in the running shell
+  idle toggle   Pause or resume idle timers until toggled again
   lock          Start the enabled lock screen and wait for confirmation
   lock-screen   Run Cubicle’s lock screen in the foreground
   suspend       Lock, then suspend the system
@@ -91,15 +92,17 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
                 }
                 command = Some("service".into());
             }
-            Some("night-light") if command.is_none() => {
+            Some(name @ ("night-light" | "idle")) if command.is_none() => {
                 match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
                     Some("toggle") => command = arg.into_string().ok(),
                     Some("-h" | "--help") => {
-                        println!("Usage: cubicle night-light toggle");
+                        println!("Usage: cubicle {name} toggle");
                         return Ok(());
                     }
                     _ => {
-                        return Err("night-light requires the toggle subcommand; see --help".into());
+                        return Err(
+                            format!("{name} requires the toggle subcommand; see --help").into()
+                        );
                     }
                 }
             }
@@ -117,12 +120,17 @@ fn run(mut args: impl Iterator<Item = OsString>) -> config::Result<()> {
     {
         return Err("--measure and --pid are only supported by doctor".into());
     }
-    match command.as_deref() {
-        Some("notifications") => return components::notifications::open_history(),
-        Some("launcher") => return components::launcher::open(launcher_mode.unwrap_or_default()),
-        Some("session") => return components::session::open(),
+    use service::shortcuts::Command as Shortcut;
+    let shortcut = match command.as_deref() {
+        Some("notifications") => Some(Shortcut::NotificationHistory),
+        Some("launcher") => Some(Shortcut::Launcher(launcher_mode.unwrap_or_default())),
+        Some("session") => Some(Shortcut::SessionMenu),
+        Some("idle") => Some(Shortcut::ToggleIdles),
         Some("night-light") => return components::night_light::toggle_from_session(),
-        _ => {}
+        _ => None,
+    };
+    if let Some(shortcut) = shortcut {
+        return service::shortcuts::run(shortcut);
     }
     let using_default_path = path.is_none();
     let path = path.map_or_else(config::default_path, Ok)?;
