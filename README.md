@@ -49,7 +49,12 @@ Use [the panel smoke test](docs/testing.md) for compositor, calendar, and tray b
 
 ## Contribute
 
-Open a GitHub pull request into `main` from a feature branch. Run `just prepare-pr 'PR title'` to prepare the version before validation. After merging, `just sync-main` fast-forwards the checkout and fetches release tags. GitHub publishes a release after validating each merged version. See [contributing](CONTRIBUTING.md) for versioning and validation, and the [security policy](SECURITY.md) for private vulnerability reports.
+Open a GitHub pull request into `main` from a feature branch and use a
+Conventional Commit title. Release Please prepares the version in a separate
+pull request. After merging, `just sync-main` fast-forwards the checkout and
+fetches published tags. See [contributing](CONTRIBUTING.md) for versioning
+and validation, and the [security policy](SECURITY.md) for private
+vulnerability reports.
 
 ## Install
 
