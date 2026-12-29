@@ -156,6 +156,15 @@ def managed_smoke(stack, root, backend, command, env, compositor, layers, notifi
     stop(start_ui(1))
     await_value("the original UI layers to disappear", lambda: "cubicle" not in layers(), compositor)
 
+    shortcut_env = env | {"DBUS_SESSION_BUS_ADDRESS": f"unix:path={root / 'unused-shortcut-bus'}"}
+    for mode in ("On", "Off"):
+        check_output([*command, "night-light", "toggle"], shortcut_env)
+        expected["display"] = wait_snapshot(
+            "display",
+            f"Night Light mode {mode}",
+            lambda value: value["mode"] == mode,
+        )
+
     if session["value"]["phase"] != "Unavailable":
         request = {"Request": {"generation": session["generation"], "payload": {"ToggleAwake": False}}}
         if service_frame(endpoint("session"), request) != {"Reply": {"Ok": None}}:
@@ -193,6 +202,8 @@ def managed_smoke(stack, root, backend, command, env, compositor, layers, notifi
                 raise RuntimeError("clipboard fixture is missing after the UI restart")
         if name == "session" and before["value"]["phase"] != after["value"]["phase"]:
             raise RuntimeError("session policy changed during the UI restart")
+        if name == "display" and before["value"]["mode"] != after["value"]["mode"]:
+            raise RuntimeError("Night Light mode changed during the UI restart")
         if name == "notifications" and before["value"]["history"] != after["value"]["history"]:
             raise RuntimeError("notification history changed during the UI restart")
     if notifications:
